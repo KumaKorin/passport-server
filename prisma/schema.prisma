@@ -1,0 +1,104 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
+// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
+
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+  BANNED
+}
+
+model User {
+  id String @id @default(cuid())
+
+  status UserStatus @default(ACTIVE)
+
+  email       String @unique
+  username    String @unique
+  displayName String @map("display_name")
+
+  password String
+
+  players Player[]
+
+  createdAt DateTime   @default(now()) @map("created_at")
+  updatedAt DateTime   @updatedAt @map("updated_at")
+  deletedAt DateTime?  @map("deleted_at")
+  auditLogs AuditLog[]
+  sessions  Session[]
+
+  @@index([email], name: "idx_user_email")
+  @@index([username], name: "idx_user_username")
+}
+
+model Player {
+  uuid       String @id @unique
+  playerName String @map("player_name")
+
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+  deletedAt DateTime? @map("deleted_at")
+
+  user      User       @relation(fields: [userId], references: [id])
+  userId    String
+  auditLogs AuditLog[]
+  sessions  Session[]
+
+  @@index([playerName], name: "idx_player_name")
+  @@index([userId], name: "idx_player_user_id")
+}
+
+enum SessionStatus {
+  ACTIVE
+  EXPIRED
+  REVOKED
+}
+
+model Session {
+  id String @id @default(cuid())
+
+  status      SessionStatus @default(ACTIVE)
+  sessionHash String        @unique @map("session_hash")
+
+  user   User   @relation(fields: [userId], references: [id])
+  userId String
+
+  associatedPlayer     Player? @relation(fields: [associatedPlayerUuid], references: [uuid])
+  associatedPlayerUuid String? @map("associated_player_uuid")
+
+  ipAddress String? @map("ip_address")
+  userAgent String? @map("user_agent")
+
+  expiresAt DateTime @map("expires_at")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@index([userId], name: "idx_session_user_id")
+  @@index([associatedPlayerUuid], name: "idx_session_associated_player_uuid")
+}
+
+model AuditLog {
+  id     Int    @id @default(autoincrement())
+  action String
+
+  details   Json?
+  timestamp DateTime @default(now())
+
+  userId String?
+  user   User?   @relation(fields: [userId], references: [id])
+
+  playerId String?
+  player   Player? @relation(fields: [playerId], references: [uuid])
+}
