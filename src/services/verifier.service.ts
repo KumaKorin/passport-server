@@ -1,4 +1,4 @@
-import { isJSON } from '@passport/shared/utils/common.util'
+import { isJSON } from '@util/common.util'
 import { VerifierPrivateKey } from '@util/getConfig.util'
 import { logger } from '@util/logger.util'
 import crypto, { createDecipheriv } from 'crypto'
@@ -6,6 +6,14 @@ import crypto, { createDecipheriv } from 'crypto'
 interface AESDecryptorOption {
     algorithm: string
     iv: string
+    authTag: string
+}
+
+interface RawJSON {
+    encryptedKey: string
+    iv: string
+    algorithmVersion: number
+    encryptedData: string
     authTag: string
 }
 
@@ -21,11 +29,11 @@ export class VerifierDecryptor {
             // 1.将请求转换成JSON格式
             const step1 = Buffer.from(rawBase64, 'base64').toString('utf-8')
             const encryptedJSON = isJSON(step1)
-            if (!encryptedJSON.success) {
+            if (!encryptedJSON.status) {
                 return { status: false, message: 'Decryptor: Failed when processing JSON Parse' }
             }
 
-            const rawJSON = encryptedJSON.data
+            const rawJSON = encryptedJSON.data as RawJSON
 
             // 2.解密密钥(RSA)
             const step2 = this.RSADecrypto(rawJSON.encryptedKey)
@@ -65,7 +73,7 @@ export class VerifierDecryptor {
             const plainBase64Data = Buffer.from(decryptedBase64Data, 'base64').toString('utf-8')
             const decodedJSON = isJSON(Buffer.from(plainBase64Data, 'base64').toString('utf-8'))
 
-            if (!decodedJSON.success) {
+            if (!decodedJSON.status) {
                 return { status: false, message: 'Decryptor: Failed when processing JSON Parse' }
             }
 

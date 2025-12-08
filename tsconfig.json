@@ -11,10 +11,12 @@
         "noImplicitAny": true,
         "baseUrl": ".",
         "paths": {
+            "@controller/*": ["src/controller/*"],
             "@service/*": ["src/service/*"],
-            "@util/*": ["src/utils/*"],
+            "@util/*": ["src/util/*"],
             "@router/*": ["src/router/*"],
-            "@config/*": ["src/config/*"]
+            "@config/*": ["src/config/*"],
+            "@repo/*": ["src/repo/*"]
         },
         "lib": ["esnext"],
         "declaration": true,

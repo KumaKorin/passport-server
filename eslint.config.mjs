@@ -1,26 +1,54 @@
-module.exports = {
-    root: true,
+// eslint.config.mjs
+import js from '@eslint/js'
+import tsPlugin from '@typescript-eslint/eslint-plugin'
+import tsParser from '@typescript-eslint/parser'
+import prettierConfig from 'eslint-config-prettier'
+import prettierPlugin from 'eslint-plugin-prettier'
+import globals from 'globals'
 
-    env: {
-        node: true,
-        browser: true,
-        es2021: true,
+export default [
+    {
+        ignores: [
+            'node_modules/**',
+            'dist/**',
+            '**/*.min.js',
+            'coverage/**',
+            'bun.lock',
+            'bun.lockb',
+            'package-lock.json',
+            'yarn.lock',
+            'pnpm-lock.yaml'
+        ]
     },
 
-    extends: ['eslint:recommended', 'plugin:@typescript-eslint/recommended', 'plugin:prettier/recommended'],
+    js.configs.recommended,
 
-    parser: '@typescript-eslint/parser',
-
-    parserOptions: {
-        sourceType: 'module',
-        ecmaVersion: 2022,
+    {
+        files: ['**/*.{ts,tsx}'],
+        languageOptions: {
+            parser: tsParser,
+            parserOptions: {
+                sourceType: 'module',
+                ecmaVersion: 2022
+            },
+            globals: {
+                ...globals.node
+            }
+        },
+        plugins: {
+            '@typescript-eslint': tsPlugin
+        },
+        rules: {
+            ...tsPlugin.configs.recommended.rules,
+            '@typescript-eslint/no-explicit-any': 'error',
+            '@typescript-eslint/no-var-requires': 'error',
+            '@typescript-eslint/no-empty-function': 'off'
+        }
     },
 
-    plugins: ['@typescript-eslint'],
-
-    rules: {
-        '@typescript-eslint/no-explicit-any': 'on',
-        '@typescript-eslint/no-var-requires': 'on',
-        '@typescript-eslint/no-empty-function': 'off',
-    },
-}
+    prettierConfig,
+    {
+        plugins: { prettier: prettierPlugin },
+        rules: { 'prettier/prettier': 'error' }
+    }
+]

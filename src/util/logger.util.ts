@@ -54,7 +54,7 @@ class Loggers {
         // 如果为 string 类型，尝试解析为 JSON
         if (argType === 'string') {
             const isJSONResult = isJSON(arg as string)
-            return isJSONResult.success ? JSON.stringify(JSON.parse(arg as string)) : (arg as string)
+            return isJSONResult.status ? JSON.stringify(JSON.parse(arg as string)) : (arg as string)
         }
 
         // 如果为数字或布尔值，直接转换为字符串

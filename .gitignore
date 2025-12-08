@@ -15,6 +15,4 @@ yarn.lock
 .env
 .env.*
 
-.husky
 .idea
-.vscode

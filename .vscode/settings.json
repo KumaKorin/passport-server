@@ -1,0 +1,8 @@
+{
+    "files.associations": {
+        "bun.lock": "plaintext",
+        "pnpm-lock.yaml": "plaintext",
+        "package-lock.json": "plaintext",
+        "yarn.lock": "plaintext"
+    }
+}
