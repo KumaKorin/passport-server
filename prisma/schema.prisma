@@ -23,7 +23,8 @@ enum UserStatus {
 model User {
   id String @id @default(cuid())
 
-  status UserStatus @default(ACTIVE)
+  status       UserStatus @default(ACTIVE)
+  statusReason String?    @map("status_reason")
 
   email       String @unique
   username    String @unique

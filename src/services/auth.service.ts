@@ -1,0 +1,111 @@
+import { isUserExist, readUserPasswd, updateUser } from '@repo/user.repo'
+import { generateHex, isEmail, structuredReturn } from '@util/common.util'
+import { logger } from '@util/logger.util'
+import bcrypt from 'bcrypt'
+import { checkPasswd, hashPasswd } from './passwd.service'
+import { createUser, UserRegistrationData } from './user.service'
+import { cache } from '@repo/cache.repo'
+import { isEmailCanSend, sendEmail } from '@util/mailer.util'
+
+export const verifyPasswd = async (identifier: 'email' | 'username', value: string, passwd: string) => {
+    logger.debug('service/passwd', `verifying passwd for ${identifier}`, `${passwd.slice(0, 3)}*****`)
+
+    try {
+        const usrPasswd = await readUserPasswd(identifier, value)
+
+        if (!usrPasswd.status)
+            return structuredReturn(false, 500, usrPasswd.message || 'Error to verify user  password')
+
+        if (!usrPasswd.data || !usrPasswd.data.password)
+            return structuredReturn(false, usrPasswd.code, 'Unable to find user passwd')
+
+        const compareResult = await bcrypt.compare(passwd, usrPasswd.data.password)
+        if (!compareResult) {
+            return structuredReturn(false, 401, 'Invalid password')
+        }
+        return structuredReturn(true, 200, 'Password is valid', { compare: compareResult })
+    } catch (err) {
+        logger.error('service/passwd', 'Unable to verify user passwd', err)
+        return structuredReturn(false, 500, 'Error to verify user password')
+    }
+}
+
+export const updateUserPasswd = async (identifier: 'email' | 'username' | 'id', value: string, newPasswd: string) => {
+    logger.debug('service/passwd', 'Updating user password', { identifier, value })
+
+    if (identifier === 'email' && !isEmail(value).status) return structuredReturn(false, 400, 'Invalid email format')
+
+    const checkPasswdResult = await checkPasswd(newPasswd)
+    if (!checkPasswdResult.status)
+        return structuredReturn(false, checkPasswdResult.code || 500, checkPasswdResult.message || 'Invalid password')
+
+    try {
+        const userExistResult = await isUserExist(identifier, value)
+        if (!userExistResult.status)
+            return structuredReturn(false, userExistResult.code || 500, userExistResult.message || 'Internal error')
+
+        const hashedPasswd = await hashPasswd(newPasswd)
+        if (!hashedPasswd.status || !hashedPasswd.data?.password)
+            return structuredReturn(false, hashedPasswd.code || 500, hashedPasswd.message || 'Internal error')
+
+        const updateResult = await updateUser(identifier, value, { password: hashedPasswd.data.password })
+        if (!updateResult.status)
+            return structuredReturn(false, updateResult.code || 500, updateResult.message || 'Internal Error')
+
+        return structuredReturn(true, 200, 'Password updated successfully')
+    } catch (err) {
+        logger.error('service/passwd', 'Unable to update user password', err)
+        return structuredReturn(false, 500, 'Error to update user password')
+    }
+}
+
+//==============================================
+
+export const processUserRegister = async (userData: UserRegistrationData, OTP: string | null = null) => {
+    logger.debug('service/auth', 'Processing user registration', { userData, OTP: OTP ? 'provided' : 'not provided' })
+
+    const checkPasswdResult = await checkPasswd(userData.password)
+    if (!checkPasswdResult.status)
+        return structuredReturn(false, checkPasswdResult.code || 500, checkPasswdResult.message || 'Invalid password')
+
+    try {
+        if (!OTP) {
+            logger.debug('service/auth', 'Starting generate OTP')
+
+            const sendCheck = await isEmailCanSend(userData.email)
+            if (!sendCheck.status)
+                return structuredReturn(false, sendCheck.code || 500, sendCheck.message || 'Internal error')
+
+            const newOTP = await generateHex(8)
+            if (!newOTP.status || !newOTP.data) return structuredReturn(false, 500, 'Failed to generate OTP')
+
+            cache.insertCache(`auth:otp:${userData.email}`, newOTP.data.token, 60 * 10)
+            const sendResult = await sendEmail(
+                userData.email,
+                'Your OTP code',
+                `Your OTP code is ${newOTP.data.token}`,
+                true
+            )
+
+            if (!sendResult.status)
+                return structuredReturn(false, sendResult.code || 500, sendResult.message || 'Internal error')
+
+            return structuredReturn(true, 200, 'Send code successfully')
+        }
+        const cachedOTP = await cache.readCache(`auth:otp:${userData.email}`)
+        if (!cachedOTP) return structuredReturn(false, 400, 'OTP is invalid or has expired, please request a new one')
+
+        if (cachedOTP !== OTP) return structuredReturn(false, 400, 'OTP is incorrect')
+
+        cache.removeCache(`auth:otp:${userData.email}`)
+
+        const registerResult = await createUser(userData)
+        if (!registerResult.status)
+            return structuredReturn(false, registerResult.code || 500, registerResult.message || 'Internal error')
+
+        return structuredReturn(true, 200, 'User registered successfully', registerResult.data)
+    } catch (err) {
+        logger.error('service/auth', 'Error processing user registration', err)
+        return structuredReturn(false, 500, 'Error processing user registration')
+    }
+}

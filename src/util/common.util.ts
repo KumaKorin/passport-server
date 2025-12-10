@@ -1,4 +1,5 @@
 import { logger } from './logger.util'
+import crypto from 'crypto'
 
 export const isJSON = <T>(str: string): { status: boolean; data?: T } => {
     try {
@@ -15,7 +16,7 @@ export const isBase64 = (str: string): { status: boolean; data?: string } => {
         const data = Buffer.from(str, 'base64').toString('utf-8')
         return { status: true, data }
     } catch (e) {
-        logger.debug('util/common', `isBase64 check failed for string: ${str}`, e)
+        logger.debug('util/common', `isBase64 check failed for string: ${str.slice(0, 16)}....`, e)
         return { status: false }
     }
 }
@@ -30,6 +31,30 @@ export const isPhoneNumber = (str: string): { status: boolean } => {
     return { status: phoneRegex.test(str) }
 }
 
-export const structuredReturn = (status: boolean, message: string, data?: string | object) => {
-    return { status, message, data }
+export const structuredReturn = <T = null>(status: boolean, code: number, message: string, data: T | null = null) => {
+    return { status, code, message, data }
+}
+
+export const generateHex = async (length: number = 32) => {
+    try {
+        const token = await crypto.randomBytes(length).toString('hex')
+        return { status: true, data: { token } }
+    } catch (error) {
+        logger.error('util/token', 'Error generating token:', error)
+        return { status: false }
+    }
+}
+
+export const getCurrentTimestamp = (
+    type: 'seconds' | 'milliseconds' = 'seconds',
+    format: 'number' | 'ISOString' = 'number'
+): number | string => {
+    const now = Date.now()
+    const value = type === 'seconds' ? Math.floor(now / 1000) : now
+
+    if (format === 'ISOString') {
+        const date = new Date(type === 'seconds' ? value * 1000 : value)
+        return date.toISOString()
+    }
+    return value
 }

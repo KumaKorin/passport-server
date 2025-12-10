@@ -1,4 +1,4 @@
-import { isJSON } from '@util/common.util'
+import { isJSON, structuredReturn } from '@util/common.util'
 import { VerifierPrivateKey } from '@util/getConfig.util'
 import { logger } from '@util/logger.util'
 import crypto, { createDecipheriv } from 'crypto'
@@ -29,20 +29,15 @@ export class VerifierDecryptor {
             // 1.将请求转换成JSON格式
             const step1 = Buffer.from(rawBase64, 'base64').toString('utf-8')
             const encryptedJSON = isJSON(step1)
-            if (!encryptedJSON.status) {
-                return { status: false, message: 'Decryptor: Failed when processing JSON Parse' }
-            }
+            if (!encryptedJSON.status)
+                return structuredReturn(false, 400, 'Decryptor: Failed when processing JSON Parse')
 
             const rawJSON = encryptedJSON.data as RawJSON
 
             // 2.解密密钥(RSA)
             const step2 = this.RSADecrypto(rawJSON.encryptedKey)
-            if (!step2.status || !step2.data) {
-                return {
-                    status: false,
-                    message: step2.message || 'Decryptor: Failed when processing RSA decrypt'
-                }
-            }
+            if (!step2.status || !step2.data)
+                return structuredReturn(false, 400, step2.message || 'Decryptor: Failed when processing RSA decrypt')
 
             const AESKey = step2.data
 
@@ -53,9 +48,8 @@ export class VerifierDecryptor {
             const encryptedAESData = rawJSON.encryptedData
             const authTag = rawJSON.authTag
 
-            if (!iv || !algorithm || !encryptedAESData || !authTag) {
-                return { status: false, message: 'Decryptor: Missing necessary data' }
-            }
+            if (!iv || !algorithm || !encryptedAESData || !authTag)
+                return structuredReturn(false, 400, 'Decryptor: Missing necessary data')
 
             // 3.解密明文(AES)
             const AESDecryptOptions: AESDecryptorOption = {
@@ -65,28 +59,22 @@ export class VerifierDecryptor {
             }
 
             const step3 = this.AESDecryptor(encryptedAESData, AESKey!, AESDecryptOptions)
-            if (!step3.status || !step3.data) {
-                return { status: false, message: 'Decryptor: Failed when processing AES decrypt' }
-            }
+            if (!step3.status || !step3.data)
+                return structuredReturn(false, 400, 'Decryptor: Failed when processing AES decrypt')
 
             const decryptedBase64Data = step3.data
             const plainBase64Data = Buffer.from(decryptedBase64Data, 'base64').toString('utf-8')
             const decodedJSON = isJSON(Buffer.from(plainBase64Data, 'base64').toString('utf-8'))
 
-            if (!decodedJSON.status) {
-                return { status: false, message: 'Decryptor: Failed when processing JSON Parse' }
-            }
+            if (!decodedJSON.status) return structuredReturn(false, 400, 'Decryptor: Failed when processing JSON Parse')
 
-            return {
-                status: true,
-                data: { plainBase64: plainBase64Data, plainJSON: decodedJSON.data }
-            }
+            return structuredReturn(true, 200, 'Decryptor: Success', {
+                plainBase64: plainBase64Data,
+                plainJSON: decodedJSON.data
+            })
         } catch (error) {
             logger.error('service/VerifierDecryptor', 'Decryptor error:', error)
-            return {
-                status: false,
-                message: 'Decryptor: Something went wrong, please try again later.'
-            }
+            return structuredReturn(false, 500, 'Decryptor: Something went wrong, please try again later.')
         }
     }
 
@@ -102,13 +90,11 @@ export class VerifierDecryptor {
                 Buffer.from(encryptedData, 'base64')
             )
 
-            if (!decryptedData) {
-                return { status: false, message: 'stage-RSADecrypt Missing data' }
-            }
-            return { status: true, data: decryptedData }
+            if (!decryptedData) return structuredReturn(false, 400, 'stage-RSADecrypt Missing data')
+            return structuredReturn(true, 200, 'RSA decryption success', decryptedData)
         } catch (error) {
             logger.error('service/VerifierDecryptor', 'RSADecrypto error:', error)
-            return { status: false, message: 'stage-RSADecrypt Error when decrypting data' }
+            return structuredReturn(false, 500, 'stage-RSADecrypt Error when decrypting data')
         }
     }
 
@@ -128,14 +114,13 @@ export class VerifierDecryptor {
             let decryptedData = decipher.update(encryptedData)
             decryptedData = Buffer.concat([decryptedData, decipher.final()])
 
-            return { status: true, data: decryptedData.toString('base64') }
+            return structuredReturn(true, 200, 'AES decryption success', decryptedData.toString('base64'))
         } catch (error) {
-            return {
-                status: false,
-                message: `Decryptor: AES decryption failed - ${
-                    error instanceof Error ? error.message : 'Unknown error'
-                }`
-            }
+            return structuredReturn(
+                false,
+                500,
+                `Decryptor: AES decryption failed - ${error instanceof Error ? error.message : 'Unknown error'}`
+            )
         }
     }
 
