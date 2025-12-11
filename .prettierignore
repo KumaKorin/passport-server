@@ -20,3 +20,5 @@ bun.lockb
 .husky
 .idea
 .vscode
+
+generated/prisma
