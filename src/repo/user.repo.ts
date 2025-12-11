@@ -17,11 +17,14 @@ export const isUserExist = async (identifier: 'username' | 'email' | 'id', value
             }
         })
 
-        if (user) {
-            return structuredReturn(true, 200, 'User exists', user)
+        if (!user) {
+            return structuredReturn(false, 404, 'User does not exist')
         }
 
-        return structuredReturn(false, 404, 'User does not exist')
+        // eslint-disable-next-line @typescript-eslint/no-unused-vars
+        const { password, ...userWithoutPasswd } = user
+
+        return structuredReturn(true, 200, 'User exists', userWithoutPasswd)
     } catch (err) {
         logger.error('repo/user', 'Error to find user', err)
         return structuredReturn(false, 500, 'Error to find user')

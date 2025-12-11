@@ -38,17 +38,23 @@ export const structuredReturn = <T = null>(status: boolean, code: number, messag
 export const generateHex = async (length: number = 32) => {
     try {
         const token = await crypto.randomBytes(length).toString('hex')
-        return { status: true, data: { token } }
+        return { status: true, data: token }
     } catch (error) {
         logger.error('util/token', 'Error generating token:', error)
         return { status: false }
     }
 }
 
-export const getCurrentTimestamp = (
+type CurrentTimestampFn = {
+    (type: 'seconds' | 'milliseconds', format: 'ISOString'): string
+    (type?: 'seconds' | 'milliseconds', format?: 'number'): number
+}
+
+export const currentTimestamp: CurrentTimestampFn = (
     type: 'seconds' | 'milliseconds' = 'seconds',
     format: 'number' | 'ISOString' = 'number'
-): number | string => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+): any => {
     const now = Date.now()
     const value = type === 'seconds' ? Math.floor(now / 1000) : now
 

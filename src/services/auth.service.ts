@@ -1,4 +1,4 @@
-import { isUserExist, readUserPasswd, updateUser } from '@repo/user.repo'
+import { isUserRegistrable, readUserPasswd, updateUser } from '@repo/user.repo'
 import { generateHex, isEmail, structuredReturn } from '@util/common.util'
 import { logger } from '@util/logger.util'
 import bcrypt from 'bcrypt'
@@ -6,6 +6,7 @@ import { checkPasswd, hashPasswd } from './passwd.service'
 import { createUser, UserRegistrationData } from './user.service'
 import { cache } from '@repo/cache.repo'
 import { isEmailCanSend, sendEmail } from '@util/mailer.util'
+import emailTemplates from 'src/templates/mailTemplates'
 
 export const verifyPasswd = async (identifier: 'email' | 'username', value: string, passwd: string) => {
     logger.debug('service/passwd', `verifying passwd for ${identifier}`, `${passwd.slice(0, 3)}*****`)
@@ -40,7 +41,7 @@ export const updateUserPasswd = async (identifier: 'email' | 'username' | 'id', 
         return structuredReturn(false, checkPasswdResult.code || 500, checkPasswdResult.message || 'Invalid password')
 
     try {
-        const userExistResult = await isUserExist(identifier, value)
+        const userExistResult = await isUserRegistrable(identifier, value)
         if (!userExistResult.status)
             return structuredReturn(false, userExistResult.code || 500, userExistResult.message || 'Internal error')
 
@@ -59,7 +60,9 @@ export const updateUserPasswd = async (identifier: 'email' | 'username' | 'id', 
     }
 }
 
-//==============================================
+//==========================================================================================
+// Auth Service Processors
+//==========================================================================================
 
 export const processUserRegister = async (userData: UserRegistrationData, OTP: string | null = null) => {
     logger.debug('service/auth', 'Processing user registration', { userData, OTP: OTP ? 'provided' : 'not provided' })
@@ -76,14 +79,20 @@ export const processUserRegister = async (userData: UserRegistrationData, OTP: s
             if (!sendCheck.status)
                 return structuredReturn(false, sendCheck.code || 500, sendCheck.message || 'Internal error')
 
-            const newOTP = await generateHex(8)
-            if (!newOTP.status || !newOTP.data) return structuredReturn(false, 500, 'Failed to generate OTP')
+            const { status: newOTPStatus, data: newOTP } = await generateHex(4)
 
-            cache.insertCache(`auth:otp:${userData.email}`, newOTP.data.token, 60 * 10)
+            if (!newOTPStatus || !newOTP) return structuredReturn(false, 500, 'Failed to generate OTP')
+
+            cache.insertCache(`auth:otp:${userData.email}`, newOTP, 60 * 10)
             const sendResult = await sendEmail(
                 userData.email,
-                'Your OTP code',
-                `Your OTP code is ${newOTP.data.token}`,
+                '[MIAOMC] 验证你的操作',
+                emailTemplates.verificationEmail({
+                    username: userData.username,
+                    action: '注册新账户',
+                    OTP: newOTP,
+                    expireMinute: 10
+                }),
                 true
             )
 
@@ -102,6 +111,14 @@ export const processUserRegister = async (userData: UserRegistrationData, OTP: s
         const registerResult = await createUser(userData)
         if (!registerResult.status)
             return structuredReturn(false, registerResult.code || 500, registerResult.message || 'Internal error')
+
+        const sendWelcome = await sendEmail(
+            userData.email,
+            `[MIAOMC] 欢迎 ${userData.username} 加入MIAOMC！`,
+            emailTemplates.welcomeEmail({ username: userData.username }),
+            true
+        )
+        if (!sendWelcome.status) logger.warn('service/auth', 'Failed to send welcome email', sendWelcome)
 
         return structuredReturn(true, 200, 'User registered successfully', registerResult.data)
     } catch (err) {

@@ -45,7 +45,7 @@ export const sendEmail = async (to: string, subject: string, html: string, ignor
     if (!sendCheck.status && !ignoreCooldown) return structuredReturn(false, sendCheck.code, sendCheck.message)
 
     try {
-        cache.insertCache(`mail:cooldown:${to.toLowerCase()}`, 'true', 60)
+        cache.insertCache(`mail:cooldown:${to.toLowerCase()}`, 'true', 30)
         const result = await transporter.sendMail({
             to,
             from: `"${mailSenderName}" <${transportConfig.auth.user}>`,
