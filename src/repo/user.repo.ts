@@ -92,15 +92,13 @@ export const readUser = async (identifier: 'username' | 'email' | 'id', value: s
     try {
         const user = await db.user.findFirst({
             where: {
-                ...whereField
+                ...whereField,
+                deletedAt: null
             }
         })
         if (!user) return structuredReturn(false, 404, 'User not found')
 
-        // eslint-disable-next-line @typescript-eslint/no-unused-vars
-        const { password: _p, ...userWithoutPasswd } = user
-
-        return structuredReturn(true, 200, 'User found successfully', userWithoutPasswd as object)
+        return structuredReturn(true, 200, 'User found successfully', user)
     } catch (err) {
         logger.error('repo/user', 'Error reading user', err)
         return structuredReturn(false, 500, 'Error reading user')
@@ -126,33 +124,6 @@ export const readUserList = async (offset = 0, limit = 10) => {
     }
 }
 
-export const readUserPasswd = async (identifier: 'username' | 'email' | 'id', value: string | number) => {
-    logger.debug('repo/user', 'Reading userPassword', { identifier, value })
-
-    if (identifier === 'email' && !isEmail(value as string).status)
-        return structuredReturn(false, 400, 'Invalid email format')
-
-    const whereField = { [identifier]: value } as unknown as Prisma.UserWhereUniqueInput
-
-    try {
-        const user = await db.user.findUnique({
-            where: {
-                ...whereField
-            },
-            select: {
-                password: true
-            }
-        })
-
-        if (!user) return structuredReturn(false, 404, 'User not found')
-
-        return structuredReturn(true, 200, 'User found successfully', { password: user.password })
-    } catch (err) {
-        logger.error('repo/user', 'Error reading user', err)
-        return structuredReturn(false, 500, 'Error reading user')
-    }
-}
-
 export const updateUser = async (
     identifier: 'username' | 'email' | 'id',
     value: string | number,
@@ -164,10 +135,6 @@ export const updateUser = async (
         return structuredReturn(false, 400, 'Invalid email format')
 
     if (!data || Object.keys(data).length === 0) return structuredReturn(false, 400, 'No data provided for update')
-
-    const keyShouldNotBeUpdated = ['id', 'createdAt', 'deletedAt']
-    if (Object.keys(data).some((key) => keyShouldNotBeUpdated.includes(key)))
-        return structuredReturn(false, 400, 'Invalid key')
 
     const whereField = { [identifier]: value } as unknown as Prisma.UserWhereUniqueInput
 

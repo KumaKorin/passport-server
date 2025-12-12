@@ -17,13 +17,13 @@ export const insertPlayer = async (playerUUID: string, playerName: string, userI
 
         if (!player) {
             logger.error('repo/player', 'Error inserting player', { playerUUID, playerName, userId })
-            return structuredReturn(false, 'Player insertion failed')
+            return structuredReturn(false, 500, 'Player insertion failed')
         }
 
-        return structuredReturn(true, 'Player inserted successfully', player)
+        return structuredReturn(true, 200, 'Player inserted successfully', player)
     } catch (error) {
         logger.error('repo/player', 'Error inserting player', error)
-        return structuredReturn(false, 'Error inserting player', error as string | object)
+        return structuredReturn(false, 500, 'Error inserting player', error as string | object)
     }
 }
 
@@ -37,12 +37,12 @@ export const readPlayer = async (identifier: 'playerName' | 'uuid', value: strin
                 ...whereField
             }
         })
-        if (!player) return structuredReturn(false, 'Player not found')
+        if (!player) return structuredReturn(false, 404, 'Player not found')
 
-        return structuredReturn(true, 'Player found successfully', player)
+        return structuredReturn(true, 200, 'Player found successfully', player)
     } catch (error) {
         logger.error('repo/player', 'Error reading player', error)
-        return structuredReturn(false, 'Error reading player', error as string | object)
+        return structuredReturn(false, 500, 'Error reading player', error as string | object)
     }
 }
 
@@ -55,11 +55,11 @@ export const readPlayersByUserId = async (userId: string) => {
                 userId: userId
             }
         })
-        if (!players || players.length === 0) return structuredReturn(false, 'No players found for this userId')
+        if (!players || players.length === 0) return structuredReturn(false, 404, 'No players found for this userId')
 
-        return structuredReturn(true, 'Players found successfully', players)
+        return structuredReturn(true, 200, 'Players found successfully', players)
     } catch (error) {
         logger.error('repo/player', 'Error reading players by userId', error)
-        return structuredReturn(false, 'Error reading players by userId', error as string | object)
+        return structuredReturn(false, 500, 'Error reading players by userId', error as string | object)
     }
 }

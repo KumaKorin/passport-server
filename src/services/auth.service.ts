@@ -1,26 +1,27 @@
-import { isUserRegistrable, readUserPasswd, updateUser } from '@repo/user.repo'
+import { isUserRegistrable, updateUser } from '@repo/user.repo'
 import { generateHex, isEmail, structuredReturn } from '@util/common.util'
 import { logger } from '@util/logger.util'
 import bcrypt from 'bcrypt'
 import { checkPasswd, hashPasswd } from './passwd.service'
-import { createUser, UserRegistrationData } from './user.service'
+import { createUser, findUserPasswd, UserRegistrationData } from './user.service'
 import { cache } from '@repo/cache.repo'
 import { isEmailCanSend, sendEmail } from '@util/mailer.util'
 import emailTemplates from 'src/templates/mailTemplates'
+import { processIntrospectTokenGeneration } from './introspect.service'
 
 export const verifyPasswd = async (identifier: 'email' | 'username', value: string, passwd: string) => {
     logger.debug('service/passwd', `verifying passwd for ${identifier}`, `${passwd.slice(0, 3)}*****`)
 
     try {
-        const usrPasswd = await readUserPasswd(identifier, value)
+        const usrPasswd = await findUserPasswd(identifier, value)
 
         if (!usrPasswd.status)
             return structuredReturn(false, 500, usrPasswd.message || 'Error to verify user  password')
 
-        if (!usrPasswd.data || !usrPasswd.data.password)
+        if (!usrPasswd.data || !usrPasswd.data)
             return structuredReturn(false, usrPasswd.code, 'Unable to find user passwd')
 
-        const compareResult = await bcrypt.compare(passwd, usrPasswd.data.password)
+        const compareResult = await bcrypt.compare(passwd, usrPasswd.data)
         if (!compareResult) {
             return structuredReturn(false, 401, 'Invalid password')
         }
@@ -46,10 +47,10 @@ export const updateUserPasswd = async (identifier: 'email' | 'username' | 'id', 
             return structuredReturn(false, userExistResult.code || 500, userExistResult.message || 'Internal error')
 
         const hashedPasswd = await hashPasswd(newPasswd)
-        if (!hashedPasswd.status || !hashedPasswd.data?.password)
+        if (!hashedPasswd.status || !hashedPasswd.data)
             return structuredReturn(false, hashedPasswd.code || 500, hashedPasswd.message || 'Internal error')
 
-        const updateResult = await updateUser(identifier, value, { password: hashedPasswd.data.password })
+        const updateResult = await updateUser(identifier, value, { password: hashedPasswd.data })
         if (!updateResult.status)
             return structuredReturn(false, updateResult.code || 500, updateResult.message || 'Internal Error')
 
@@ -124,5 +125,32 @@ export const processUserRegister = async (userData: UserRegistrationData, OTP: s
     } catch (err) {
         logger.error('service/auth', 'Error processing user registration', err)
         return structuredReturn(false, 500, 'Error processing user registration')
+    }
+}
+
+export const processUserLogin = async (identifier: 'email' | 'username', value: string, passwd: string) => {
+    logger.debug('service/auth', `Processing user login for ${identifier}`, { value })
+
+    const passwdCheck = await checkPasswd(passwd)
+    if (!passwdCheck.status)
+        return structuredReturn(false, passwdCheck.code || 500, passwdCheck.message || 'Invalid password')
+
+    try {
+        const verifyResult = await verifyPasswd(identifier, value, passwd)
+        if (!verifyResult.status)
+            return structuredReturn(false, verifyResult.code || 500, verifyResult.message || 'Internal error')
+
+        const IntrospectTokenData = await processIntrospectTokenGeneration(identifier, value)
+        if (!IntrospectTokenData.status || !IntrospectTokenData.data)
+            return structuredReturn(
+                false,
+                IntrospectTokenData.code || 500,
+                IntrospectTokenData.message || 'Error generating introspect token'
+            )
+
+        return structuredReturn(true, 200, 'Login successfully', IntrospectTokenData.data)
+    } catch (err) {
+        logger.error('service/auth', 'Error processing user login', err)
+        return structuredReturn(false, 500, 'Error processing user login')
     }
 }

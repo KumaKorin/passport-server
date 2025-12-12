@@ -68,7 +68,7 @@ export const hashPasswd = async (passwd: string) => {
         const saltRounds = appConfig('HASH_SALT_ROUNDS', 'number', 10) as number
 
         const hashedPasswd = await bcrypt.hash(passwd, saltRounds)
-        return structuredReturn(true, 200, 'Passwd hashed successfully', { password: hashedPasswd })
+        return structuredReturn(true, 200, 'Passwd hashed successfully', hashedPasswd)
     } catch (err) {
         logger.error('service/passwd', 'Error hashing user passwd', err)
         return structuredReturn(false, 500, 'Internal hashing error')

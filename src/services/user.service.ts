@@ -1,7 +1,9 @@
-import { insertUser } from '@repo/user.repo'
-import { structuredReturn } from '@util/common.util'
+import { insertUser, readUser } from '@repo/user.repo'
+import { isEmail, structuredReturn } from '@util/common.util'
 import { logger } from '@util/logger.util'
 import { checkPasswd, hashPasswd } from './passwd.service'
+import { omit, pick } from 'lodash'
+import { Prisma } from 'generated/prisma/client'
 
 export interface UserRegistrationData {
     username: string
@@ -18,10 +20,10 @@ export const createUser = async (userData: UserRegistrationData) => {
         if (!passwdCheck.status) return structuredReturn(false, passwdCheck.code, passwdCheck.message)
 
         const hashedPasswd = await hashPasswd(password)
-        if (!hashedPasswd.status || !hashedPasswd.data?.password)
+        if (!hashedPasswd.status || !hashedPasswd.data)
             return structuredReturn(false, hashedPasswd.code, hashedPasswd.message)
 
-        const result = await insertUser(email, username, hashedPasswd.data.password)
+        const result = await insertUser(email, username, hashedPasswd.data)
 
         if (!result.status || !result.data) return structuredReturn(false, result.code, result.message)
 
@@ -31,3 +33,119 @@ export const createUser = async (userData: UserRegistrationData) => {
         return structuredReturn(false, 500, 'Error register user')
     }
 }
+
+export const findUser = async (identifier: 'email' | 'username' | 'id', value: string) => {
+    logger.debug('service/user', 'Finding user', { identifier, value })
+    if (identifier === 'email' && !isEmail(value).status) return structuredReturn(false, 400, 'Invalid email format')
+
+    try {
+        const user = await readUser(identifier, value)
+        if (!user.status || !user.data)
+            return structuredReturn(false, user.code || 500, user.message || 'Internal error')
+        const userData = user.data
+
+        // =================================================================
+        // 如果你在Model里面加了新的敏感字段，请在这里补充，以防止泄露
+        const sensitive = ['password'] as const satisfies readonly (keyof Prisma.UserModel)[]
+        // =================================================================
+
+        const safeUser = omit(userData, sensitive)
+        type SafeUserType = Omit<typeof userData, (typeof sensitive)[number]>
+
+        return structuredReturn(true, 200, 'User retrieved successfully', safeUser as SafeUserType)
+    } catch (err) {
+        logger.error('service/user', 'Error finding user', err)
+        return structuredReturn(false, 500, 'Error finding user')
+    }
+}
+
+//==========================================================================================
+// User Service Conditional Finders
+//==========================================================================================
+type UserKeys = keyof Prisma.UserModel
+
+interface SelectMode {
+    select: readonly UserKeys[]
+    include?: never
+    exclude?: never
+}
+
+interface FilterMode {
+    select?: never
+    include?: readonly UserKeys[]
+    exclude?: readonly UserKeys[]
+}
+
+type UserConditions = SelectMode | FilterMode
+
+type ComputeUserShape<T extends UserConditions> =
+    // 如果传入 select
+    T extends { select: readonly (infer K)[] }
+        ? Pick<Prisma.UserModel, K & UserKeys>
+        : // 如果传入 exclude (include 作为补充条件)
+          T extends { exclude: readonly (infer E)[]; include?: readonly (infer I)[] }
+          ? // 逻辑：Omit 掉 (Exclude 中存在 且 Include 中不存在的字段)
+            Omit<Prisma.UserModel, Exclude<E & UserKeys, I & UserKeys>>
+          : // 如果只传了 exclude 没传 include
+            T extends { exclude: readonly (infer E)[] }
+            ? Omit<Prisma.UserModel, E & UserKeys>
+            : // 如果什么都没传，或者只传了 include (include 单独存在通常无意义，除非是为了抵消 exclude，这里默认返回全量)
+              Prisma.UserModel
+
+export const findUserConditional = async <T extends UserConditions>(
+    identifier: 'email' | 'username' | 'id',
+    value: string,
+    conditions: T
+) => {
+    logger.debug('service/user', 'Finding user with conditions', { identifier, value, conditions })
+    if (identifier === 'email' && !isEmail(value).status) return structuredReturn(false, 400, 'Invalid email format')
+
+    try {
+        const user = await readUser(identifier, value)
+        if (!user.status || !user.data)
+            return structuredReturn(false, user.code || 500, user.message || 'Internal error')
+
+        const userData = user.data
+
+        if (conditions.select && conditions.select.length > 0) {
+            const safeUser = pick(userData, conditions.select as unknown as UserKeys[])
+            return structuredReturn(true, 200, 'User retrieved successfully', safeUser as ComputeUserShape<T>)
+        }
+
+        const excludeList = (conditions.exclude || []) as UserKeys[]
+        const includeList = (conditions.include || []) as UserKeys[]
+
+        const toExclude = excludeList.filter((field) => !includeList.includes(field))
+
+        const safeUser = omit(userData, toExclude)
+
+        return structuredReturn(true, 200, 'User retrieved successfully', safeUser as ComputeUserShape<T>)
+    } catch (err) {
+        logger.error('service/user', 'Error finding user with conditions', err)
+        return structuredReturn(false, 500, 'Error finding user with conditions')
+    }
+}
+// ==========================================================================================
+
+export const findUserPasswd = async (identifier: 'email' | 'username' | 'id', value: string) => {
+    logger.debug('service/user', 'Finding user password', { identifier, value })
+    if (identifier === 'email' && !isEmail(value).status) return structuredReturn(false, 400, 'Invalid email format')
+
+    try {
+        const user = await readUser(identifier, value)
+        if (!user.status || !user.data)
+            return structuredReturn(false, user.code || 500, user.message || 'Internal error')
+        if (!user.data.password) return structuredReturn(false, 404, 'User password not found')
+
+        return structuredReturn(true, 200, 'User password retrieved successfully', user.data.password)
+    } catch (err) {
+        logger.error('service/user', 'Error finding user password', err)
+        return structuredReturn(false, 500, 'Error finding user password')
+    }
+}
+
+// TODO 修改用户数据函数
+
+//==========================================================================================
+// User Service Processors
+//==========================================================================================
