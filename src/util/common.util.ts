@@ -1,4 +1,4 @@
-import { logger } from './logger.util'
+import { logger } from '@util/logger.util'
 import crypto from 'crypto'
 
 export const isJSON = <T>(str: string): { status: boolean; data?: T } => {

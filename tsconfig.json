@@ -16,7 +16,9 @@
             "@util/*": ["src/util/*"],
             "@router/*": ["src/router/*"],
             "@config/*": ["src/config/*"],
-            "@repo/*": ["src/repo/*"]
+            "@repo/*": ["src/repo/*"],
+            "@template/*": ["src/template/*"],
+            "@middleware/*": ["src/middleware/*"]
         },
         "lib": ["esnext"],
         "declaration": true,

@@ -46,6 +46,29 @@ export const readPlayer = async (identifier: 'playerName' | 'uuid', value: strin
     }
 }
 
+export const readPlayerList = async (offset: number = 0, limit: number = 10) => {
+    logger.debug('repo/player', 'Reading Player List', { offset, limit })
+    try {
+        const players = await db.player.findMany({
+            skip: offset,
+            take: limit,
+            include: {
+                user: {
+                    select: {
+                        displayName: true
+                    }
+                }
+            }
+        })
+        if (players.length < 1) return structuredReturn(true, 200, 'Empty Users', null)
+
+        return structuredReturn(true, 200, 'Successfully read user list', players)
+    } catch (err) {
+        logger.error('repo/player', 'Error when reading player list', err)
+        return structuredReturn(false, 500, 'Error when reading player list')
+    }
+}
+
 export const readPlayersByUserId = async (userId: string) => {
     logger.debug('repo/player', 'Reading players by userId', { userId })
 

@@ -1,13 +1,13 @@
+import { cache } from '@repo/cache.repo'
 import { isUserRegistrable, updateUser } from '@repo/user.repo'
+import { processIntrospectTokenGeneration } from '@service/introspect.service'
+import { checkPasswd, hashPasswd } from '@service/passwd.service'
+import { createUser, findUserPasswd, UserRegistrationData } from '@service/user.service'
 import { generateHex, isEmail, structuredReturn } from '@util/common.util'
 import { logger } from '@util/logger.util'
-import bcrypt from 'bcrypt'
-import { checkPasswd, hashPasswd } from './passwd.service'
-import { createUser, findUserPasswd, UserRegistrationData } from './user.service'
-import { cache } from '@repo/cache.repo'
 import { isEmailCanSend, sendEmail } from '@util/mailer.util'
+import bcrypt from 'bcrypt'
 import emailTemplates from 'src/templates/mailTemplates'
-import { processIntrospectTokenGeneration } from './introspect.service'
 
 export const verifyPasswd = async (identifier: 'email' | 'username', value: string, passwd: string) => {
     logger.debug('service/passwd', `verifying passwd for ${identifier}`, `${passwd.slice(0, 3)}*****`)

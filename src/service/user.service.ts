@@ -1,9 +1,9 @@
-import { insertUser, readUser } from '@repo/user.repo'
+import { insertUser, readUser, readUserList } from '@repo/user.repo'
+import { checkPasswd, hashPasswd } from '@service/passwd.service'
 import { isEmail, structuredReturn } from '@util/common.util'
 import { logger } from '@util/logger.util'
-import { checkPasswd, hashPasswd } from './passwd.service'
-import { omit, pick } from 'lodash'
 import { Prisma } from 'generated/prisma/client'
+import { omit, pick } from 'lodash'
 
 export interface UserRegistrationData {
     username: string
@@ -144,6 +144,17 @@ export const findUserPasswd = async (identifier: 'email' | 'username' | 'id', va
     }
 }
 
+export const findUserList = async (offset: number = 0, limit: number = 10) => {
+    logger.debug('service/user', 'Finding user list', { offset, limit })
+
+    try {
+        const userList = await readUserList(offset, limit)
+        return userList
+    } catch (err) {
+        logger.error('service/user', 'Error finding user list', err)
+        return structuredReturn(false, 500, 'Error finding user list')
+    }
+}
 // TODO 修改用户数据函数
 
 //==========================================================================================

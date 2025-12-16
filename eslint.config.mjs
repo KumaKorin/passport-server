@@ -4,6 +4,7 @@ import tsPlugin from '@typescript-eslint/eslint-plugin'
 import tsParser from '@typescript-eslint/parser'
 import prettierConfig from 'eslint-config-prettier'
 import prettierPlugin from 'eslint-plugin-prettier'
+import simpleImportSortPlugin from 'eslint-plugin-simple-import-sort'
 import globals from 'globals'
 
 export default [
@@ -40,9 +41,26 @@ export default [
         },
         rules: {
             ...tsPlugin.configs.recommended.rules,
+            '@typescript-eslint/no-unused-vars': [
+                'error',
+                {
+                    varsIgnorePattern: '^_',
+                    argsIgnorePattern: '^_'
+                }
+            ],
             '@typescript-eslint/no-explicit-any': 'error',
             '@typescript-eslint/no-var-requires': 'error',
             '@typescript-eslint/no-empty-function': 'off'
+        }
+    },
+    {
+        plugins: {
+            'simple-import-sort': simpleImportSortPlugin
+        },
+        rules: {
+            // 启用排序规则
+            'simple-import-sort/imports': 'error',
+            'simple-import-sort/exports': 'error'
         }
     },
 

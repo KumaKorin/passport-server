@@ -1,8 +1,8 @@
 import { cache } from '@repo/cache.repo'
 import { isUserExist } from '@repo/user.repo'
-import { generateHex, structuredReturn, currentTimestamp } from '@util/common.util'
+import { findUser } from '@service/user.service'
+import { currentTimestamp, generateHex, structuredReturn } from '@util/common.util'
 import { logger } from '@util/logger.util'
-import { findUser } from './user.service'
 
 interface IntrospectTokenData {
     user_id: string

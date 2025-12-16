@@ -1,7 +1,7 @@
-import { appConfig } from '@util/getConfig.util'
-import Redis from 'ioredis'
-import { logger } from '@util/logger.util'
 import { isJSON } from '@util/common.util'
+import { appConfig } from '@util/getConfig.util'
+import { logger } from '@util/logger.util'
+import Redis from 'ioredis'
 
 const CACHE_SETTING = {
     host: appConfig('REDIS_HOST', 'string', 'localhost') as string,

@@ -1,8 +1,8 @@
-import nodemailer from 'nodemailer'
-import { appConfig } from './getConfig.util'
-import { isEmail, structuredReturn } from './common.util'
-import { logger } from './logger.util'
 import { cache } from '@repo/cache.repo'
+import { isEmail, structuredReturn } from '@util/common.util'
+import { appConfig } from '@util/getConfig.util'
+import { logger } from '@util/logger.util'
+import nodemailer from 'nodemailer'
 
 const transportConfig = {
     host: appConfig('SMTP_HOST', 'string', '') as string,

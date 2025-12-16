@@ -1,8 +1,8 @@
+import { currentTimestamp } from '@util/common.util'
 import dotenv from 'dotenv'
 import fs from 'fs'
 import path from 'path'
 import { fileURLToPath } from 'url'
-import { currentTimestamp } from './common.util'
 
 const __filename = fileURLToPath(process.cwd())
 const __dirname = path.dirname(__filename)
@@ -34,6 +34,23 @@ export const appConfig = (
         default:
             return process.env[configName]
     }
+}
+
+type ConfigValue = string | number | boolean
+type ConfigType = 'string' | 'number' | 'boolean'
+type ConfigDefinition = ConfigType | [ConfigType, ConfigValue]
+
+export const appConfigs = (configMap: Record<string, ConfigDefinition>) => {
+    const result: Record<string, ConfigValue | undefined> = {}
+
+    for (const [name, definition] of Object.entries(configMap)) {
+        if (Array.isArray(definition)) {
+            result[name] = appConfig(name, definition[0], definition[1])
+        } else {
+            result[name] = appConfig(name, definition)
+        }
+    }
+    return result
 }
 
 export const getPrivateKey = () => {

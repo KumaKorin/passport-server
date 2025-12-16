@@ -1,7 +1,9 @@
 import 'dotenv/config'
+
 import { PrismaPg } from '@prisma/adapter-pg'
-import { PrismaClient } from '../../generated/prisma/client'
 import { appConfig } from '@util/getConfig.util'
+
+import { PrismaClient } from '../../generated/prisma/client'
 
 const DATABASE_URL = appConfig('DATABASE_URL', 'string', '')
 const connectionString = `${DATABASE_URL}`

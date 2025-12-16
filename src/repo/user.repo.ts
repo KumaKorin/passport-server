@@ -1,5 +1,5 @@
-import { isEmail, structuredReturn } from '@util/common.util'
 import { db } from '@repo/index.repo'
+import { isEmail, structuredReturn } from '@util/common.util'
 import { logger } from '@util/logger.util'
 import { Prisma } from 'generated/prisma/browser'
 
@@ -114,7 +114,6 @@ export const readUserList = async (offset = 0, limit = 10) => {
             take: limit
         })
 
-        // eslint-disable-next-line @typescript-eslint/no-unused-vars
         const usersWithoutPasswd = users.map(({ password: _password, ...user }) => user)
 
         return structuredReturn(true, 200, 'User list retrieved successfully', usersWithoutPasswd)

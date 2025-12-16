@@ -4,5 +4,9 @@
         "pnpm-lock.yaml": "plaintext",
         "package-lock.json": "plaintext",
         "yarn.lock": "plaintext"
+    },
+    "typescript.preferences.importModuleSpecifier": "non-relative",
+    "editor.codeActionsOnSave": {
+        "source.fixAll.eslint": "explicit" 
     }
 }
