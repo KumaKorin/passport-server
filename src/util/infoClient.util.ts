@@ -4,11 +4,15 @@ import { logger } from '@util/logger.util'
 import axios from 'axios'
 import crypto from 'crypto'
 
-interface RemoteResponse {
+interface RemoteResponse<T = unknown> {
     status: boolean
     code: number
     message: string
-    data?: unknown
+    data?: T
+}
+
+interface TokenData {
+    token: string
 }
 
 const { INFO_ENDPOINT, INFO_API_KEY, INFO_API_SECRET, INFO_API_SALT } = appConfigs({
@@ -31,11 +35,11 @@ class InfoClientUtil {
         this.salt = INFO_API_SALT
     }
 
-    private generateAuthHeaders(path: string, payload: string) {
+    private async generateAuthHeaders(path: string, payload: string) {
         const timestamp = currentTimestamp('milliseconds', 'number')
         const expireAt = timestamp + 300
 
-        const hash = crypto
+        const hash = await crypto
             .createHmac('sha256', this.apiSecret)
             .update(path + payload + timestamp + expireAt + this.salt)
             .digest('hex')
@@ -48,13 +52,21 @@ class InfoClientUtil {
         }
     }
 
-    private async sendRequest<T>(path: string, payloads: T) {
+    private async sendRequest<T>(path: string, payloads: unknown) {
         try {
-            const result: RemoteResponse = await axios.post(this.endpoint + path, payloads, {
-                headers: this.generateAuthHeaders(path, JSON.stringify(payloads))
+            const authHeaders = await this.generateAuthHeaders(path, JSON.stringify(payloads))
+
+            const result = await axios.post(this.endpoint + path, payloads, {
+                headers: authHeaders
             })
 
-            return structuredReturn(result.status, result.code, 'Request to Info service successful', result.data)
+            const resultData = result.data as RemoteResponse<T>
+
+            const ok = !!resultData.status || result.status === 200
+            const codeNum = typeof resultData.code === 'number' ? resultData.code : result.status
+            const msg = resultData.message || 'Request to Info service successful'
+
+            return structuredReturn(ok, codeNum, msg, resultData.data as T)
         } catch (err) {
             logger.warn('util/infoClient', 'Error sending request to Info service', err)
             return structuredReturn(false, 500, 'Error getting verifier token from Info service')
@@ -63,13 +75,13 @@ class InfoClientUtil {
 
     async getVerifierToken(tokenUUID: string) {
         const path = `/token/${tokenUUID}`
-        const result = await this.sendRequest(path, {})
+        const result = await this.sendRequest<TokenData>(path, {})
 
         return structuredReturn(
             result.status,
             result.code || 500,
             result.message || 'internal server error',
-            result.data as string | null
+            result.data
         )
     }
 }

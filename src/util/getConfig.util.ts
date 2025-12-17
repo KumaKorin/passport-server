@@ -1,10 +1,9 @@
-import { currentTimestamp } from '@util/common.util'
 import dotenv from 'dotenv'
 import fs from 'fs'
 import path from 'path'
 import { fileURLToPath } from 'url'
 
-const __filename = fileURLToPath(process.cwd())
+const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
 
 dotenv.config()
@@ -19,7 +18,7 @@ export const appConfig = (
     if (!process.env[configName]) {
         console.warn(
             '\x1b[33m' +
-                `[${currentTimestamp('milliseconds', 'ISOString')}] [WARN] [util/getConfig] ${configName} is not set using default value: ${defaultValue}`
+                `[${new Date().toLocaleString()}] [WARN] [util/getConfig] ${configName} is not set using default value: ${defaultValue}`
         )
         process.env[configName] = String(defaultValue)
     }
@@ -58,13 +57,14 @@ export const getPrivateKey = () => {
     if (!fs.existsSync(privateKeyPath)) {
         console.error(
             '\x1b[35m' +
-                `[${currentTimestamp('milliseconds', 'ISOString')}] [CRITICAL] [util/getConfig] Private key file does not exist at: ${privateKeyPath}`
+                `[${new Date().toLocaleString()}] [CRITICAL] [util/getConfig] Private key file does not exist at: ${privateKeyPath}`
         )
         process.exit(1)
     }
     const privateKey = fs.readFileSync(privateKeyPath, 'utf-8')
     return privateKey.trim()
 }
+
 export const VerifierPrivateKey = getPrivateKey()
 
 export const verifyCriticalConfigs = () => {
@@ -83,7 +83,7 @@ export const verifyCriticalConfigs = () => {
         if (!process.env[config]) {
             console.error(
                 '\x1b[35m' +
-                    `[${currentTimestamp('milliseconds', 'ISOString')}] [CRITICAL] [util/getConfig] Critical config ${config} is not set`
+                    `[${new Date().toLocaleString()}] [CRITICAL] [util/getConfig] Critical config ${config} is not set`
             )
             process.exit(1)
         }

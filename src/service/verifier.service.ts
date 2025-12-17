@@ -4,7 +4,7 @@ import { infoClient } from '@util/infoClient.util'
 import { logger } from '@util/logger.util'
 import crypto, { createDecipheriv } from 'crypto'
 
-const appSalt = appConfig('APP_VERIFIER_SALT', 'string', 'abc123')
+const appSalt = appConfig('VERIFIER_SALT', 'string', 'abc123')
 
 interface AESDecryptorOption {
     algorithm: string
@@ -181,13 +181,17 @@ export const processVerifierData = async (rawBase64: string, hash: string) => {
         if (!verifierTokenResult.status || !verifierTokenResult.data)
             return structuredReturn(false, 400, 'Invalid verifier token')
 
-        const verifierToken = verifierTokenResult.data as string
+        const verifierToken = verifierTokenResult.data.token as string
 
         const structuredData = plainRaw + verifierToken + appSalt
         const calculatedHash = crypto.createHash('sha256').update(structuredData).digest('hex')
 
-        if (calculatedHash !== hash)
+        if (calculatedHash !== hash) {
+            logger.debug('service/verifier', `Hash mismatch: calculated ${calculatedHash}, provided ${hash}`, {
+                structuredData
+            })
             return structuredReturn(false, 400, 'Verifier data integrity check failed: Hash mismatch')
+        }
 
         return structuredReturn(true, 200, 'Verifier data processed successfully', plainObj)
     } catch (err) {

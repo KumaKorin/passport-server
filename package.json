@@ -2,12 +2,12 @@
     "name": "@passport/server",
     "version": "1.0.0",
     "description": "",
-    "main": "index.js",
+    "main": "app.js",
     "scripts": {
         "test": "echo \"Error: no test specified\" && exit 1",
         "build": "tsx",
-        "start": "pnpm run build && node dist/index.js",
-        "dev": "node ./src/index.ts"
+        "start": "pnpm run build && node dist/app.js",
+        "dev": "bun ./src/app.ts"
     },
     "keywords": [],
     "author": "",
