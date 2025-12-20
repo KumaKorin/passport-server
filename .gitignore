@@ -21,4 +21,3 @@ bun.lock
 generated/prisma
 
 keys/*
-i18n.json

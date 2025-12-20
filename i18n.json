@@ -1,0 +1,7 @@
+{
+    "message": {
+        "verifier": {
+            "invalid": "无效的 Verifier Token"
+        }
+    }
+}
