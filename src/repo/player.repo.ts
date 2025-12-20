@@ -23,7 +23,7 @@ export const insertPlayer = async (playerUUID: string, playerName: string, userI
         return structuredReturn(true, 200, 'Player inserted successfully', player)
     } catch (error) {
         logger.error('repo/player', 'Error inserting player', error)
-        return structuredReturn(false, 500, 'Error inserting player', error as string | object)
+        return structuredReturn(false, 500, 'Error inserting player')
     }
 }
 
@@ -84,5 +84,32 @@ export const readPlayersByUserId = async (userId: string) => {
     } catch (error) {
         logger.error('repo/player', 'Error reading players by userId', error)
         return structuredReturn(false, 500, 'Error reading players by userId', error as string | object)
+    }
+}
+
+export const updatePlayer = async (
+    identifier: 'playerName' | 'uuid',
+    value: string | number,
+    data: Partial<Prisma.PlayerUpdateInput>
+) => {
+    logger.debug('repo/player', 'Updating player', { identifier, value, data })
+
+    if (!data || Object.keys(data).length === 0) return structuredReturn(false, 400, 'No data provided for update')
+
+    const whereField = { [identifier]: value } as unknown as Prisma.PlayerWhereUniqueInput
+
+    try {
+        await db.player.update({
+            where: {
+                ...whereField
+            },
+            data: {
+                ...data
+            }
+        })
+        return structuredReturn(true, 200, 'Player updated successfully')
+    } catch (error) {
+        logger.error('repo/player', 'Error updating player', error)
+        return structuredReturn(false, 500, 'Error updating player')
     }
 }

@@ -84,3 +84,11 @@ export const readAuditLog = async (
         return structuredReturn(false, 500, 'Error when reading audit logs')
     }
 }
+
+export const readAuditLogByUser = async (userId: string, offset: number = 0, limit: number = 10) => {
+    return readAuditLog('user', userId, offset, limit)
+}
+
+export const readAuditLogByPlayer = async (playerId: string, offset: number = 0, limit: number = 10) => {
+    return readAuditLog('player', playerId, offset, limit)
+}

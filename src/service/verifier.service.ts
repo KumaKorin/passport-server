@@ -147,7 +147,7 @@ interface VerifierDataPayload {
     [key: string]: unknown
 }
 
-export const processVerifierData = async (rawBase64: string, hash: string) => {
+export const processVerifierVerifyData = async (rawBase64: string, hash: string) => {
     logger.debug('service/verifier', 'Processing verifier data')
     try {
         // 第一步: 尝试解密数据

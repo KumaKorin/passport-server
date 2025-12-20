@@ -1,4 +1,4 @@
-- [ ] 完成数据脱敏功能，确保在返回用户信息时不包含敏感字段
-    - [ ] 优化 user.repo 职责，确保其仅负责数据访问，不涉及业务逻辑
-    - [ ] 在 user.service 中集中处理用户相关查询和验证逻辑
-    - [ ] 更新 introspect.service，确保在生成和读取 introspect token 时正确处理用户信息脱敏
+- [x] 完成数据脱敏功能，确保在返回用户信息时不包含敏感字段
+    - [x] 优化 user.repo 职责，确保其仅负责数据访问，不涉及业务逻辑
+    - [x] 在 user.service 中集中处理用户相关查询和验证逻辑
+    - [x] 更新 introspect.service，确保在生成和读取 introspect token 时正确处理用户信息脱敏

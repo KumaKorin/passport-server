@@ -64,3 +64,7 @@ export const currentTimestamp: CurrentTimestampFn = (
     }
     return value
 }
+
+export const structuredResponse = <T>(status: boolean, code: 200 | 400 | 500, msg: string, data: T | null = null) => {
+    return { status, code, message: msg, data }
+}
