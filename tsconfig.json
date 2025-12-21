@@ -18,7 +18,8 @@
             "@config/*": ["src/config/*"],
             "@repo/*": ["src/repo/*"],
             "@template/*": ["src/template/*"],
-            "@middleware/*": ["src/middleware/*"]
+            "@middleware/*": ["src/middleware/*"],
+            "@processor/*": ["src/processor/*"]
         },
         "lib": ["esnext"],
         "declaration": true,

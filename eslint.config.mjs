@@ -5,6 +5,7 @@ import tsParser from '@typescript-eslint/parser'
 import prettierConfig from 'eslint-config-prettier'
 import prettierPlugin from 'eslint-plugin-prettier'
 import simpleImportSortPlugin from 'eslint-plugin-simple-import-sort'
+import unusedImports from 'eslint-plugin-unused-imports'
 import globals from 'globals'
 
 export default [
@@ -63,10 +64,27 @@ export default [
             'simple-import-sort/exports': 'error'
         }
     },
-
     prettierConfig,
     {
         plugins: { prettier: prettierPlugin },
         rules: { 'prettier/prettier': 'error' }
+    },
+    {
+        plugins: {
+            'unused-imports': unusedImports
+        },
+        rules: {
+            'no-unused-vars': 'off',
+            'unused-imports/no-unused-imports': 'error',
+            'unused-imports/no-unused-vars': [
+                'warn',
+                {
+                    vars: 'all',
+                    varsIgnorePattern: '^_',
+                    args: 'after-used',
+                    argsIgnorePattern: '^_'
+                }
+            ]
+        }
     }
 ]

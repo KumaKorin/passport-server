@@ -21,8 +21,7 @@ export const isUserExist = async (identifier: 'username' | 'email' | 'id', value
             return structuredReturn(false, 404, 'User does not exist')
         }
 
-        // eslint-disable-next-line @typescript-eslint/no-unused-vars
-        const { password, ...userWithoutPasswd } = user
+        const { password: _password, ...userWithoutPasswd } = user
 
         return structuredReturn(true, 200, 'User exists', userWithoutPasswd)
     } catch (err) {
