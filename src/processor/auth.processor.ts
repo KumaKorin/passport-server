@@ -1,19 +1,25 @@
 import { processIntrospectTokenGeneration } from '@processor/introspect.processor'
 import { cache } from '@repo/cache.repo'
+import { UserRegistrationData } from '@schema/auth.schema'
 import { verifyPasswd } from '@service/auth.service'
 import { checkPasswd } from '@service/passwd.service'
-import { createUser, UserRegistrationData } from '@service/user.service'
+import { createUser } from '@service/user.service'
 import emailTemplates from '@template/mailTemplates'
 import { generateHex, structuredReturn } from '@util/common.util'
 import { logger } from '@util/logger.util'
 import { isEmailCanSend, sendEmail } from '@util/mailer.util'
+import { omit } from 'lodash'
 
 //==========================================================================================
 // Auth Service Processors
 //==========================================================================================
 
 export const processUserRegister = async (userData: UserRegistrationData, OTP: string | null = null) => {
-    logger.debug('service/auth', 'Processing user registration', { userData, OTP: OTP ? 'provided' : 'not provided' })
+    logger.debug('service/auth', 'Processing user registration', {
+        ...userData,
+        password: 'qwqawa',
+        OTP: OTP ? 'provided' : 'not provided'
+    })
 
     const checkPasswdResult = await checkPasswd(userData.password)
     if (!checkPasswdResult.status)
@@ -68,7 +74,9 @@ export const processUserRegister = async (userData: UserRegistrationData, OTP: s
         )
         if (!sendWelcome.status) logger.warn('service/auth', 'Failed to send welcome email', sendWelcome)
 
-        return structuredReturn(true, 200, 'User registered successfully', registerResult.data)
+        const regResult = omit(registerResult.data, ['password']) as Omit<typeof registerResult.data, 'password'>
+
+        return structuredReturn(true, 200, 'User registered successfully', regResult)
     } catch (err) {
         logger.error('service/auth', 'Error processing user registration', err)
         return structuredReturn(false, 500, 'Error processing user registration')
@@ -77,10 +85,6 @@ export const processUserRegister = async (userData: UserRegistrationData, OTP: s
 
 export const processUserLogin = async (identifier: 'email' | 'username', value: string, passwd: string) => {
     logger.debug('service/auth', `Processing user login for ${identifier}`, { value })
-
-    const passwdCheck = await checkPasswd(passwd)
-    if (!passwdCheck.status)
-        return structuredReturn(false, passwdCheck.code || 500, passwdCheck.message || 'Invalid password')
 
     try {
         const verifyResult = await verifyPasswd(identifier, value, passwd)

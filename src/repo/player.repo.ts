@@ -42,7 +42,7 @@ export const readPlayer = async (identifier: 'playerName' | 'uuid', value: strin
         return structuredReturn(true, 200, 'Player found successfully', player)
     } catch (error) {
         logger.error('repo/player', 'Error reading player', error)
-        return structuredReturn(false, 500, 'Error reading player', error as string | object)
+        return structuredReturn(false, 500, 'Error reading player')
     }
 }
 
@@ -55,6 +55,7 @@ export const readPlayerList = async (offset: number = 0, limit: number = 10) => 
             include: {
                 user: {
                     select: {
+                        id: true,
                         displayName: true
                     }
                 }
@@ -83,7 +84,7 @@ export const readPlayersByUserId = async (userId: string) => {
         return structuredReturn(true, 200, 'Players found successfully', players)
     } catch (error) {
         logger.error('repo/player', 'Error reading players by userId', error)
-        return structuredReturn(false, 500, 'Error reading players by userId', error as string | object)
+        return structuredReturn(false, 500, 'Error reading players by userId')
     }
 }
 
@@ -112,4 +113,23 @@ export const updatePlayer = async (
         logger.error('repo/player', 'Error updating player', error)
         return structuredReturn(false, 500, 'Error updating player')
     }
+}
+
+export const isPlayerBound = async (playerUUID: string) => {
+    logger.debug('repo/player', 'Checking if player is bound', { playerUUID })
+
+    const readResult = await readPlayer('uuid', playerUUID)
+    if (!readResult.status) {
+        return structuredReturn(false, 500, 'Error checking if player is bound')
+    }
+
+    if (readResult.code === 404) {
+        return structuredReturn(true, 200, 'Player is not bound', false)
+    }
+
+    if (!readResult.data?.userId) {
+        return structuredReturn(true, 200, 'Player is not bound', false)
+    }
+
+    return structuredReturn(true, 200, 'Player is bound', true)
 }

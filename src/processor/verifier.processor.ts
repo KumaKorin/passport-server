@@ -1,3 +1,5 @@
+import { isPlayerBound } from '@repo/player.repo'
+import { generateBindToken } from '@service/token.service'
 import { verifierDecryptor } from '@service/verifier.service'
 import { structuredReturn } from '@util/common.util'
 import { appConfig } from '@util/getConfig.util'
@@ -14,6 +16,12 @@ interface VerifierDataPayload {
     action: string
     expire_at: number | string
     [key: string]: unknown
+}
+
+enum VerifierActions {
+    Login = 'login',
+    ResetPassword = 'reset_password',
+    BindPlayer = 'bind_player'
 }
 
 export const processVerifierVerifyData = async (rawBase64: string, hash: string) => {
@@ -62,7 +70,28 @@ export const processVerifierVerifyData = async (rawBase64: string, hash: string)
             return structuredReturn(false, 400, 'Verifier data integrity check failed: Hash mismatch')
         }
 
-        return structuredReturn(true, 200, 'Verifier data processed successfully', plainObj)
+        // 第五步：计算下一步动作
+        let next: VerifierActions = plainObj.action as VerifierActions
+        const isPlayerBoundResult = await isPlayerBound(plainObj.player_uuid)
+        if (!isPlayerBoundResult.status) return structuredReturn(false, 500, 'Error checking player binding status')
+
+        if (isPlayerBoundResult.data === false) next = VerifierActions.BindPlayer
+
+        // TODO：如果用户绑定，动作为登录，执行token签发逻辑
+
+        if (next === VerifierActions.BindPlayer) {
+            // 若玩家未被绑定获取bindToken
+            const bindToken = await generateBindToken(plainObj.player_uuid)
+            if (!bindToken.status || !bindToken.data)
+                return structuredReturn(false, 500, 'Error generating bind token for player')
+            plainObj.bind_token = bindToken.data.bindToken
+        }
+
+        // 第六步：返回结果
+        return structuredReturn(true, 200, 'Verifier data processed successfully', {
+            next,
+            ...plainObj
+        })
     } catch (err) {
         logger.error('service/verifier', 'Error processing verifier data', err)
         return structuredReturn(false, 500, 'Error processing verifier data')

@@ -1,15 +1,10 @@
 import { insertUser, readUser, readUserList } from '@repo/user.repo'
+import { UserRegistrationData } from '@schema/auth.schema'
 import { checkPasswd, hashPasswd } from '@service/passwd.service'
 import { isEmail, structuredReturn } from '@util/common.util'
 import { logger } from '@util/logger.util'
 import { Prisma } from 'generated/prisma/client'
 import { omit, pick } from 'lodash'
-
-export interface UserRegistrationData {
-    username: string
-    email: string
-    password: string
-}
 
 export const createUser = async (userData: UserRegistrationData) => {
     logger.debug('service/user', 'Starting register user', userData)

@@ -7,7 +7,7 @@ export const checkPasswd = async (passwd: string) => {
     logger.debug('service/passwd', 'checking user passwd', `${passwd.slice(0, 3)}*****`)
 
     try {
-        if (passwd.length < 8 || passwd.length > 32) {
+        if (passwd.length < 8 || passwd.length > 64) {
             return structuredReturn(false, 400, 'Invalid password length')
         }
 

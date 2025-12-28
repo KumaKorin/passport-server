@@ -19,7 +19,9 @@
             "@repo/*": ["src/repo/*"],
             "@template/*": ["src/template/*"],
             "@middleware/*": ["src/middleware/*"],
-            "@processor/*": ["src/processor/*"]
+            "@processor/*": ["src/processor/*"],
+            "@plugin/*": ["src/plugin/*"],
+            "@schema/*": ["src/schema/*"]
         },
         "lib": ["esnext"],
         "declaration": true,

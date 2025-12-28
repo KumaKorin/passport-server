@@ -1,11 +1,14 @@
 import { processVerifierVerifyData } from '@processor/verifier.processor'
+import { VerifierQuery } from '@schema/verifier.schema'
 import { AuditService } from '@service/audit.service'
 import { structuredResponse } from '@util/common.util'
 import { logger } from '@util/logger.util'
 import { FastifyReply, FastifyRequest } from 'fastify'
-import { VerifierQuery } from 'src/schema/verifier.schema'
 
-export const verifierController = async (req: FastifyRequest<{ Querystring: VerifierQuery }>, reply: FastifyReply) => {
+export const verifyRequestHandler = async (
+    req: FastifyRequest<{ Querystring: VerifierQuery }>,
+    reply: FastifyReply
+) => {
     logger.debug('controller/verifier', 'Received verifier request', req.query)
     try {
         const { data, hash } = req.query
@@ -20,6 +23,15 @@ export const verifierController = async (req: FastifyRequest<{ Querystring: Veri
             })
             return reply.status(400).send(structuredResponse(false, 400, 'message.verifier.invalid'))
         }
+        await AuditService.recordAudit({
+            action: 'verifier_success',
+            details: { query: req.query },
+            ipAddress: req.ip,
+            userAgent: req.headers['user-agent'] || 'unknown'
+        })
+        return reply
+            .status(200)
+            .send(structuredResponse(true, 200, 'message.verifier.valid', processResult.data || null))
     } catch (err) {
         logger.error('controller/verifier', 'Error processing verifier request', err)
         return reply.status(500).send({ code: 500, message: 'Internal server error' })
