@@ -69,7 +69,8 @@ model Player {
   uuid       String @id @unique
   playerName String @map("player_name")
 
-  role PlayerRole @default(MEMBER)
+  role      PlayerRole @default(MEMBER)
+  isPrimary Boolean    @default(false) @map("is_primary")
 
   createdAt DateTime  @default(now()) @map("created_at")
   updatedAt DateTime  @updatedAt @map("updated_at")

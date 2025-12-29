@@ -1,0 +1,159 @@
+import { cache } from '@repo/cache.repo'
+import { currentTimestamp, generateHex, structuredReturn } from '@util/common.util'
+import { logger } from '@util/logger.util'
+
+export interface SessionData {
+    user_id: string
+    is_primary: boolean
+    create_at: number
+    expire_at: number
+    is_rotate: boolean
+    rotated_at: number | null
+    profile?: {
+        profile_uuid: string
+        profile_name: string
+        profile_scope: string[]
+    }
+}
+
+export const generateSession = async (
+    userId: string,
+    isPrimary: boolean,
+    profile?: { profile_uuid: string; profile_name: string; profile_scope: string[] }
+) => {
+    logger.debug('service/session', 'Generating session', { userId, isPrimary, profile })
+    try {
+        const current = currentTimestamp()
+
+        const structuredData: SessionData = {
+            user_id: userId,
+            is_primary: isPrimary,
+            create_at: current,
+            expire_at: current + 30 * 24 * 3600,
+            is_rotate: false,
+            rotated_at: null,
+            profile
+        }
+        for (let attempt = 0; attempt < 32; attempt++) {
+            const { status, data: token } = await generateHex(64)
+            if (!status) return structuredReturn(false, 500, 'Error generating Session token')
+
+            const structuredKey = `session_${token}`
+
+            const insertResult = await cache.insertCache(
+                structuredKey,
+                structuredData,
+                structuredData.expire_at - current,
+                true
+            )
+
+            if (insertResult) return structuredReturn(true, 200, 'Session generated successfully', token)
+        }
+
+        return structuredReturn(false, 500, 'Too many collisions')
+    } catch (err) {
+        logger.error('service/session', 'Error generating session', err)
+        return structuredReturn(false, 500, 'Error generating session')
+    }
+}
+
+export const findSessionData = async (sToken: string) => {
+    logger.debug('service/session', 'Finding session data', { sToken: sToken.slice(0, 8) + '*****' })
+
+    if (sToken.startsWith('session_')) sToken = sToken.replace('session_', '')
+
+    try {
+        const tokenData = await cache.readCache<SessionData>(`session_${sToken}`)
+        if (!tokenData) return structuredReturn(false, 404, 'Session token not found')
+
+        const current = currentTimestamp()
+        if (current > tokenData.expire_at) return structuredReturn(false, 410, 'Session token has expired')
+        let need_rotate = false
+        if (tokenData.expire_at - current < 15 * 24 * 3600) need_rotate = true
+
+        return structuredReturn(true, 200, 'Session token read successfully', { ...tokenData, need_rotate })
+    } catch (err) {
+        logger.error('service/session', 'Error reading S token', err)
+        return structuredReturn(false, 500, 'Error reading session token')
+    }
+}
+
+export const rotateSessionToken = async (sToken: string) => {
+    logger.debug('service/session', 'Rotating session token', { token: sToken.slice(0, 8) + '....' })
+
+    if (sToken.startsWith('session_')) {
+        sToken = sToken.replace('session_', '')
+    }
+
+    try {
+        const tokenDataResult = await findSessionData(sToken)
+        if (!tokenDataResult.status || !tokenDataResult.data) {
+            return structuredReturn(
+                false,
+                tokenDataResult.code || 500,
+                tokenDataResult.message || 'Error rotating token'
+            )
+        }
+
+        const tokenData = tokenDataResult.data
+
+        if (tokenData.is_rotate)
+            // Todo: 向用户发送警告邮件，提示其 Token 已被多次使用，当前浏览器环境可能存在安全风险
+            return structuredReturn(false, 400, 'Token has already been rotated')
+
+        const current = currentTimestamp()
+
+        // 如果距离创建时间过去了15天(剩下15天)就进行轮换
+        if (current - tokenData.create_at > 15 * 24 * 3600) {
+            const updateTokenData = await cache.updateCache(
+                `session_${sToken}`,
+                { ...tokenData, is_rotate: true, rotated_at: current, expire_at: current + 5 * 60 },
+                5 * 60
+            )
+            if (!updateTokenData) return structuredReturn(false, 500, 'Error rotating session token')
+
+            let playerInfo
+            if (tokenData.profile)
+                playerInfo = {
+                    profile_uuid: tokenData.profile.profile_uuid,
+                    profile_name: tokenData.profile.profile_name,
+                    profile_scope: tokenData.profile.profile_scope
+                } as SessionData['profile']
+
+            const generateNew = await generateSession(tokenData.user_id, tokenData.is_primary, playerInfo)
+            if (!generateNew.status || !generateNew.data) {
+                return structuredReturn(
+                    false,
+                    generateNew.code || 500,
+                    generateNew.message || 'Error rotating session token'
+                )
+            }
+
+            return structuredReturn(true, 200, 'Session token rotated successfully', generateNew.data)
+        }
+
+        return structuredReturn(false, 400, 'Token rotation conditions not met')
+    } catch (err) {
+        logger.error('service/session', 'Error rotating session token', err)
+        return structuredReturn(false, 500, 'Error rotating session token')
+    }
+}
+
+export const revokeSessionToken = async (token: string) => {
+    logger.debug('service/session', 'Revoking session token', { token: token.slice(0, 8) + '....' })
+
+    if (token.startsWith('session_')) {
+        token = token.replace('session_', '')
+    }
+
+    try {
+        const deleteResult = await cache.removeCache(`session_${token}`)
+        if (!deleteResult) {
+            return structuredReturn(false, 404, 'Session token not found or already revoked')
+        }
+        return structuredReturn(true, 200, 'Session token revoked successfully')
+    } catch (err) {
+        logger.error('service/session', 'Error revoking session token', err)
+        return structuredReturn(false, 500, 'Error revoking session token')
+    }
+}

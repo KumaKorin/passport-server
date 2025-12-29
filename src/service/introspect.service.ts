@@ -2,32 +2,52 @@ import { cache } from '@repo/cache.repo'
 import { currentTimestamp, generateHex, structuredReturn } from '@util/common.util'
 import { logger } from '@util/logger.util'
 
-interface IntrospectTokenData {
+export interface IntrospectTokenData {
     user_id: string
+    profile: {
+        profile_uuid: string
+        profile_name: string
+        profile_scope: string[]
+    }
+
+    is_primary: boolean
     is_rotate: boolean
     rotated_at: number | null
     create_at: number
     expire_at: number
+    client_name: string
 }
 
-export const generateIntrospectToken = async (userId: string) => {
+export const generateIntrospectToken = async (
+    userId: string,
+    player: { uuid: string; playerName: string; isPrimary: boolean; scope: string[] },
+    clientName: string
+) => {
     logger.debug('service/introspect', 'Generating introspect token', { userId })
 
     try {
+        const current = currentTimestamp()
+
+        const structuredData: IntrospectTokenData = {
+            user_id: userId,
+            profile: {
+                profile_uuid: player.uuid,
+                profile_name: player.playerName,
+                profile_scope: player.scope
+            },
+            is_primary: player.isPrimary,
+            is_rotate: false,
+            rotated_at: null,
+            create_at: current,
+            expire_at: current + 7 * 24 * 3600,
+            client_name: clientName
+        }
+
         for (let attempt = 0; attempt < 32; attempt++) {
             const { status, data: token } = await generateHex(64)
             if (!status) return structuredReturn(false, 500, 'Error generating introspect token')
 
-            const current = currentTimestamp()
-
             const structuredKey = `introspect_${token}`
-            const structuredData: IntrospectTokenData = {
-                user_id: userId,
-                is_rotate: false,
-                rotated_at: null,
-                create_at: current,
-                expire_at: current + 7 * 24 * 3600
-            }
 
             const insertResult = await cache.insertCache(
                 structuredKey,
@@ -38,6 +58,7 @@ export const generateIntrospectToken = async (userId: string) => {
 
             if (insertResult) return structuredReturn(true, 200, 'Introspect token generated successfully', token)
         }
+
         return structuredReturn(false, 500, 'Too many collisions')
     } catch (err) {
         logger.error('service/introspect', 'Error generating introspect token', err)
@@ -45,7 +66,7 @@ export const generateIntrospectToken = async (userId: string) => {
     }
 }
 
-export const readIntrospectToken = async (token: string) => {
+export const findIntrospectToken = async (token: string) => {
     logger.debug('service/introspect', 'Reading introspect token', { token: token.slice(0, 8) + '....' })
 
     if (token.startsWith('introspect_')) token = token.replace('introspect_', '')
@@ -75,7 +96,7 @@ export const rotateIntrospectToken = async (token: string) => {
     }
 
     try {
-        const tokenDataResult = await readIntrospectToken(token)
+        const tokenDataResult = await findIntrospectToken(token)
         if (!tokenDataResult.status || !tokenDataResult.data) {
             return structuredReturn(
                 false,
@@ -96,12 +117,18 @@ export const rotateIntrospectToken = async (token: string) => {
         if (current - tokenData.create_at > 4 * 24 * 3600) {
             const updateTokenData = await cache.updateCache(
                 `introspect_${token}`,
-                { ...tokenData, is_rotate: true, rotated_at: current },
+                { ...tokenData, is_rotate: true, rotated_at: current, expire_at: current + 5 * 60 },
                 5 * 60
             )
             if (!updateTokenData) return structuredReturn(false, 500, 'Error rotating introspect token')
-
-            const generateNew = await generateIntrospectToken(tokenData.user_id)
+            const profileInfo = tokenData.profile
+            const playerInfo = {
+                uuid: profileInfo.profile_uuid,
+                playerName: profileInfo.profile_name,
+                isPrimary: tokenData.is_primary,
+                scope: profileInfo.profile_scope
+            }
+            const generateNew = await generateIntrospectToken(tokenData.user_id, playerInfo, tokenData.client_name)
             if (!generateNew.status || !generateNew.data) {
                 return structuredReturn(
                     false,

@@ -1,4 +1,4 @@
-import { verifierRouter } from '@plugin/verifier.router'
+import { verifierRouter } from '@plugin/router/verifier.router'
 import { FastifyInstance, FastifyPluginOptions } from 'fastify'
 
 export const mainRouter = (app: FastifyInstance, _options: FastifyPluginOptions) => {

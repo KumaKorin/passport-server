@@ -1,4 +1,4 @@
-import { processIntrospectTokenGeneration } from '@processor/introspect.processor'
+import { processSessionGeneration } from '@processor/session.processor'
 import { cache } from '@repo/cache.repo'
 import { UserRegistrationData } from '@schema/auth.schema'
 import { verifyPasswd } from '@service/auth.service'
@@ -91,7 +91,7 @@ export const processUserLogin = async (identifier: 'email' | 'username', value: 
         if (!verifyResult.status)
             return structuredReturn(false, verifyResult.code || 500, verifyResult.message || 'Internal error')
 
-        const IntrospectTokenData = await processIntrospectTokenGeneration(identifier, value)
+        const IntrospectTokenData = await processSessionGeneration(identifier, value)
         if (!IntrospectTokenData.status || !IntrospectTokenData.data)
             return structuredReturn(
                 false,

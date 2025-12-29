@@ -1,7 +1,16 @@
-import { insertPlayer, readPlayerList, readPlayersByUserId, updatePlayer } from '@repo/player.repo'
-import { structuredReturn } from '@util/common.util'
+import {
+    insertPlayer,
+    readPlayer,
+    readPlayerByName,
+    readPlayerList,
+    readPlayersByUserId,
+    updatePlayer
+} from '@repo/player.repo'
+import { AuditService } from '@service/audit.service'
+import { structuredReturn, waitMS } from '@util/common.util'
 import { logger } from '@util/logger.util'
-import { Player } from 'generated/prisma/client'
+import { minecraftAPIClient } from '@util/minecraftAPIClient.util'
+import { Player, Prisma } from 'generated/prisma/client'
 
 export const createPlayerWithUser = async (playerUUID: string, playerName: string, userId: string) => {
     logger.debug('service/player', 'Creating player service')
@@ -57,5 +66,106 @@ export const findPlayerByUser = async (userId: string) => {
     } catch (err) {
         logger.error('service/player', 'Error finding player by user ID', err)
         return structuredReturn(false, 500, 'Error finding player by user ID')
+    }
+}
+
+export const findPlayer = async (identifier: 'uuid' | 'playerName', value: string) => {
+    logger.debug('service/player', 'Finding player', { identifier, value })
+    try {
+        const { status, code, message, data } = await readPlayer(identifier, value)
+        if (!status && !data) return structuredReturn(false, code || 500, message || 'Internal error')
+
+        return structuredReturn(true, 200, 'Player retrieved successfully', data)
+    } catch (err) {
+        logger.error('service/player', 'Error finding player', err)
+        return structuredReturn(false, 500, 'Error finding player')
+    }
+}
+
+export const checkAndFixPlayerNameDuplicate = async (name: string) => {
+    logger.debug('service/player', 'Checking player duplicate', { name })
+    try {
+        const { status, code, message, data } = await readPlayerByName(name)
+        if (!status) return structuredReturn(true, code, message || 'No duplicate player found')
+
+        if (data?.length) {
+            logger.debug('service/player', 'Duplicate player found', { name })
+            const fixResult = await fixDuplicatePlayerNames(data)
+            if (!fixResult.status)
+                return structuredReturn(
+                    false,
+                    fixResult.code || 500,
+                    fixResult.message || 'Error fixing duplicate player'
+                )
+            return structuredReturn(true, 200, 'Duplicate player name found but fixed successfully')
+        }
+        return structuredReturn(true, 200, 'No duplicate player found')
+    } catch (err) {
+        logger.error('service/player', 'Error checking player duplicate', err)
+        return structuredReturn(false, 500, 'Error checking player duplicate')
+    }
+}
+
+export const fixDuplicatePlayerNames = async (players: Prisma.PlayerModel[]) => {
+    logger.debug('service/player', 'Fixing duplicate player names', { count: players.length })
+    try {
+        AuditService.recordAudit({
+            action: 'fix_duplicate_player_names',
+            details: {
+                count: players.length,
+                players
+            }
+        })
+
+        for (const player of players) {
+            await waitMS(500) // 等待 0.5 秒，避免请求过于频繁被封禁
+            const formattedUUID = player.uuid.replace(/-/g, '')
+            const { status, code, data } = await minecraftAPIClient.getProfile('uuid', formattedUUID)
+
+            if (!status || code !== 200 || !data || !data.id) {
+                AuditService.recordAudit({
+                    action: 'fix_duplicate_player_names_failed',
+                    details: {
+                        playerUUID: player.uuid,
+                        reason: 'Failed to fetch profile from Minecraft API',
+                        apiCode: code
+                    }
+                })
+
+                return structuredReturn(false, 500, 'Player name depuplicated and fixed failed')
+            }
+            if (data.name === player.playerName) {
+                continue
+            }
+
+            const updateResult = await updatePlayer('uuid', player.uuid, {
+                playerName: data.name
+            })
+
+            if (!updateResult.status) {
+                AuditService.recordAudit({
+                    action: 'fix_duplicate_player_names_failed',
+                    details: {
+                        playerUUID: player.uuid,
+                        reason: 'Failed to update player name',
+                        apiCode: code
+                    }
+                })
+                return structuredReturn(false, 500, 'Player name depuplicated and fixed failed')
+            }
+
+            AuditService.recordAudit({
+                action: 'fix_duplicate_player_name_success',
+                details: {
+                    playerUUID: player.uuid,
+                    oldName: player.playerName,
+                    newName: data.name
+                }
+            })
+        }
+        return structuredReturn(true, 200, 'Duplicate player names fixed successfully')
+    } catch (err) {
+        logger.error('service/player', 'Error fixing duplicate player names', err)
+        return structuredReturn(false, 500, 'Error fixing duplicate player names')
     }
 }

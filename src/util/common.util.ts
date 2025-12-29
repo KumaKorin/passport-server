@@ -68,3 +68,11 @@ export const currentTimestamp: CurrentTimestampFn = (
 export const structuredResponse = <T>(status: boolean, code: 200 | 400 | 500, msg: string, data: T | null = null) => {
     return { status, code, message: msg, data }
 }
+
+export const formatPlayerUUID = (hex: string): string => {
+    return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-')
+}
+
+export const waitMS = (ms: number) => {
+    return new Promise((resolve) => setTimeout(resolve, ms))
+}

@@ -1,0 +1,19 @@
+import fastifyCookie from '@fastify/cookie'
+import { mainRouter } from '@plugin/router/main.router'
+import { appConfig, verifyCriticalConfigs } from '@util/getConfig.util'
+import Fastify from 'fastify'
+import { serializerCompiler, validatorCompiler } from 'fastify-type-provider-zod'
+
+export const initialApp = async () => {
+    verifyCriticalConfigs()
+
+    const app = Fastify({ logger: appConfig('DEBUG', 'boolean', false) as boolean, trustProxy: true })
+    const secret = appConfig('SECRET', 'string', 'miaomc_yyds') as string
+
+    app.setValidatorCompiler(validatorCompiler)
+    app.setSerializerCompiler(serializerCompiler)
+    app.register(fastifyCookie, { secret: secret, hook: 'onRequest' })
+    app.register(mainRouter)
+
+    app.listen({ port: appConfig('PORT', 'number', 3000) as number, host: '0.0.0.0' })
+}

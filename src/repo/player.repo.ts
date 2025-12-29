@@ -46,6 +46,23 @@ export const readPlayer = async (identifier: 'playerName' | 'uuid', value: strin
     }
 }
 
+export const readPlayerByName = async (playerName: string) => {
+    logger.debug('repo/player', 'Reading Player by Name', { playerName })
+    try {
+        const player = await db.player.findMany({
+            where: {
+                playerName: playerName
+            }
+        })
+        if (!player) return structuredReturn(false, 404, 'Player not found')
+
+        return structuredReturn(true, 200, 'Player found successfully', player)
+    } catch (err) {
+        logger.error('repo/player', 'Error when reading player by name', err)
+        return structuredReturn(false, 500, 'Error when reading player by name')
+    }
+}
+
 export const readPlayerList = async (offset: number = 0, limit: number = 10) => {
     logger.debug('repo/player', 'Reading Player List', { offset, limit })
     try {
