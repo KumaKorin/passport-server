@@ -56,5 +56,5 @@ export const sessionHook = async (req: FastifyRequest, reply: FastifyReply) => {
             })
     }
 
-    req.session = data
+    req.session = { token: sessionCookie, data }
 }

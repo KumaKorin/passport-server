@@ -105,6 +105,22 @@ export const readPlayersByUserId = async (userId: string) => {
     }
 }
 
+export const countPlayersByUserId = async (userId: string) => {
+    logger.debug('repo/player', 'Counting players by userId', { userId })
+
+    try {
+        const count = await db.player.count({
+            where: {
+                userId: userId
+            }
+        })
+        return structuredReturn(true, 200, 'Player count retrieved successfully', count)
+    } catch (error) {
+        logger.error('repo/player', 'Error counting players by userId', error)
+        return structuredReturn(false, 500, 'Error counting players by userId')
+    }
+}
+
 export const updatePlayer = async (
     identifier: 'playerName' | 'uuid',
     value: string | number,

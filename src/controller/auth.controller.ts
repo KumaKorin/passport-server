@@ -91,3 +91,20 @@ export const loginRequestHandler = async (req: FastifyRequest<{ Body: UserLogin 
         return reply.status(500).send(structuredResponse(false, 500, 'Internal Server Error'))
     }
 }
+
+// TODO 未完成的函数：使用 Session 换取 Introspect Token
+export const generateIntrospectTokenHandler = async (req: FastifyRequest, reply: FastifyReply) => {
+    logger.info('controller/auth', 'Generate introspect token endpoint called', { url: req.url, method: req.method })
+
+    const { token, data } = req.session || {}
+
+    try {
+        if (!token || !data) {
+            reply.status(400).send(structuredResponse(false, 400, 'Invalid or missing session token'))
+            return
+        }
+    } catch (error) {
+        logger.error('controller/auth', 'Error in generate introspect token endpoint', { error })
+        reply.status(500).send(structuredResponse(false, 500, 'Internal Server Error'))
+    }
+}
