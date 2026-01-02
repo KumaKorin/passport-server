@@ -16,6 +16,31 @@ import { Player, Prisma } from 'generated/prisma/client'
 export const createPlayerWithUser = async (playerUUID: string, playerName: string, userId: string) => {
     logger.debug('service/player', 'Creating player service')
     try {
+        // 1. 第一轮检查：名字是否被占用
+        const checkNameResult = await findPlayer('playerName', playerName)
+
+        // 如果发现有人用这个名字
+        if (checkNameResult.status && checkNameResult.data) {
+            // 2. 尝试修复（看看占名字的人是不是改名了）
+            const fixResult = await fixDuplicatePlayerNames([checkNameResult.data as Prisma.PlayerModel])
+
+            // 如果修复过程本身报错（API挂了等），直接返回错误
+            if (!fixResult.status)
+                return structuredReturn(
+                    false,
+                    fixResult.code || 500,
+                    fixResult.message || 'Error fixing duplicate player before creating new player'
+                )
+
+            // 3. 二次检查：修复之后，再看一眼名字是不是真的腾出来了
+            const doubleCheck = await findPlayer('playerName', playerName)
+            if (doubleCheck.status && doubleCheck.data) {
+                // 如果还查得到数据，说明那个老玩家没改名，那这个名字是真的被占用了，没法注册
+                return structuredReturn(false, 409, 'Player name is currently taken by another user')
+            }
+        }
+
+        // 4. 确认名字安全，执行插入
         const insertResult = await insertPlayer(playerUUID, playerName, userId)
         if (!insertResult.status || !insertResult.data)
             return structuredReturn(false, insertResult.code || 500, insertResult.message || 'Internal error')
@@ -119,10 +144,14 @@ export const fixDuplicatePlayerNames = async (players: Prisma.PlayerModel[]) => 
         })
 
         for (const player of players) {
-            await waitMS(500) // 等待 0.5 秒，避免请求过于频繁被封禁
+            // 防御性判断：防止传进来的数据有问题
+            if (!player || !player.uuid) continue
+
+            await waitMS(500) // 避免请求过于频繁
             const formattedUUID = player.uuid.replace(/-/g, '')
             const { status, code, data } = await minecraftAPIClient.getProfile('uuid', formattedUUID)
 
+            // 如果连 Mojang API 都查不到或者报错，记录审计并报错
             if (!status || code !== 200 || !data || !data.id) {
                 AuditService.recordAudit({
                     action: 'fix_duplicate_player_names_failed',
@@ -132,13 +161,16 @@ export const fixDuplicatePlayerNames = async (players: Prisma.PlayerModel[]) => 
                         apiCode: code
                     }
                 })
-
-                return structuredReturn(false, 500, 'Player name depuplicated and fixed failed')
+                // 这里其实可以选择 continue 让循环继续，但为了严谨报错也行
+                return structuredReturn(false, 500, 'Player name depuplicated and fixed failed (API Error)')
             }
+
+            // 如果名字没变，继续看下一个（或者结束）
             if (data.name === player.playerName) {
                 continue
             }
 
+            // 如果名字变了，更新数据库
             const updateResult = await updatePlayer('uuid', player.uuid, {
                 playerName: data.name
             })
@@ -152,7 +184,7 @@ export const fixDuplicatePlayerNames = async (players: Prisma.PlayerModel[]) => 
                         apiCode: code
                     }
                 })
-                return structuredReturn(false, 500, 'Player name depuplicated and fixed failed')
+                return structuredReturn(false, 500, 'Player name depuplicated and fixed failed (DB Error)')
             }
 
             AuditService.recordAudit({
@@ -164,7 +196,7 @@ export const fixDuplicatePlayerNames = async (players: Prisma.PlayerModel[]) => 
                 }
             })
         }
-        return structuredReturn(true, 200, 'Duplicate player names fixed successfully')
+        return structuredReturn(true, 200, 'Duplicate player names fixed process completed')
     } catch (err) {
         logger.error('service/player', 'Error fixing duplicate player names', err)
         return structuredReturn(false, 500, 'Error fixing duplicate player names')
