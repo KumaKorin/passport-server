@@ -1,8 +1,5 @@
 import { cache } from '@repo/cache.repo'
-import { countPlayersByUserId } from '@repo/player.repo'
-import { AuditService } from '@service/audit.service'
-import { SessionData } from '@service/session.service'
-import { currentTimestamp, generateHex, isJSON, structuredReturn } from '@util/common.util'
+import { currentTimestamp, generateHex, structuredReturn } from '@util/common.util'
 import { logger } from '@util/logger.util'
 
 export interface IntrospectTokenData {
@@ -167,103 +164,5 @@ export const revokeIntrospectToken = async (token: string) => {
     } catch (err) {
         logger.error('service/introspect', 'Error revoking introspect token', err)
         return structuredReturn(false, 500, 'Error revoking introspect token')
-    }
-}
-
-export const generateIntrospectUsingSession = async (sessionToken: string, clientName: string) => {
-    logger.debug('service/introspect', 'Generating introspect token using session', {
-        sessionToken: sessionToken.slice(0, 8) + '....',
-        clientName
-    })
-
-    if (!sessionToken.startsWith('session_')) sessionToken = `session_${sessionToken}`
-
-    try {
-        const sessionData = await cache.readCache(sessionToken)
-
-        const { status, data: rawJSON } = await isJSON(sessionData || '')
-        if (!status || !rawJSON) return structuredReturn(false, 400, 'Invalid session data')
-
-        const { user_id, is_primary, profile } = rawJSON as SessionData
-        const { data: playerCount } = await countPlayersByUserId(user_id)
-
-        // 如果该用户没有任何角色，则无法生成 Introspect Token
-        if (!playerCount || playerCount < 1) return structuredReturn(false, 404, 'No players found for this user')
-
-        // 非主要 Session 必须提供角色信息
-        if (!is_primary && !profile)
-            return structuredReturn(false, 400, 'Profile ID is required for non-primary sessions')
-
-        // 如果是主要Session，且该用户仅有一个角色，则直接生成 Introspect Token
-        if (is_primary && playerCount === 1) {
-            const introspectResult = await generateIntrospectToken(
-                user_id,
-                {
-                    uuid: profile ? profile.profile_uuid : '',
-                    playerName: profile ? profile.profile_name : '',
-                    isPrimary: true,
-                    scope: profile ? profile.profile_scope : []
-                },
-                clientName
-            )
-            if (!introspectResult.status || !introspectResult.data)
-                return structuredReturn(false, 500, 'Error generating introspect token')
-
-            AuditService.recordAudit({
-                action: 'generate_introspect_token',
-                details: {
-                    user_id,
-                    is_primary,
-                    profile,
-                    client_name: clientName,
-                    method: 'session_token'
-                }
-            })
-            return structuredReturn(
-                true,
-                200,
-                'Introspect token generated successfully for primary session',
-                introspectResult.data
-            )
-        }
-
-        // 非主要 Session，且提供了角色信息，则生成对应角色的 Introspect Token
-        if (!is_primary && profile) {
-            const introspectResult = await generateIntrospectToken(
-                user_id,
-                {
-                    uuid: profile.profile_uuid,
-                    playerName: profile.profile_name,
-                    isPrimary: false,
-                    scope: profile.profile_scope
-                },
-                clientName
-            )
-            if (!introspectResult.status || !introspectResult.data)
-                return structuredReturn(false, 500, 'Error generating introspect token')
-
-            AuditService.recordAudit({
-                action: 'generate_introspect_token',
-                details: {
-                    user_id,
-                    is_primary,
-                    profile,
-                    client_name: clientName,
-                    method: 'session_token'
-                }
-            })
-            return structuredReturn(
-                true,
-                200,
-                'Introspect token generated successfully for non-primary session',
-                introspectResult.data
-            )
-        }
-
-        // 如果代码执行至此，说明Session 必然是主要 Session，且该用户拥有多个角色，但没有提供角色信息，跳转至 Select 界面
-        return structuredReturn(false, 300, 'Multiple players found, profile selection required', { select: true })
-    } catch (err) {
-        logger.error('service/introspect', 'Error generating introspect token using session', err)
-        return structuredReturn(false, 500, 'Error generating introspect token using session')
     }
 }

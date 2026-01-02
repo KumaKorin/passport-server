@@ -169,3 +169,16 @@ export const fixDuplicatePlayerNames = async (players: Prisma.PlayerModel[]) => 
         return structuredReturn(false, 500, 'Error fixing duplicate player names')
     }
 }
+
+export const isPlayerBelongToUser = async (playerUUID: string, userId: string) => {
+    logger.debug('repo/player', 'Checking if player belongs to user', { playerUUID, userId })
+
+    const readResult = await readPlayer('uuid', playerUUID)
+    if (readResult.code === 404) return structuredReturn(false, 404, 'Player not found')
+    if (!readResult.status) return structuredReturn(false, 500, 'Error checking player ownership')
+    if (!readResult.data) return structuredReturn(false, 500, 'Error checking player ownership')
+
+    if (readResult.data?.userId !== userId) return structuredReturn(false, 403, 'Player does not belong to user')
+
+    return structuredReturn(true, 200, 'Player belongs to user')
+}

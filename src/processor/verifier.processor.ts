@@ -1,4 +1,6 @@
+import { processSessionGeneration } from '@processor/session.processor'
 import { isPlayerBound } from '@repo/player.repo'
+import { findPlayer } from '@service/player.service'
 import { generateBindToken } from '@service/token.service'
 import { verifierDecryptor } from '@service/verifier.service'
 import { structuredReturn } from '@util/common.util'
@@ -77,8 +79,6 @@ export const processVerifierVerifyData = async (rawBase64: string, hash: string)
 
         if (isPlayerBoundResult.data === false) next = VerifierActions.BindPlayer
 
-        // TODO：如果用户绑定，动作为登录，执行token签发逻辑
-
         if (next === VerifierActions.BindPlayer) {
             // 若玩家未被绑定获取bindToken
             const bindToken = await generateBindToken(plainObj.player_uuid)
@@ -87,10 +87,32 @@ export const processVerifierVerifyData = async (rawBase64: string, hash: string)
             plainObj.bind_token = bindToken.data.bindToken
         }
 
-        // 第六步：返回结果
+        // 若玩家已绑定且动作为登录，将获取玩家信息后尝试签发Session Token
+        if (next === VerifierActions.Login) {
+            // 获取玩家信息
+            const { status: playerDataStatus, data: playerData } = await findPlayer('uuid', plainObj.player_uuid)
+            if (!playerDataStatus || !playerData) return structuredReturn(false, 500, 'Error retrieving player data')
+
+            const { status: newSessionStatus, data: newSession } = await processSessionGeneration(
+                'player_uuid',
+                playerData.uuid
+            )
+            if (!newSessionStatus || !newSession) return structuredReturn(false, 500, 'Error retrieving player data')
+
+            return structuredReturn(true, 200, 'Verifier data processed successfully', {
+                next,
+                payload: {
+                    session: newSession
+                }
+            })
+        }
+
+        // 第六步：如果不处理登录，直接返回解密结果
         return structuredReturn(true, 200, 'Verifier data processed successfully', {
             next,
-            ...plainObj
+            payload: {
+                ...plainObj
+            }
         })
     } catch (err) {
         logger.error('service/verifier', 'Error processing verifier data', err)
