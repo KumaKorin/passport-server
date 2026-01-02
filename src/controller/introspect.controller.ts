@@ -1,9 +1,10 @@
+import { processIntrospectTokenReading } from '@processor/introspect.processor'
 import { rotateIntrospectToken } from '@service/introspect.service'
 import { structuredResponse } from '@util/common.util'
 import { logger } from '@util/logger.util'
 import { FastifyReply, FastifyRequest } from 'fastify'
 
-export const introspectHandler = async (req: FastifyRequest, reply: FastifyReply) => {
+export const introspectReadHandler = async (req: FastifyRequest, reply: FastifyReply) => {
     logger.info('controller/introspect', 'Introspect endpoint called', { url: req.url, method: req.method })
 
     const { token, data } = req.introspect || {}
@@ -13,7 +14,17 @@ export const introspectHandler = async (req: FastifyRequest, reply: FastifyReply
             reply.status(400).send(structuredResponse(false, 400, 'Invalid or missing introspect token'))
             return
         }
-        reply.status(200).send(structuredResponse(true, 200, 'Introspect token valid', { introspect: token }))
+
+        const processedIntrospectToken = await processIntrospectTokenReading(token)
+        if (!processedIntrospectToken.status || !processedIntrospectToken.data)
+            return reply.code(500).send(structuredResponse(false, 500, 'Error processing introspect token'))
+
+        reply.status(200).send(
+            structuredResponse(true, 200, 'Introspect token valid', {
+                introspect: token,
+                ...processedIntrospectToken.data
+            })
+        )
     } catch (error) {
         logger.error('controller/introspect', 'Error in introspect endpoint', { error })
         reply.status(500).send(structuredResponse(false, 500, 'Internal Server Error'))

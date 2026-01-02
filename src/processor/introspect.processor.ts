@@ -6,7 +6,8 @@ import {
     revokeIntrospectToken,
     rotateIntrospectToken
 } from '@service/introspect.service'
-import { findPlayer, findPlayerByUser, isPlayerBelongToUser } from '@service/player.service'
+import { mailMask } from '@service/mailmask.service'
+import { findPlayer, findPlayerByUser, findPlayerEmail, isPlayerBelongToUser } from '@service/player.service'
 import { findSessionData } from '@service/session.service'
 import { structuredReturn } from '@util/common.util'
 import { logger } from '@util/logger.util'
@@ -16,29 +17,49 @@ import { logger } from '@util/logger.util'
 // =================================================================================================
 
 export const processIntrospectTokenReading = async (token: string) => {
-    const readResult = await findIntrospectToken(token)
-    if (!readResult.status || !readResult.data || !readResult.data.user_id || !readResult.data.profile)
-        return structuredReturn(false, readResult.code || 500, readResult.message || 'Internal error')
+    logger.debug('processor/introspect', 'Processing introspect token reading', { token: token.slice(0, 8) + '*****' })
+    try {
+        const readResult = await findIntrospectToken(token)
+        if (!readResult.status || !readResult.data || !readResult.data.user_id || !readResult.data.profile)
+            return structuredReturn(false, readResult.code || 500, readResult.message || 'Internal error')
 
-    const { need_rotate } = readResult.data
+        const { need_rotate } = readResult.data
 
-    const profileId = readResult.data.profile.profile_uuid
-    const playerInfo = await findPlayer('uuid', profileId)
-    if (!playerInfo.status || !playerInfo.data)
-        return structuredReturn(false, playerInfo.code || 500, playerInfo.message || 'Internal error')
+        const profileId = readResult.data.profile.profile_uuid
+        const playerInfo = await findPlayer('uuid', profileId)
+        if (!playerInfo.status || !playerInfo.data)
+            return structuredReturn(false, playerInfo.code || 500, playerInfo.message || 'Internal error')
 
-    const structuredProfile = {
-        uuid: playerInfo.data.uuid,
-        player_name: playerInfo.data.playerName,
-        is_primary: playerInfo.data.isPrimary,
-        scope: readResult.data.profile.profile_scope
+        const maskedEmail = await mailMask.generateMaskedEmail('playerUUID', profileId)
+        if (!maskedEmail.status || !maskedEmail.data)
+            return structuredReturn(false, 500, 'Error generating masked email')
+
+        const realEmail = await findPlayerEmail(profileId)
+        if (!realEmail.status || !realEmail.data)
+            return structuredReturn(false, realEmail.code || 500, realEmail.message || 'Internal error')
+
+        // TODO: 获取玩家皮肤后生成有关该皮肤的 Avatar URL 字段
+        const structuredProfile = {
+            uuid: playerInfo.data.uuid,
+            player_name: playerInfo.data.playerName,
+            is_primary: playerInfo.data.isPrimary,
+            role: playerInfo.data.role,
+            scope: readResult.data.profile.profile_scope,
+            email: {
+                masked: maskedEmail.data,
+                real: realEmail.data
+            }
+        }
+
+        return structuredReturn(true, 200, 'Introspect token read successfully', {
+            profile: structuredProfile,
+            expire_at: readResult.data.expire_at,
+            need_rotate
+        })
+    } catch (err) {
+        logger.error('processor/introspect', 'Error processing introspect token reading', err)
+        return structuredReturn(false, 500, 'Error processing introspect token reading')
     }
-
-    return structuredReturn(true, 200, 'Introspect token read successfully', {
-        profile: structuredProfile,
-        expire_at: readResult.data.expire_at,
-        need_rotate
-    })
 }
 
 export const processIntrospectTokenRotation = async (token: string) => {

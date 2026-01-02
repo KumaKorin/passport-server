@@ -11,6 +11,35 @@ export const isJSON = <T>(str: string): { status: boolean; data?: T } => {
     }
 }
 
+export const parseTo = <T>(targetType: 'string' | 'number' | 'boolean' | 'object', value: T) => {
+    try {
+        let data: string | number | boolean | object
+        switch (targetType) {
+            case 'string':
+                data = String(value)
+                break
+            case 'number':
+                data = Number(value)
+                // 【建议加这行】防止转换出 NaN 导致后面计算出错
+                if (isNaN(data as number)) return { status: false }
+                break
+            case 'boolean':
+                // 【建议加这行】防止字符串 "false" 被转成 true
+                data = String(value) === 'false' ? false : Boolean(value)
+                break
+            case 'object':
+                data = typeof value === 'string' ? JSON.parse(value) : value
+                break
+            default:
+                return { status: false }
+        }
+        return { status: true, data }
+        // eslint-disable-next-line unused-imports/no-unused-vars, @typescript-eslint/no-unused-vars
+    } catch (err) {
+        return { status: false }
+    }
+}
+
 export const isBase64 = (str: string): { status: boolean; data?: string } => {
     try {
         const data = Buffer.from(str, 'base64').toString('utf-8')

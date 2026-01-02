@@ -2,15 +2,15 @@ import { cache } from '@repo/cache.repo'
 import { generateHex, structuredReturn } from '@util/common.util'
 import { logger } from '@util/logger.util'
 
-export const generateBindToken = async (playerUUID: string) => {
-    logger.debug('service/token', 'Generating bind token', { playerUUID })
+export const generateBindToken = async (playerUUID: string, playerName: string) => {
+    logger.debug('service/token', 'Generating bind token', { playerUUID, playerName })
     try {
         const rawToken = await generateHex(32)
         if (!rawToken.status || !rawToken.data) return structuredReturn(false, 500, 'Error generating bind token')
 
         const bindToken = `bind_${rawToken.data}`
 
-        const insertResult = await cache.insertCache(bindToken, playerUUID, 300, true)
+        const insertResult = await cache.insertCache(bindToken, { playerUUID, playerName }, 300, true)
         if (!insertResult) return structuredReturn(false, 500, 'Error generating bind token')
 
         return structuredReturn(true, 200, 'Bind token generated successfully', { bindToken })
@@ -20,14 +20,14 @@ export const generateBindToken = async (playerUUID: string) => {
     }
 }
 
-export const verifyBindToken = async (bindToken: string, playerUUID: string) => {
-    logger.debug('service/token', 'Verifying bind token', { bindToken, playerUUID })
+export const verifyBindToken = async (bindToken: string, playerUUID: string, playerName: string) => {
+    logger.debug('service/token', 'Verifying bind token', { bindToken, playerUUID, playerName })
     try {
-        const cachedPlayerUUID = await cache.readCache<string>(bindToken)
-        if (!cachedPlayerUUID) return structuredReturn(false, 400, 'Invalid or expired bind token')
+        const cachedPlayer = await cache.readCache<{ playerUUID: string; playerName: string }>(bindToken)
+        if (!cachedPlayer) return structuredReturn(false, 400, 'Invalid or expired bind token')
 
-        if (cachedPlayerUUID !== playerUUID)
-            return structuredReturn(false, 400, 'Bind token does not match the provided player UUID')
+        if (cachedPlayer.playerUUID !== playerUUID || cachedPlayer.playerName !== playerName)
+            return structuredReturn(false, 400, 'Bind token does not match the provided player UUID or player name')
 
         return structuredReturn(true, 200, 'Bind token verified successfully')
     } catch (error) {

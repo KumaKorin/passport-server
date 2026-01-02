@@ -7,6 +7,7 @@ import {
     updatePlayer
 } from '@repo/player.repo'
 import { AuditService } from '@service/audit.service'
+import { findUserEmail } from '@service/user.service'
 import { structuredReturn, waitMS } from '@util/common.util'
 import { logger } from '@util/logger.util'
 import { minecraftAPIClient } from '@util/minecraftAPIClient.util'
@@ -181,4 +182,24 @@ export const isPlayerBelongToUser = async (playerUUID: string, userId: string) =
     if (readResult.data?.userId !== userId) return structuredReturn(false, 403, 'Player does not belong to user')
 
     return structuredReturn(true, 200, 'Player belongs to user')
+}
+
+export const findPlayerEmail = async (playerUUID: string) => {
+    logger.debug('service/player', 'Finding player email by player UUID', { playerUUID })
+    try {
+        const player = await readPlayer('uuid', playerUUID)
+        if (!player.status || !player.data)
+            return structuredReturn(false, player.code || 500, player.message || 'Internal error')
+        const playerData = player.data
+
+        if (!playerData.userId) return structuredReturn(false, 404, 'Player does not have an associated user ID')
+
+        const { status, code, message, data } = await findUserEmail(playerData.userId)
+        if (!status || !data) return structuredReturn(false, code || 500, message || 'Error retrieving user email')
+
+        return structuredReturn(true, 200, 'User player email retrieved successfully', data)
+    } catch (err) {
+        logger.error('service/player', 'Error finding player email by player UUID', err)
+        return structuredReturn(false, 500, 'Error finding player email by player UUID')
+    }
 }

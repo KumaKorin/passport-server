@@ -1,5 +1,5 @@
-import { findIntrospectToken } from '@service/introspect.service'
-import { currentTimestamp } from '@util/common.util'
+import { findIntrospectToken, revokeIntrospectToken } from '@service/introspect.service'
+import { currentTimestamp, parseTo, structuredResponse } from '@util/common.util'
 import { introspectUtil } from '@util/introspect.util'
 import { logger } from '@util/logger.util'
 import { FastifyReply, FastifyRequest } from 'fastify'
@@ -11,7 +11,7 @@ interface IntrospectHeader {
     'x-miaomc-client-expires': number
 }
 
-export const introspectHook = async (req: FastifyRequest<{ Headers: IntrospectHeader }>, _reply: FastifyReply) => {
+export const introspectHook = async (req: FastifyRequest<{ Headers: IntrospectHeader }>, reply: FastifyReply) => {
     logger.debug('hook/introspect', 'Introspect hook triggered', { url: req.url, method: req.method })
 
     if (!req.headers['x-miaomc-introspect']) {
@@ -19,23 +19,23 @@ export const introspectHook = async (req: FastifyRequest<{ Headers: IntrospectHe
         return
     }
 
-    const rawToken = req.headers['x-miaomc-introspect']
-
-    const introspectToken = rawToken
+    const introspectToken = req.headers['x-miaomc-introspect']
     const clientName = req.headers['x-miaomc-client-name']
     const clientHash = req.headers['x-miaomc-client-hash']
-    const clientExpires = req.headers['x-miaomc-client-expires']
-
-    if (!clientName || !clientHash || !clientExpires || clientExpires < currentTimestamp()) {
-        req.introspect = undefined
-        return
+    const parsedExpires = parseTo<number>('number', req.headers['x-miaomc-client-expires'])
+    if (!parsedExpires.status || parsedExpires.data === undefined) {
+        return reply.code(400).send(structuredResponse(false, 400, 'Invalid arguments'))
     }
 
-    const cacuHashResult = await introspectUtil.caculateHash(clientName, clientExpires, introspectToken)
+    const clientExpires = parsedExpires.data as number
 
-    if (cacuHashResult !== clientHash) {
-        req.introspect = undefined
-        return
+    if (!clientName || !clientHash || !clientExpires || clientExpires < currentTimestamp()) {
+        return reply.code(400).send(structuredResponse(false, 400, 'Invalid arguments'))
+    }
+
+    const cacuHashResult = await introspectUtil.verifyHash(clientName, clientExpires, introspectToken, clientHash)
+    if (!cacuHashResult.status || cacuHashResult.code !== 200) {
+        return reply.code(400).send(structuredResponse(false, 400, 'Invalid arguments'))
     }
 
     // Introspect Token 状态获取
@@ -43,14 +43,14 @@ export const introspectHook = async (req: FastifyRequest<{ Headers: IntrospectHe
 
     // 若获取失败或无数据则清除 Introspect Token
     if (!status || !data) {
-        req.introspect = undefined
-        return
+        revokeIntrospectToken(introspectToken)
+        return reply.code(400).send(structuredResponse(false, 400, 'Invalid arguments'))
     }
 
     // 如果introspect token过期则清除introspect token
     if (currentTimestamp() > data.expire_at) {
-        req.introspect = undefined
-        return
+        revokeIntrospectToken(introspectToken)
+        return reply.code(400).send(structuredResponse(false, 400, 'Invalid arguments'))
     }
 
     req.introspect = { token: introspectToken, data }

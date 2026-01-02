@@ -50,7 +50,7 @@ export const sessionHook = async (req: FastifyRequest, reply: FastifyReply) => {
                 signed: true,
                 httpOnly: true,
                 path: '/',
-                domain: process.env.COOKIE_DOMAIN || undefined,
+                domain: req.hostname || undefined,
                 maxAge: 30 * 24 * 3600,
                 sameSite: 'lax'
             })

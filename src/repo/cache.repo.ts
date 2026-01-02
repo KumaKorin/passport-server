@@ -18,7 +18,7 @@ cacheInstance.on('error', (err) => {
 })
 
 class Cache {
-    private _serialize(value: string | number | Buffer | object): string | number | Buffer {
+    private _serialize(value: string | number | Buffer | object | boolean): string | number | Buffer {
         if (typeof value === 'object' && !Buffer.isBuffer(value)) {
             return JSON.stringify(value)
         }
@@ -27,7 +27,7 @@ class Cache {
 
     async insertCache(
         key: string,
-        value: string | number | Buffer | object,
+        value: string | number | Buffer | object | boolean,
         expSeconds: number,
         notNull: boolean = false
     ): Promise<boolean> {

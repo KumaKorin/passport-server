@@ -1,16 +1,14 @@
 class mailTemplates {
     static verificationEmail = ({
-        username,
         action,
         OTP,
         expireMinute
     }: {
-        username: string
         action: string
         OTP: string
         expireMinute: number
     }) => {
-        const content = `<h1 style="font-size: 24px; font-weight: 400; margin: 0 0 16px 0">验证您的请求</h1><p style="margin: 0 0 16px 0">您好 ${username}<br/><br/>您当前正在执行 <span style="color: #e8771a; font-weight: bold">${action}</span> 操作，若非您本人发起，请忽略此邮件。</p><p style="margin: 0 0 24px 0">若要继续完成验证，请在页面中输入以下验证码：</p><div style="font-size: 32px;font-weight: bold;letter-spacing: 8px;margin: 32px 0;color: #e8771a;">${OTP}</div><p style="margin: 16px 0 0; color: #5f6368; font-size: 14px">此验证码将在 ${expireMinute} 分钟后失效，请勿分享给他人。</p>`
+        const content = `<h1 style="font-size: 24px; font-weight: 400; margin: 0 0 16px 0">验证您的请求</h1><p style="margin: 0 0 16px 0">您好：<br/><br/>您当前正在执行 <span style="color: #e8771a; font-weight: bold">${action}</span> 操作，若非您本人发起，请忽略此邮件。</p><p style="margin: 0 0 24px 0">若要继续完成验证，请在页面中输入以下验证码：</p><div style="font-size: 32px;font-weight: bold;letter-spacing: 8px;margin: 32px 0;color: #e8771a;">${OTP}</div><p style="margin: 16px 0 0; color: #5f6368; font-size: 14px">此验证码将在 ${expireMinute} 分钟后失效，请勿分享给他人。</p>`
         return this.mailTemplate(content)
     }
 

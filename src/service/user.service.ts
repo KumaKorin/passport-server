@@ -1,7 +1,7 @@
 import { insertUser, readUser, readUserList } from '@repo/user.repo'
 import { UserRegistrationData } from '@schema/auth.schema'
 import { checkPasswd, hashPasswd } from '@service/passwd.service'
-import { isEmail, structuredReturn } from '@util/common.util'
+import { generateHex, isEmail, structuredReturn } from '@util/common.util'
 import { logger } from '@util/logger.util'
 import { Prisma } from 'generated/prisma/client'
 import { omit, pick } from 'lodash'
@@ -149,4 +149,37 @@ export const findUserList = async (offset: number = 0, limit: number = 10) => {
         logger.error('service/user', 'Error finding user list', err)
         return structuredReturn(false, 500, 'Error finding user list')
     }
+}
+
+export const findUserEmail = async (uId: string) => {
+    logger.debug('service/user', 'Finding user email by user ID', { uId })
+    try {
+        const player = await readUser('id', uId)
+        if (!player.status || !player.data)
+            return structuredReturn(false, player.code || 500, player.message || 'Internal error')
+        const userData = player.data
+
+        if (!userData.email) return structuredReturn(false, 404, 'User email not found')
+
+        return structuredReturn(true, 200, 'User email retrieved successfully', userData.email)
+    } catch (err) {
+        logger.error('service/player', 'Error finding user email by user ID', err)
+        return structuredReturn(false, 500, 'Error finding user email by user ID')
+    }
+}
+
+export const generateUsername = async () => {
+    for (let attempt = 0; attempt < 32; attempt++) {
+        const hexGenerateResult = await generateHex(8)
+        if (!hexGenerateResult.status || !hexGenerateResult.data)
+            return structuredReturn(false, 500, 'Failed to generate username')
+
+        const userName = `miao_${hexGenerateResult.data}`
+        const checkIfExist = await readUser('username', userName)
+
+        if (checkIfExist.status && checkIfExist.data) continue
+
+        return structuredReturn(true, 200, 'Username generated successfully', userName)
+    }
+    return structuredReturn(false, 500, 'Too many collisions generating username')
 }

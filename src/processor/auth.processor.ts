@@ -42,7 +42,6 @@ export const processUserRegister = async (userData: UserRegistrationData, OTP: s
                 userData.email,
                 '[MIAOMC] 验证你的操作',
                 emailTemplates.verificationEmail({
-                    username: userData.username,
                     action: '注册新账户',
                     OTP: newOTP,
                     expireMinute: 10

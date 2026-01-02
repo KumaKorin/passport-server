@@ -20,7 +20,7 @@ interface VerifierDataPayload {
     [key: string]: unknown
 }
 
-enum VerifierActions {
+export enum VerifierActions {
     Login = 'login',
     ResetPassword = 'reset_password',
     BindPlayer = 'bind_player'
@@ -81,7 +81,7 @@ export const processVerifierVerifyData = async (rawBase64: string, hash: string)
 
         if (next === VerifierActions.BindPlayer) {
             // 若玩家未被绑定获取bindToken
-            const bindToken = await generateBindToken(plainObj.player_uuid)
+            const bindToken = await generateBindToken(plainObj.player_uuid, plainObj.player_name)
             if (!bindToken.status || !bindToken.data)
                 return structuredReturn(false, 500, 'Error generating bind token for player')
             plainObj.bind_token = bindToken.data.bindToken

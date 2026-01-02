@@ -1,4 +1,4 @@
-import { processVerifierVerifyData } from '@processor/verifier.processor'
+import { processVerifierVerifyData, VerifierActions } from '@processor/verifier.processor'
 import { VerifierQuery } from '@schema/verifier.schema'
 import { AuditService } from '@service/audit.service'
 import { structuredResponse } from '@util/common.util'
@@ -13,7 +13,7 @@ export const verifyRequestHandler = async (
     try {
         const { data, hash } = req.query
         const processResult = await processVerifierVerifyData(data, hash)
-        if (!processResult.status) {
+        if (!processResult.status || !processResult.data) {
             logger.warn('controller/verifier', `Verifier processing failed: ${processResult.message}`)
             AuditService.recordAudit({
                 action: 'verifier_failed',
@@ -22,6 +22,16 @@ export const verifyRequestHandler = async (
                 userAgent: req.headers['user-agent'] || 'unknown'
             })
             return reply.status(400).send(structuredResponse(false, 400, 'message.verifier.invalid'))
+        }
+
+        if (processResult.data.next === VerifierActions.BindPlayer && processResult.data.payload.bind_token) {
+            reply.setCookie('bind-token', (processResult.data.payload.bind_token as string) || '', {
+                path: '/',
+                httpOnly: true,
+                domain: req.hostname,
+                maxAge: 30 * 60,
+                sameSite: 'lax'
+            })
         }
         await AuditService.recordAudit({
             action: 'verifier_success',
