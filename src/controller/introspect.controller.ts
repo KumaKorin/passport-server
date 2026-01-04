@@ -19,7 +19,7 @@ export const introspectReadHandler = async (req: FastifyRequest, reply: FastifyR
         if (!processedIntrospectToken.status || !processedIntrospectToken.data)
             return reply.code(500).send(structuredResponse(false, 500, 'Error processing introspect token'))
 
-        reply.status(200).send(
+        return reply.status(200).send(
             structuredResponse(true, 200, 'Introspect token valid', {
                 introspect: token,
                 ...processedIntrospectToken.data

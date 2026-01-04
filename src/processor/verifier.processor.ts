@@ -1,11 +1,11 @@
 import { processSessionGeneration } from '@processor/session.processor'
 import { isPlayerBound } from '@repo/player.repo'
+import { infoClient } from '@service/infoclient.service'
 import { findPlayer } from '@service/player.service'
 import { generateBindToken } from '@service/token.service'
 import { verifierDecryptor } from '@service/verifier.service'
 import { structuredReturn } from '@util/common.util'
 import { appConfig } from '@util/getConfig.util'
-import { infoClient } from '@util/infoClient.util'
 import { logger } from '@util/logger.util'
 import crypto from 'crypto'
 
@@ -84,7 +84,7 @@ export const processVerifierVerifyData = async (rawBase64: string, hash: string)
             const bindToken = await generateBindToken(plainObj.player_uuid, plainObj.player_name)
             if (!bindToken.status || !bindToken.data)
                 return structuredReturn(false, 500, 'Error generating bind token for player')
-            plainObj.bind_token = bindToken.data.bindToken
+            plainObj.bind_token = bindToken.data
         }
 
         // 若玩家已绑定且动作为登录，将获取玩家信息后尝试签发Session Token

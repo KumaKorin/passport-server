@@ -129,8 +129,8 @@ const handleExit = async () => {
     await cacheInstance.quit()
 }
 
-process.on('SIGINT', handleExit)
-process.on('SIGTERM', handleExit)
-process.on('beforeExit', handleExit)
+process.on('beforeExit', async () => {
+    await handleExit()
+})
 
 export { cache }

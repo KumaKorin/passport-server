@@ -8,12 +8,12 @@ export const generateBindToken = async (playerUUID: string, playerName: string) 
         const rawToken = await generateHex(32)
         if (!rawToken.status || !rawToken.data) return structuredReturn(false, 500, 'Error generating bind token')
 
-        const bindToken = `bind_${rawToken.data}`
+        const bindToken = `bind:${rawToken.data}`
 
         const insertResult = await cache.insertCache(bindToken, { playerUUID, playerName }, 300, true)
         if (!insertResult) return structuredReturn(false, 500, 'Error generating bind token')
 
-        return structuredReturn(true, 200, 'Bind token generated successfully', { bindToken })
+        return structuredReturn(true, 200, 'Bind token generated successfully', rawToken.data)
     } catch (error) {
         logger.error('service/token', 'Error generating bind token', error)
         return structuredReturn(false, 500, 'Error generating bind token')
@@ -23,7 +23,7 @@ export const generateBindToken = async (playerUUID: string, playerName: string) 
 export const verifyBindToken = async (bindToken: string, playerUUID: string, playerName: string) => {
     logger.debug('service/token', 'Verifying bind token', { bindToken, playerUUID, playerName })
     try {
-        const cachedPlayer = await cache.readCache<{ playerUUID: string; playerName: string }>(bindToken)
+        const cachedPlayer = await cache.readCache<{ playerUUID: string; playerName: string }>(`bind:${bindToken}`)
         if (!cachedPlayer) return structuredReturn(false, 400, 'Invalid or expired bind token')
 
         if (cachedPlayer.playerUUID !== playerUUID || cachedPlayer.playerName !== playerName)

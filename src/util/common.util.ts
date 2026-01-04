@@ -1,12 +1,12 @@
-import { logger } from '@util/logger.util'
+/* eslint-disable unused-imports/no-unused-vars */
+/* eslint-disable @typescript-eslint/no-unused-vars */
 import crypto from 'crypto'
 
 export const isJSON = <T>(str: string): { status: boolean; data?: T } => {
     try {
         const data = JSON.parse(str)
         return { status: true, data }
-    } catch (e) {
-        logger.debug('util/common', `isJSON check failed for string: ${str}`, e)
+    } catch (err) {
         return { status: false }
     }
 }
@@ -34,7 +34,6 @@ export const parseTo = <T>(targetType: 'string' | 'number' | 'boolean' | 'object
                 return { status: false }
         }
         return { status: true, data }
-        // eslint-disable-next-line unused-imports/no-unused-vars, @typescript-eslint/no-unused-vars
     } catch (err) {
         return { status: false }
     }
@@ -45,7 +44,6 @@ export const isBase64 = (str: string): { status: boolean; data?: string } => {
         const data = Buffer.from(str, 'base64').toString('utf-8')
         return { status: true, data }
     } catch (e) {
-        logger.debug('util/common', `isBase64 check failed for string: ${str.slice(0, 16)}....`, e)
         return { status: false }
     }
 }
@@ -69,7 +67,6 @@ export const generateHex = async (length: number = 32) => {
         const token = await crypto.randomBytes(length).toString('hex')
         return { status: true, data: token }
     } catch (error) {
-        logger.error('util/token', 'Error generating token:', error)
         return { status: false }
     }
 }

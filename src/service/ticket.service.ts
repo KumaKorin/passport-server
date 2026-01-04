@@ -1,0 +1,57 @@
+import { cache } from '@repo/cache.repo'
+import { TicketData } from '@schema/ticket.schema'
+import { generateHex, structuredReturn } from '@util/common.util'
+import { logger } from '@util/logger.util'
+
+export const generateTicket = async (data: TicketData) => {
+    logger.debug('service/ticket', 'Generating ticket')
+    try {
+        for (let attempt = 0; attempt < 32; attempt++) {
+            const { status, data: ticket } = await generateHex(32)
+            if (!status || !ticket) return structuredReturn(false, 500, 'Error generating ticket')
+
+            const structuredTicket = `ticket:${ticket}`
+
+            const checkExist = await cache.readCache(structuredTicket)
+            if (!checkExist) {
+                const insertResult = await cache.insertCache(structuredTicket, data as object, 300, true)
+                if (!insertResult) return structuredReturn(false, 500, 'Error inserting ticket into cache')
+
+                return structuredReturn(true, 200, 'Ticket generated successfully', ticket)
+            }
+            continue
+        }
+        return structuredReturn(false, 500, 'Too many collisions generating ticket')
+    } catch (err) {
+        logger.error('service/ticket', 'Error generating ticket', err)
+        return structuredReturn(false, 500, 'Error generating ticket')
+    }
+}
+
+export const findTicket = async (ticket: string) => {
+    logger.debug('service/ticket', 'Finding ticket', { ticket: ticket.slice(0, 8) + '....' })
+
+    try {
+        const ticketData = await cache.readCache<TicketData>(`ticket:${ticket}`)
+        if (!ticketData) return structuredReturn(false, 404, 'Ticket not found')
+
+        return structuredReturn(true, 200, 'Ticket found successfully', ticketData)
+    } catch (error) {
+        logger.error('service/ticket', 'Error finding ticket', error)
+        return structuredReturn(false, 500, 'Error finding ticket')
+    }
+}
+
+export const revokeTicket = async (ticket: string) => {
+    logger.debug('service/ticket', 'Revoking ticket', { ticket: ticket.slice(0, 8) + '....' })
+
+    try {
+        const deleteResult = await cache.removeCache(`ticket:${ticket}`)
+        if (!deleteResult) return structuredReturn(false, 404, 'Ticket not found or already revoked')
+
+        return structuredReturn(true, 200, 'Ticket revoked successfully')
+    } catch (err) {
+        logger.error('service/ticket', 'Error revoking ticket', err)
+        return structuredReturn(false, 500, 'Error revoking ticket')
+    }
+}

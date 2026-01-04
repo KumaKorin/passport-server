@@ -2,15 +2,15 @@ import {
     insertPlayer,
     readPlayer,
     readPlayerByName,
+    readPlayerEmail,
     readPlayerList,
     readPlayersByUserId,
     updatePlayer
 } from '@repo/player.repo'
 import { AuditService } from '@service/audit.service'
-import { findUserEmail } from '@service/user.service'
+import { minecraftAPIClient } from '@service/mojang.service'
 import { structuredReturn, waitMS } from '@util/common.util'
 import { logger } from '@util/logger.util'
-import { minecraftAPIClient } from '@util/minecraftAPIClient.util'
 import { Player, Prisma } from 'generated/prisma/client'
 
 export const createPlayerWithUser = async (playerUUID: string, playerName: string, userId: string) => {
@@ -219,14 +219,7 @@ export const isPlayerBelongToUser = async (playerUUID: string, userId: string) =
 export const findPlayerEmail = async (playerUUID: string) => {
     logger.debug('service/player', 'Finding player email by player UUID', { playerUUID })
     try {
-        const player = await readPlayer('uuid', playerUUID)
-        if (!player.status || !player.data)
-            return structuredReturn(false, player.code || 500, player.message || 'Internal error')
-        const playerData = player.data
-
-        if (!playerData.userId) return structuredReturn(false, 404, 'Player does not have an associated user ID')
-
-        const { status, code, message, data } = await findUserEmail(playerData.userId)
+        const { status, code, message, data } = await readPlayerEmail(playerUUID)
         if (!status || !data) return structuredReturn(false, code || 500, message || 'Error retrieving user email')
 
         return structuredReturn(true, 200, 'User player email retrieved successfully', data)

@@ -166,3 +166,25 @@ export const isPlayerBound = async (playerUUID: string) => {
 
     return structuredReturn(true, 200, 'Player is bound', true)
 }
+
+export const readPlayerEmail = async (playerUUID: string) => {
+    logger.debug('repo/player', 'Reading player email by player UUID', { playerUUID })
+    try {
+        const findResult = await db.player.findUnique({
+            where: { uuid: playerUUID },
+            select: {
+                user: {
+                    select: {
+                        email: true
+                    }
+                }
+            }
+        })
+        if (!findResult || !findResult.user) return structuredReturn(false, 404, 'Player or user not found')
+
+        return structuredReturn(true, 200, 'Player email retrieved successfully', findResult.user.email)
+    } catch (err) {
+        logger.error('repo/player', 'Error reading player email by player UUID', err)
+        return structuredReturn(false, 500, 'Error reading player email by player UUID')
+    }
+}

@@ -38,7 +38,7 @@ export const generateSession = async (
             const { status, data: token } = await generateHex(64)
             if (!status) return structuredReturn(false, 500, 'Error generating Session token')
 
-            const structuredKey = `session_${token}`
+            const structuredKey = `session:${token}`
 
             const insertResult = await cache.insertCache(
                 structuredKey,
@@ -60,10 +60,8 @@ export const generateSession = async (
 export const findSessionData = async (sToken: string) => {
     logger.debug('service/session', 'Finding session data', { sToken: sToken.slice(0, 8) + '*****' })
 
-    if (sToken.startsWith('session_')) sToken = sToken.replace('session_', '')
-
     try {
-        const tokenData = await cache.readCache<SessionData>(`session_${sToken}`)
+        const tokenData = await cache.readCache<SessionData>(`session:${sToken}`)
         if (!tokenData) return structuredReturn(false, 404, 'Session token not found')
 
         const current = currentTimestamp()
@@ -80,10 +78,6 @@ export const findSessionData = async (sToken: string) => {
 
 export const rotateSessionToken = async (sToken: string) => {
     logger.debug('service/session', 'Rotating session token', { token: sToken.slice(0, 8) + '....' })
-
-    if (sToken.startsWith('session_')) {
-        sToken = sToken.replace('session_', '')
-    }
 
     try {
         const tokenDataResult = await findSessionData(sToken)
@@ -106,7 +100,7 @@ export const rotateSessionToken = async (sToken: string) => {
         // 如果距离创建时间过去了15天(剩下15天)就进行轮换
         if (current - tokenData.create_at > 15 * 24 * 3600) {
             const updateTokenData = await cache.updateCache(
-                `session_${sToken}`,
+                `session:${sToken}`,
                 { ...tokenData, is_rotate: true, rotated_at: current, expire_at: current + 5 * 60 },
                 5 * 60
             )
@@ -142,12 +136,8 @@ export const rotateSessionToken = async (sToken: string) => {
 export const revokeSessionToken = async (token: string) => {
     logger.debug('service/session', 'Revoking session token', { token: token.slice(0, 8) + '....' })
 
-    if (token.startsWith('session_')) {
-        token = token.replace('session_', '')
-    }
-
     try {
-        const deleteResult = await cache.removeCache(`session_${token}`)
+        const deleteResult = await cache.removeCache(`session:${token}`)
         if (!deleteResult) {
             return structuredReturn(false, 404, 'Session token not found or already revoked')
         }

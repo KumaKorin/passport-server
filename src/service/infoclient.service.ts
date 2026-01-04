@@ -22,7 +22,7 @@ const { INFO_ENDPOINT, INFO_API_KEY, INFO_API_SECRET, INFO_API_SALT } = appConfi
     INFO_API_SALT: 'string'
 }) as Record<string, string>
 
-class InfoClientUtil {
+class InfoClientService {
     private endpoint: string
     private apiKey: string
     private apiSecret: string
@@ -86,4 +86,4 @@ class InfoClientUtil {
     }
 }
 
-export const infoClient = new InfoClientUtil()
+export const infoClient = new InfoClientService()

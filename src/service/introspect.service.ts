@@ -1,6 +1,10 @@
 import { cache } from '@repo/cache.repo'
 import { currentTimestamp, generateHex, structuredReturn } from '@util/common.util'
+import { appConfig } from '@util/getConfig.util'
 import { logger } from '@util/logger.util'
+import { createHmac } from 'crypto'
+
+const appSecret = appConfig('SECRET', 'string') as string
 
 export interface IntrospectTokenData {
     user_id: string
@@ -49,7 +53,7 @@ export const generateIntrospectToken = async (
             const { status, data: token } = await generateHex(64)
             if (!status) return structuredReturn(false, 500, 'Error generating introspect token')
 
-            const structuredKey = `introspect_${token}`
+            const structuredKey = `introspect:${token}`
 
             const insertResult = await cache.insertCache(
                 structuredKey,
@@ -71,10 +75,8 @@ export const generateIntrospectToken = async (
 export const findIntrospectToken = async (token: string) => {
     logger.debug('service/introspect', 'Reading introspect token', { token: token.slice(0, 8) + '....' })
 
-    if (token.startsWith('introspect_')) token = token.replace('introspect_', '')
-
     try {
-        const tokenData = await cache.readCache<IntrospectTokenData>(`introspect_${token}`)
+        const tokenData = await cache.readCache<IntrospectTokenData>(`introspect:${token}`)
         if (!tokenData) return structuredReturn(false, 404, 'Introspect token not found')
 
         const current = currentTimestamp()
@@ -92,10 +94,6 @@ export const findIntrospectToken = async (token: string) => {
 
 export const rotateIntrospectToken = async (token: string) => {
     logger.debug('service/introspect', 'Rotating introspect token', { token: token.slice(0, 8) + '....' })
-
-    if (token.startsWith('introspect_')) {
-        token = token.replace('introspect_', '')
-    }
 
     try {
         const tokenDataResult = await findIntrospectToken(token)
@@ -118,7 +116,7 @@ export const rotateIntrospectToken = async (token: string) => {
         // 如果距离创建时间过去了4天(剩下3天)就进行轮换
         if (current - tokenData.create_at > 4 * 24 * 3600) {
             const updateTokenData = await cache.updateCache(
-                `introspect_${token}`,
+                `introspect:${token}`,
                 { ...tokenData, is_rotate: true, rotated_at: current, expire_at: current + 5 * 60 },
                 5 * 60
             )
@@ -151,12 +149,8 @@ export const rotateIntrospectToken = async (token: string) => {
 export const revokeIntrospectToken = async (token: string) => {
     logger.debug('service/introspect', 'Revoking introspect token', { token: token.slice(0, 8) + '....' })
 
-    if (token.startsWith('introspect_')) {
-        token = token.replace('introspect_', '')
-    }
-
     try {
-        const deleteResult = await cache.removeCache(`introspect_${token}`)
+        const deleteResult = await cache.removeCache(`introspect:${token}`)
         if (!deleteResult) {
             return structuredReturn(false, 404, 'Introspect token not found or already revoked')
         }
@@ -165,4 +159,34 @@ export const revokeIntrospectToken = async (token: string) => {
         logger.error('service/introspect', 'Error revoking introspect token', err)
         return structuredReturn(false, 500, 'Error revoking introspect token')
     }
+}
+
+export const calculateIntrospectHash = async (clientName: string, expires: number, introspectToken: string) => {
+    const dataToHash = `${clientName}${expires}${introspectToken}`
+    const hashResult = createHmac('sha256', appSecret).update(dataToHash).digest('hex')
+    return hashResult
+}
+
+export const verifyIntrospectHash = async (
+    clientName: string,
+    expires: number,
+    introspectToken: string,
+    clientHash: string
+) => {
+    // 如果 hash 已被使用则拒绝
+    let cacheResult = (await cache.readCache(`introspect:hash:${clientHash}`)) as string[]
+    if (!cacheResult) {
+        cacheResult = []
+    }
+
+    if (cacheResult.includes(introspectToken)) {
+        return structuredReturn(false, 400, 'Hash already used')
+    }
+
+    const expectedHash = await calculateIntrospectHash(clientName, expires, introspectToken)
+    if (expectedHash !== clientHash) return structuredReturn(false, 400, 'Hash verification failed')
+
+    cacheResult.push(introspectToken)
+    await cache.insertCache(`introspect:hash:${clientHash}`, cacheResult, 600, false)
+    return structuredReturn(true, 200, 'Hash verified successfully')
 }

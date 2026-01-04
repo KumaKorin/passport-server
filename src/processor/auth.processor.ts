@@ -2,12 +2,12 @@ import { processSessionGeneration } from '@processor/session.processor'
 import { cache } from '@repo/cache.repo'
 import { UserRegistrationData } from '@schema/auth.schema'
 import { verifyPasswd } from '@service/auth.service'
+import { isEmailCanSend, sendEmail } from '@service/mailer.service'
 import { checkPasswd } from '@service/passwd.service'
 import { createUser } from '@service/user.service'
 import emailTemplates from '@template/mailTemplates'
 import { generateHex, structuredReturn } from '@util/common.util'
 import { logger } from '@util/logger.util'
-import { isEmailCanSend, sendEmail } from '@util/mailer.util'
 import { omit } from 'lodash'
 
 //==========================================================================================
@@ -90,15 +90,15 @@ export const processUserLogin = async (identifier: 'email' | 'username', value: 
         if (!verifyResult.status)
             return structuredReturn(false, verifyResult.code || 500, verifyResult.message || 'Internal error')
 
-        const IntrospectTokenData = await processSessionGeneration(identifier, value)
-        if (!IntrospectTokenData.status || !IntrospectTokenData.data)
+        const SessionTokenData = await processSessionGeneration(identifier, value)
+        if (!SessionTokenData.status || !SessionTokenData.data)
             return structuredReturn(
                 false,
-                IntrospectTokenData.code || 500,
-                IntrospectTokenData.message || 'Error generating introspect token'
+                SessionTokenData.code || 500,
+                SessionTokenData.message || 'Error generating session token'
             )
 
-        return structuredReturn(true, 200, 'Login successfully', IntrospectTokenData.data)
+        return structuredReturn(true, 200, 'Login successfully', SessionTokenData.data)
     } catch (err) {
         logger.error('service/auth', 'Error processing user login', err)
         return structuredReturn(false, 500, 'Error processing user login')

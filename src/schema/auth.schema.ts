@@ -18,3 +18,20 @@ export const userLoginSchema = z.object({
 })
 
 export type UserLogin = z.infer<typeof userLoginSchema>
+
+export const exchangeIntrospectTokenSchema = z.object({
+    session: z.string(),
+    profile_id: z.string().optional(),
+
+    client_info: z
+        .object({
+            redirect_url: z.url().optional(),
+            client_name: z.string()
+        })
+        .optional(),
+
+    need_ticket: z.boolean().optional(),
+    need_verify: z.boolean().optional()
+})
+
+export type ExchangeIntrospectToken = z.infer<typeof exchangeIntrospectTokenSchema>

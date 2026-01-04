@@ -75,7 +75,7 @@ export const processIntrospectTokenRevocation = async (token: string) => {
 export const processIntrospectTokenGenerationBySession = async (
     sToken: string,
     clientName: string,
-    profileId: string
+    profileId?: string
 ) => {
     logger.debug('processor/introspect', 'Processing introspect token generation by session', {
         sToken: sToken.slice(0, 8) + '*****',
