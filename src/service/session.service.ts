@@ -14,13 +14,14 @@ export interface SessionData {
         profile_uuid: string
         profile_name: string
         profile_scope: string[]
+        is_primary: boolean
     }
 }
 
 export const generateSession = async (
     userId: string,
     isPrimary: boolean,
-    profile?: { profile_uuid: string; profile_name: string; profile_scope: string[] }
+    profile?: { profile_uuid: string; profile_name: string; profile_scope: string[]; is_primary: boolean }
 ) => {
     logger.debug('service/session', 'Generating session', { userId, isPrimary, profile })
     try {

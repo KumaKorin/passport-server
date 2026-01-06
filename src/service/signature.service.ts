@@ -76,6 +76,26 @@ class SignatureService {
         return verifyResult
     }
     // End: Introspect Token Signature
+
+    // Start: Token Signature
+    public signTokenRequest(clientName: string, expires: number) {
+        const dataToHash = `${clientName}:${expires}`
+        return this.generateSignature(dataToHash)
+    }
+
+    public async verifyTokenRequest(clientName: string, expires: number, clientHash: string) {
+        const dataToHash = `${clientName}:${expires}`
+
+        const verifyResult = this.verifySignature(dataToHash, clientHash)
+        if (!verifyResult.status) return verifyResult
+
+        // 可能出现同一时间戳多次请求的情况，只需要确认 签名+时间戳 组合未被使用过即可
+        // const isUsed = await this.checkAndFlag(clientName, clientHash, expires)
+        // if (!isUsed.status) return isUsed
+
+        return verifyResult
+    }
+    // End: Token Signature
 }
 
 export const signatureService = new SignatureService()

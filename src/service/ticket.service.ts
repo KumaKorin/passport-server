@@ -55,3 +55,27 @@ export const revokeTicket = async (ticket: string) => {
         return structuredReturn(false, 500, 'Error revoking ticket')
     }
 }
+
+export const updateTicketData = async (ticket: string, newData: Partial<TicketData>) => {
+    logger.debug('service/ticket', 'Updating ticket data', { ticket: ticket.slice(0, 8) + '....' })
+
+    try {
+        const existingDataResult = await findTicket(ticket)
+        if (!existingDataResult.status || !existingDataResult.data)
+            return structuredReturn(
+                false,
+                existingDataResult.code || 500,
+                existingDataResult.message || 'Error finding ticket'
+            )
+
+        const updatedData = { ...existingDataResult.data, ...newData }
+
+        const updateResult = await cache.updateCache(`ticket:${ticket}`, updatedData as object, 300)
+        if (!updateResult) return structuredReturn(false, 500, 'Error updating ticket data')
+
+        return structuredReturn(true, 200, 'Ticket data updated successfully')
+    } catch (err) {
+        logger.error('service/ticket', 'Error updating ticket data', err)
+        return structuredReturn(false, 500, 'Error updating ticket data')
+    }
+}

@@ -7,5 +7,6 @@ declare module 'fastify' {
     interface FastifyRequest {
         session?: { token: string; data: SessionData }
         introspect?: { token: string; data: IntrospectTokenData }
+        verifiedClient?: { name: string; verified: boolean }
     }
 }

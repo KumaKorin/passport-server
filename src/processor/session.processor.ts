@@ -20,7 +20,8 @@ export const processSessionGeneration = async (identifier: 'email' | 'username' 
             profile = {
                 profile_uuid: data.uuid,
                 profile_name: data.playerName,
-                profile_scope: []
+                profile_scope: [],
+                is_primary: data.isPrimary
             }
         } else {
             const { status, code, message, data } = await findUser(identifier, value)

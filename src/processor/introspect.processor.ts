@@ -8,8 +8,9 @@ import {
     rotateIntrospectToken
 } from '@service/introspect.service'
 import { mailMask } from '@service/mailmask.service'
-import { findPlayer, findPlayerByUser, findPlayerEmail, isPlayerBelongToUser } from '@service/player.service'
+import { findPlayer, findPlayerByUser, findPlayerEmail } from '@service/player.service'
 import { findSessionData, revokeSessionToken } from '@service/session.service'
+import { generateTicket } from '@service/ticket.service'
 import { structuredReturn } from '@util/common.util'
 import { logger } from '@util/logger.util'
 
@@ -87,6 +88,7 @@ export const processIntrospectTokenRevocation = async (token: string) => {
 }
 
 export const processIntrospectTokenGenerationBySession = async (
+    needTicket: boolean,
     sToken: string,
     clientName: string,
     profileId?: string
@@ -105,11 +107,11 @@ export const processIntrospectTokenGenerationBySession = async (
 
         // 只有当session为主要session且传入了profileId时，才以该profileId生成主要Introspect Token
         if (sData.is_primary && profileId) {
-            // 验证该profileId是否属于该user
-            const { status: belongStatus, data: belongData } = await isPlayerBelongToUser(profileId, sData.user_id)
-            if (!belongStatus) return structuredReturn(false, 500, 'Internal error')
-            if (!belongData)
-                return structuredReturn(false, 400, 'The specified profile does not belong to the session user')
+            const { status: profileStatus, data: profileData } = await findPlayer('uuid', profileId)
+            if (!profileStatus || !profileData) return structuredReturn(false, 404, 'Profile not found')
+
+            if (profileData.userId !== sData.user_id)
+                return structuredReturn(false, 403, 'The specified profile does not belong to the session user')
 
             // 以该profileId生成Introspect Token
             const {
@@ -121,9 +123,9 @@ export const processIntrospectTokenGenerationBySession = async (
                 sData.user_id,
                 {
                     uuid: profileId,
-                    playerName: '',
+                    playerName: profileData.playerName,
                     scope: [],
-                    isPrimary: true
+                    isPrimary: profileData.isPrimary
                 },
                 clientName,
                 sToken
@@ -154,7 +156,7 @@ export const processIntrospectTokenGenerationBySession = async (
                     uuid: sData.profile.profile_uuid,
                     playerName: sData.profile.profile_name,
                     scope: sData.profile.profile_scope,
-                    isPrimary: false
+                    isPrimary: sData.profile.is_primary
                 },
                 clientName,
                 sToken
@@ -202,7 +204,7 @@ export const processIntrospectTokenGenerationBySession = async (
                         uuid: readDataItem.uuid,
                         playerName: readDataItem.playerName,
                         scope: [],
-                        isPrimary: true
+                        isPrimary: readDataItem.isPrimary
                     },
                     clientName,
                     sToken
@@ -234,7 +236,22 @@ export const processIntrospectTokenGenerationBySession = async (
                     isPrimary: player.isPrimary
                 }))
 
-                return structuredReturn(true, 300, 'Multiple players found, please select one', filteredList)
+                if (needTicket) {
+                    const generateResult = await generateTicket({
+                        client_name: clientName,
+                        user_id: sData.user_id,
+                        expire_at: 6 * 60
+                    })
+                    if (!generateResult.status || !generateResult.data)
+                        return structuredReturn(false, 500, 'Error generating ticket for profile selection')
+
+                    return structuredReturn(true, 300, 'Multiple players found, please select one', {
+                        profiles: filteredList,
+                        ticket: generateResult.data
+                    })
+                }
+
+                return structuredReturn(true, 200, 'Multiple players found, please select one', filteredList)
             }
         }
         // 若无任何条件满足则返回错误
@@ -244,42 +261,3 @@ export const processIntrospectTokenGenerationBySession = async (
         return structuredReturn(false, 500, 'Error processing introspect token generation by session')
     }
 }
-
-/* 已经被完全重构 关于 Introspect Token 的处理逻辑，先前的逻辑是与用户强关联的逻辑
- 现在已经调整为与玩家强相关联的逻辑
- 因此，原有的通过用户标识符（id/username/email）来生成 Introspect Token 的逻辑已经废弃
- 取而代之的是通过 Session 来生成 Introspect Token 的逻辑
- 固废弃掉以下函数的实现，保留函数签名以防止调用报错，实际调用均已替换为新的处理逻辑
-*/
-// export const processIntrospectTokenGeneration = async (
-//     identifier: 'id' | 'username' | 'email',
-//     value: string,
-//     playerUUID: string,
-//     clientName: string
-// ) => {
-//     if (identifier !== 'id') {
-//         const { status, code, message, data } = await findUser(identifier, value)
-
-//         if (!status || !data) return structuredReturn(false, code || 404, message || 'User not found')
-//         value = data.id
-//     }
-
-//     const userExist = await isUserExist('id', value)
-//     if (!userExist.status) return structuredReturn(false, 404, 'User not found')
-
-//     const findResult = await findPlayer('uuid', playerUUID)
-//     if (!findResult.status || !findResult.data) return findResult
-//     const findData = findResult.data
-
-//     const profile = {
-//         uuid: findData.uuid,
-//         playerName: findData.playerName,
-//         scope: [],
-//         isPrimary: findData.isPrimary
-//     }
-
-//     const generateResult = await generateIntrospectToken(value, profile, clientName)
-//     const structuredData = generateResult.data ? generateResult.data : null
-
-//     return structuredReturn(generateResult.status, generateResult.code, generateResult.message, structuredData)
-// }
