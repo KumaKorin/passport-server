@@ -18,19 +18,23 @@ cacheInstance.on('error', (err) => {
 
 class Cache {
     private _serialize(value: string | number | Buffer | object | boolean): string | number | Buffer {
-        if (Buffer.isBuffer(value)) return value
+        if (Buffer.isBuffer(value)) return `buffer:${value.toString('base64')}`
 
         switch (typeof value) {
             case 'object':
                 return Array.isArray(value) ? `array:${JSON.stringify(value)}` : `object:${JSON.stringify(value)}`
             case 'string':
                 return `string:${value}`
+            case 'number':
+                return `number:${value}`
+            case 'boolean':
+                return `boolean:${value}`
             default:
                 return String(value)
         }
     }
 
-    private _deserialize(value: string): string | object | number | boolean {
+    private _deserialize(value: string): string | object | number | boolean | Buffer {
         const sepIndex = value.indexOf(':')
 
         if (sepIndex !== -1) {
@@ -47,6 +51,12 @@ class Cache {
                     }
                 case 'string':
                     return content
+                case 'number':
+                    return Number(content)
+                case 'boolean':
+                    return content === 'true'
+                case 'buffer':
+                    return Buffer.from(content, 'base64')
             }
         }
 
@@ -85,14 +95,8 @@ class Cache {
     async updateCache(key: string, value: string | number | Buffer | object, expSeconds: number): Promise<boolean> {
         try {
             const stringValue = this._serialize(value)
-            const isExist = await this.isKeyExist(key)
-
-            if (!isExist) {
-                logger.warn('repo/redis', `Cache key does not exist for update: ${key}`)
-                return false
-            }
-
-            const result = await cacheInstance.set(key, stringValue, 'EX', expSeconds)
+            // Use 'XX' option to ensure the key exists before updating
+            const result = await cacheInstance.set(key, stringValue, 'EX', expSeconds, 'XX')
             return result === 'OK'
         } catch (err) {
             logger.error('repo/redis', `Failed to update cache key: ${key}`, err)

@@ -123,9 +123,25 @@ export const verifyOTP = async (to: string, action: keyof typeof actions, OTP: s
         const cachedOTP = await cache.readCache(`mail:otp:${action}:${to.toLowerCase()}`)
         if (!cachedOTP) return structuredReturn(false, 400, 'OTP is invalid or has expired, please request a new one')
 
-        if (cachedOTP !== OTP) return structuredReturn(false, 400, 'OTP is incorrect')
+        if (cachedOTP !== OTP) {
+            const cacheAttemptsKey = `mail:otp_attempts:${action}:${to.toLowerCase()}`
+            const current = (await cache.readCache(cacheAttemptsKey)) as number
+            if (!current) {
+                await cache.insertCache(cacheAttemptsKey, 1, 15 * 60)
+            } else {
+                const attempts = current + 1
+                await cache.updateCache(cacheAttemptsKey, attempts, 15 * 60)
+                if (attempts >= 6) {
+                    await cache.removeCache(`mail:otp:${action}:${to.toLowerCase()}`)
+                    await cache.removeCache(cacheAttemptsKey)
+                    return structuredReturn(false, 400, 'OTP is invalid or has expired, please request a new one')
+                }
+            }
+            return structuredReturn(false, 400, 'OTP is incorrect')
+        }
 
         cache.removeCache(`mail:otp:${action}:${to.toLowerCase()}`)
+        cache.removeCache(`mail:otp_attempts:${action}:${to.toLowerCase()}`)
 
         return structuredReturn(true, 200, 'OTP verified successfully')
     } catch (err) {
