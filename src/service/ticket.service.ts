@@ -10,11 +10,11 @@ export const generateTicket = async (data: TicketData) => {
             const { status, data: ticket } = await generateHex(32)
             if (!status || !ticket) return structuredReturn(false, 500, 'Error generating ticket')
 
-            const structuredTicket = `ticket:${ticket}`
+            const structuredTicketKey = `ticket:${ticket}`
 
-            const checkExist = await cache.readCache(structuredTicket)
+            const checkExist = await cache.readCache<TicketData>(structuredTicketKey)
             if (!checkExist) {
-                const insertResult = await cache.insertCache(structuredTicket, data as object, 300, true)
+                const insertResult = await cache.insertCache(structuredTicketKey, data as object, 300, true)
                 if (!insertResult) return structuredReturn(false, 500, 'Error inserting ticket into cache')
 
                 return structuredReturn(true, 200, 'Ticket generated successfully', ticket)

@@ -1,6 +1,11 @@
 import { cache } from '@repo/cache.repo'
 import { currentTimestamp, generateHex, structuredReturn } from '@util/common.util'
+import { appConfig } from '@util/getConfig.util'
 import { logger } from '@util/logger.util'
+
+const INTROSPECT_EXPIRE_SECONDS = (appConfig('INTROSPECT_EXPIRE_DAYS', 'number', 7) as number) * 24 * 3600
+const INTROSPECT_ROTATE_SECONDS = (appConfig('INTROSPECT_ROTATE_DAYS', 'number', 3) as number) * 24 * 3600
+const SESSION_EXPIRE_SECONDS = (appConfig('SESSION_EXPIRE_DAYS', 'number', 30) as number) * 24 * 3600
 
 export interface IntrospectTokenData {
     user_id: string
@@ -42,7 +47,7 @@ export const generateIntrospectToken = async (
             is_rotate: false,
             rotated_at: null,
             create_at: current,
-            expire_at: current + 7 * 24 * 3600,
+            expire_at: current + INTROSPECT_EXPIRE_SECONDS,
             client_name: clientName,
             need_rotate: false,
             session_token: sessionToken
@@ -105,7 +110,7 @@ export const findIntrospectToken = async (token: string) => {
         if (current > tokenData.expire_at) return structuredReturn(false, 410, 'Introspect token has expired')
 
         let need_rotate = false
-        if (tokenData.expire_at - current < 3 * 24 * 3600) need_rotate = true
+        if (tokenData.expire_at - current < INTROSPECT_ROTATE_SECONDS) need_rotate = true
 
         return structuredReturn(true, 200, 'Introspect token read successfully', { ...tokenData, need_rotate })
     } catch (err) {
@@ -135,8 +140,8 @@ export const rotateIntrospectToken = async (token: string) => {
 
         const current = currentTimestamp()
 
-        // 如果距离创建时间过去了4天(剩下3天)就进行轮换
-        if (current - tokenData.create_at > 4 * 24 * 3600) {
+        // Rotate when the remaining lifetime is below the configured rotation window
+        if (current - tokenData.create_at > INTROSPECT_EXPIRE_SECONDS - INTROSPECT_ROTATE_SECONDS) {
             const updateTokenData = await cache.updateCache(
                 `introspect:${token}`,
                 { ...tokenData, is_rotate: true, rotated_at: current, expire_at: current + 5 * 60 },
@@ -185,5 +190,55 @@ export const revokeIntrospectToken = async (token: string) => {
     } catch (err) {
         logger.error('service/introspect', 'Error revoking introspect token', err)
         return structuredReturn(false, 500, 'Error revoking introspect token')
+    }
+}
+
+export const updateIntrospectMapping = async (oldToken: string, newToken: string) => {
+    logger.debug('service/introspect', 'Updating introspect token mapping')
+    try {
+        const oldSessionMapping = await cache.readCache<string[]>(`session:introspect_mapping:${oldToken}`)
+        const oldMappingTTL = await cache.checkKeyExpire(`session:introspect_mapping:${oldToken}`)
+        if (!oldSessionMapping) return structuredReturn(false, 404, 'Old introspect token mapping not found')
+
+        const migratedTokens: string[] = []
+        for (const token of oldSessionMapping) {
+            const readResult = await cache.readCache<IntrospectTokenData>(`introspect:${token}`)
+            const expire = await cache.checkKeyExpire(`introspect:${token}`)
+
+            // 仅迁移仍在有效期的 introspect token，防止将脏数据写入新映射
+            if (!readResult || expire === null || expire <= 0) continue
+            const updated = await cache.updateCache(
+                `introspect:${token}`,
+                { ...readResult, session_token: newToken },
+                expire
+            )
+            if (updated) migratedTokens.push(token)
+        }
+
+        // 计算新映射的 TTL，优先沿用旧映射剩余 TTL，兜底采用配置的 Session 生命周期
+        const mappingTTL = oldMappingTTL && oldMappingTTL > 0 ? oldMappingTTL : SESSION_EXPIRE_SECONDS + 60 * 60
+        const newSessionMapping = await cache.readCache<string[]>(`session:introspect_mapping:${newToken}`)
+        let writeResult = false
+        if (!newSessionMapping) {
+            writeResult = await cache.insertCache(
+                `session:introspect_mapping:${newToken}`,
+                migratedTokens,
+                mappingTTL,
+                true
+            )
+        } else {
+            const combinedMapping = Array.from(new Set([...newSessionMapping, ...migratedTokens]))
+            writeResult = await cache.updateCache(`session:introspect_mapping:${newToken}`, combinedMapping, mappingTTL)
+        }
+
+        if (!writeResult) return structuredReturn(false, 500, 'Failed to persist new introspect mapping')
+        await cache.removeCache(`session:introspect_mapping:${oldToken}`)
+        return structuredReturn(true, 200, 'Introspect token mapping updated successfully', {
+            migrated: migratedTokens.length,
+            skipped: oldSessionMapping.length - migratedTokens.length
+        })
+    } catch (err) {
+        logger.error('service/introspect', 'Error updating introspect token mapping', err)
+        return structuredReturn(false, 500, 'Error updating introspect token mapping')
     }
 }

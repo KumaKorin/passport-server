@@ -104,6 +104,16 @@ class Cache {
         }
     }
 
+    async checkKeyExpire(key: string): Promise<number | null> {
+        try {
+            const ttl = await cacheInstance.ttl(key)
+            return ttl >= 0 ? ttl : null
+        } catch (err) {
+            logger.error('repo/redis', `Failed to check expire for cache key: ${key}`, err)
+            return null
+        }
+    }
+
     async isKeyExist(key: string): Promise<boolean> {
         try {
             const exists = await cacheInstance.exists(key)

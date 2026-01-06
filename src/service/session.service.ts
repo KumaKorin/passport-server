@@ -1,7 +1,11 @@
 import { cache } from '@repo/cache.repo'
-import { revokeIntrospectToken } from '@service/introspect.service'
+import { revokeIntrospectToken, updateIntrospectMapping } from '@service/introspect.service'
 import { currentTimestamp, generateHex, structuredReturn } from '@util/common.util'
+import { appConfig } from '@util/getConfig.util'
 import { logger } from '@util/logger.util'
+
+const SESSION_EXPIRE_SECONDS = (appConfig('SESSION_EXPIRE_DAYS', 'number', 30) as number) * 24 * 3600
+const SESSION_ROTATE_SECONDS = (appConfig('SESSION_ROTATE_DAYS', 'number', 14) as number) * 24 * 3600
 
 export interface SessionData {
     user_id: string
@@ -31,7 +35,7 @@ export const generateSession = async (
             user_id: userId,
             is_primary: isPrimary,
             create_at: current,
-            expire_at: current + 30 * 24 * 3600,
+            expire_at: current + SESSION_EXPIRE_SECONDS,
             is_rotate: false,
             rotated_at: null,
             profile
@@ -69,7 +73,7 @@ export const findSessionData = async (sToken: string) => {
         const current = currentTimestamp()
         if (current > tokenData.expire_at) return structuredReturn(false, 410, 'Session token has expired')
         let need_rotate = false
-        if (tokenData.expire_at - current < 15 * 24 * 3600) need_rotate = true
+        if (tokenData.expire_at - current < SESSION_ROTATE_SECONDS) need_rotate = true
 
         return structuredReturn(true, 200, 'Session token read successfully', { ...tokenData, need_rotate })
     } catch (err) {
@@ -99,8 +103,7 @@ export const rotateSessionToken = async (sToken: string) => {
 
         const current = currentTimestamp()
 
-        // 如果距离创建时间过去了15天(剩下15天)就进行轮换
-        if (current - tokenData.create_at > 15 * 24 * 3600) {
+        if (current - tokenData.create_at > SESSION_EXPIRE_SECONDS - SESSION_ROTATE_SECONDS) {
             const updateTokenData = await cache.updateCache(
                 `session:${sToken}`,
                 { ...tokenData, is_rotate: true, rotated_at: current, expire_at: current + 5 * 60 },
@@ -124,7 +127,17 @@ export const rotateSessionToken = async (sToken: string) => {
                     generateNew.message || 'Error rotating session token'
                 )
             }
-
+            const mappingResult = await updateIntrospectMapping(sToken, generateNew.data)
+            if (!mappingResult.status) {
+                logger.error('service/session', 'Failed to migrate introspect mapping during session rotation', {
+                    mappingResult
+                })
+                return structuredReturn(
+                    false,
+                    mappingResult.code || 500,
+                    mappingResult.message || 'Error migrating introspect mapping'
+                )
+            }
             return structuredReturn(true, 200, 'Session token rotated successfully', generateNew.data)
         }
 

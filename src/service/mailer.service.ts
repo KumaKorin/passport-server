@@ -69,8 +69,8 @@ export const isEmailCanSend = async (email: string) => {
         const emailCheck = isEmail(email)
         if (!emailCheck.status) return structuredReturn(false, 400, 'Invalid Email')
 
-        const emailCoolingDown = await cache.readCache(`mail:cooldown:${email.toLowerCase()}`)
-        if (emailCoolingDown === 'true') return structuredReturn(false, 429, 'Too many requests')
+        const emailCoolingDown = await cache.readCache<boolean>(`mail:cooldown:${email.toLowerCase()}`)
+        if (emailCoolingDown === true) return structuredReturn(false, 429, 'Too many requests')
 
         return structuredReturn(true, 200, 'Email can be sent')
     } catch (err) {
@@ -120,12 +120,12 @@ export const sendOTPEmail = async (
 export const verifyOTP = async (to: string, action: keyof typeof actions, OTP: string) => {
     logger.debug('util/mailer', 'Verifying OTP email', { to, action })
     try {
-        const cachedOTP = await cache.readCache(`mail:otp:${action}:${to.toLowerCase()}`)
+        const cachedOTP = await cache.readCache<string>(`mail:otp:${action}:${to.toLowerCase()}`)
         if (!cachedOTP) return structuredReturn(false, 400, 'OTP is invalid or has expired, please request a new one')
 
         if (cachedOTP !== OTP) {
             const cacheAttemptsKey = `mail:otp_attempts:${action}:${to.toLowerCase()}`
-            const current = (await cache.readCache(cacheAttemptsKey)) as number
+            const current = await cache.readCache<number>(cacheAttemptsKey)
             if (!current) {
                 await cache.insertCache(cacheAttemptsKey, 1, 15 * 60)
             } else {
