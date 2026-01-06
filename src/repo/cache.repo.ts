@@ -18,10 +18,47 @@ cacheInstance.on('error', (err) => {
 
 class Cache {
     private _serialize(value: string | number | Buffer | object | boolean): string | number | Buffer {
-        if (typeof value === 'object' && !Buffer.isBuffer(value)) {
-            return JSON.stringify(value)
+        if (Buffer.isBuffer(value)) return value
+
+        switch (typeof value) {
+            case 'object':
+                return Array.isArray(value) ? `array:${JSON.stringify(value)}` : `object:${JSON.stringify(value)}`
+            case 'string':
+                return `string:${value}`
+            default:
+                return String(value)
         }
-        return value as string | number | Buffer
+    }
+
+    private _deserialize(value: string): string | object | number | boolean {
+        const sepIndex = value.indexOf(':')
+
+        if (sepIndex !== -1) {
+            const type = value.substring(0, sepIndex)
+            const content = value.substring(sepIndex + 1)
+
+            switch (type) {
+                case 'object':
+                case 'array':
+                    try {
+                        return JSON.parse(content)
+                    } catch {
+                        return value
+                    }
+                case 'string':
+                    return content
+            }
+        }
+
+        switch (value) {
+            case 'true':
+                return true
+            case 'false':
+                return false
+        }
+
+        const num = Number(value)
+        return isNaN(num) ? value : num
     }
 
     async insertCache(
@@ -48,9 +85,9 @@ class Cache {
     async updateCache(key: string, value: string | number | Buffer | object, expSeconds: number): Promise<boolean> {
         try {
             const stringValue = this._serialize(value)
-            const isExist = await cacheInstance.exists(key)
+            const isExist = await this.isKeyExist(key)
 
-            if (isExist === 0) {
+            if (!isExist) {
                 logger.warn('repo/redis', `Cache key does not exist for update: ${key}`)
                 return false
             }
@@ -63,12 +100,22 @@ class Cache {
         }
     }
 
+    async isKeyExist(key: string): Promise<boolean> {
+        try {
+            const exists = await cacheInstance.exists(key)
+            return exists === 1
+        } catch (err) {
+            logger.error('repo/redis', `Failed to check existence of cache key: ${key}`, err)
+            return false
+        }
+    }
+
     async readCache<T = string>(key: string): Promise<T | null> {
         try {
             const value = await cacheInstance.get(key)
             if (!value) return null
 
-            return value as unknown as T
+            return this._deserialize(value) as unknown as T
         } catch (err) {
             logger.error('repo/redis', `Failed to read cache key: ${key}`, err)
             return null

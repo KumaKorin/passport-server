@@ -66,11 +66,22 @@ export const generateIntrospectToken = async (
                     (await cache.readCache<string[]>(`session:introspect_mapping:${sessionToken}`)) || []
 
                 currentMapping.push(token)
-                await cache.updateCache(
-                    `session:introspect_mapping:${sessionToken}`,
-                    currentMapping,
-                    structuredData.expire_at - current
-                )
+                const checkExist = await cache.isKeyExist(`session:introspect_mapping:${sessionToken}`)
+                if (!checkExist) {
+                    // 设置过期时间仅在第一次创建映射时设置
+                    await cache.insertCache(
+                        `session:introspect_mapping:${sessionToken}`,
+                        currentMapping,
+                        structuredData.expire_at - current + 60 * 60,
+                        true
+                    )
+                } else {
+                    await cache.updateCache(
+                        `session:introspect_mapping:${sessionToken}`,
+                        currentMapping,
+                        structuredData.expire_at - current + 60 * 60
+                    )
+                }
 
                 return structuredReturn(true, 200, 'Introspect token generated successfully', token)
             }

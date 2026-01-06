@@ -144,6 +144,8 @@ export const revokeSessionToken = async (token: string) => {
             for (const introspectToken of associatedIntrospectToken) {
                 await revokeIntrospectToken(introspectToken)
             }
+            // 清理关联映射
+            await cache.removeCache(`session:introspect_mapping:${token}`)
         }
 
         const deleteResult = await cache.removeCache(`session:${token}`)
