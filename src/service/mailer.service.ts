@@ -1,5 +1,6 @@
 import { cache } from '@repo/cache.repo'
-import { isEmail, structuredReturn } from '@util/common.util'
+import emailTemplates from '@template/mailTemplates'
+import { generateHex, isEmail, structuredReturn } from '@util/common.util'
 import { appConfig } from '@util/getConfig.util'
 import { logger } from '@util/logger.util'
 import nodemailer from 'nodemailer'
@@ -75,5 +76,60 @@ export const isEmailCanSend = async (email: string) => {
     } catch (err) {
         logger.error('util/mailer', 'Failed to check email sending status', err)
         return structuredReturn(false, 500, 'Failed to check email sending status')
+    }
+}
+
+const actions = {
+    registration: '注册新账户',
+    password_reset: '重置密码',
+    email_change: '更改邮箱地址',
+    two_factor_setup: '设置双因素认证',
+    two_factor_disable: '禁用双因素认证',
+    sensitive_operation: '执行敏感操作'
+}
+
+export const sendOTPEmail = async (
+    to: string,
+    action: keyof typeof actions,
+    expireMinute: number,
+    OTPLength: number = 4
+) => {
+    logger.debug('util/mailer', 'Sending OTP email', { to, action, expireMinute, OTPLength })
+    try {
+        const { status: otpStatus, data: OTP } = await generateHex(OTPLength)
+        if (!otpStatus || !OTP) return structuredReturn(false, 500, 'Failed to generate OTP')
+
+        const cacheResult = await cache.insertCache(`mail:otp:${action}:${to.toLowerCase()}`, OTP, expireMinute * 60)
+        if (!cacheResult) return structuredReturn(false, 500, 'Failed to cache OTP')
+
+        const sendResult = await sendEmail(
+            to,
+            '【MIAOMC】验证你的操作',
+            emailTemplates.verificationEmail({ action: actions[action], OTP, expireMinute })
+        )
+        if (!sendResult.status)
+            return structuredReturn(false, sendResult.code || 500, sendResult.message || 'Internal error')
+
+        return structuredReturn(true, 200, 'OTP email sent successfully')
+    } catch (err) {
+        logger.error('util/mailer', 'Failed to send OTP email', err)
+        return structuredReturn(false, 500, 'Failed to send OTP email')
+    }
+}
+
+export const verifyOTP = async (to: string, action: keyof typeof actions, OTP: string) => {
+    logger.debug('util/mailer', 'Verifying OTP email', { to, action })
+    try {
+        const cachedOTP = await cache.readCache(`mail:otp:${action}:${to.toLowerCase()}`)
+        if (!cachedOTP) return structuredReturn(false, 400, 'OTP is invalid or has expired, please request a new one')
+
+        if (cachedOTP !== OTP) return structuredReturn(false, 400, 'OTP is incorrect')
+
+        cache.removeCache(`mail:otp:${action}:${to.toLowerCase()}`)
+
+        return structuredReturn(true, 200, 'OTP verified successfully')
+    } catch (err) {
+        logger.error('util/mailer', 'Failed to verify OTP email', err)
+        return structuredReturn(false, 500, 'Failed to verify OTP email')
     }
 }
