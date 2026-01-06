@@ -1,4 +1,5 @@
 import { cache } from '@repo/cache.repo'
+import { revokeIntrospectToken } from '@service/introspect.service'
 import { currentTimestamp, generateHex, structuredReturn } from '@util/common.util'
 import { logger } from '@util/logger.util'
 
@@ -137,6 +138,14 @@ export const revokeSessionToken = async (token: string) => {
     logger.debug('service/session', 'Revoking session token', { token: token.slice(0, 8) + '....' })
 
     try {
+        // 撤销与该 Session 关联的所有 Introspect Token
+        const associatedIntrospectToken = await cache.readCache<string[]>(`session:introspect_mapping:${token}`)
+        if (associatedIntrospectToken && associatedIntrospectToken.length > 0) {
+            for (const introspectToken of associatedIntrospectToken) {
+                await revokeIntrospectToken(introspectToken)
+            }
+        }
+
         const deleteResult = await cache.removeCache(`session:${token}`)
         if (!deleteResult) {
             return structuredReturn(false, 404, 'Session token not found or already revoked')

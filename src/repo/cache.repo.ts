@@ -1,4 +1,3 @@
-import { isJSON } from '@util/common.util'
 import { appConfig } from '@util/getConfig.util'
 import { logger } from '@util/logger.util'
 import Redis from 'ioredis'
@@ -68,11 +67,6 @@ class Cache {
         try {
             const value = await cacheInstance.get(key)
             if (!value) return null
-
-            const jsonCheck = isJSON<T>(value)
-            if (jsonCheck.status && jsonCheck.data) {
-                return jsonCheck.data
-            }
 
             return value as unknown as T
         } catch (err) {

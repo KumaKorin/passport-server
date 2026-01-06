@@ -19,7 +19,7 @@ export const registrationRequestsHandler = async (
             return reply.status(400).send(structuredResponse(false, 400, 'Missing required fields'))
 
         if (!(await checkPasswd(password)).status)
-            return reply.status(400).send(structuredResponse(true, 400, 'Password is invalid'))
+            return reply.status(400).send(structuredResponse(false, 400, 'Password is invalid'))
 
         if (!req.body.OTP) {
             const result = await processUserRegister(req.body.data)

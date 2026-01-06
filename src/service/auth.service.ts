@@ -6,7 +6,7 @@ import { logger } from '@util/logger.util'
 import bcrypt from 'bcrypt'
 
 export const verifyPasswd = async (identifier: 'email' | 'username', value: string, passwd: string) => {
-    logger.debug('service/passwd', `verifying passwd for ${identifier}`, `${passwd.slice(0, 3)}*****`)
+    logger.debug('service/passwd', `verifying passwd for ${identifier}`, `qwqawa`)
 
     try {
         const usrPasswd = await findUserPasswd(identifier, value)

@@ -1,10 +1,6 @@
 import { cache } from '@repo/cache.repo'
 import { currentTimestamp, generateHex, structuredReturn } from '@util/common.util'
-import { appConfig } from '@util/getConfig.util'
 import { logger } from '@util/logger.util'
-import { createHmac } from 'crypto'
-
-const appSecret = appConfig('SECRET', 'string') as string
 
 export interface IntrospectTokenData {
     user_id: string
@@ -21,12 +17,14 @@ export interface IntrospectTokenData {
     expire_at: number
     client_name: string
     need_rotate: boolean
+    session_token: string
 }
 
 export const generateIntrospectToken = async (
     userId: string,
     player: { uuid: string; playerName: string; isPrimary: boolean; scope: string[] },
-    clientName: string
+    clientName: string,
+    sessionToken: string
 ) => {
     logger.debug('service/introspect', 'Generating introspect token', { userId })
 
@@ -46,7 +44,8 @@ export const generateIntrospectToken = async (
             create_at: current,
             expire_at: current + 7 * 24 * 3600,
             client_name: clientName,
-            need_rotate: false
+            need_rotate: false,
+            session_token: sessionToken
         }
 
         for (let attempt = 0; attempt < 32; attempt++) {
@@ -62,7 +61,19 @@ export const generateIntrospectToken = async (
                 true
             )
 
-            if (insertResult) return structuredReturn(true, 200, 'Introspect token generated successfully', token)
+            if (insertResult && token) {
+                const currentMapping =
+                    (await cache.readCache<string[]>(`session:introspect_mapping:${sessionToken}`)) || []
+
+                currentMapping.push(token)
+                await cache.updateCache(
+                    `session:introspect_mapping:${sessionToken}`,
+                    currentMapping,
+                    structuredData.expire_at - current
+                )
+
+                return structuredReturn(true, 200, 'Introspect token generated successfully', token)
+            }
         }
 
         return structuredReturn(false, 500, 'Too many collisions')
@@ -128,7 +139,12 @@ export const rotateIntrospectToken = async (token: string) => {
                 isPrimary: tokenData.is_primary,
                 scope: profileInfo.profile_scope
             }
-            const generateNew = await generateIntrospectToken(tokenData.user_id, playerInfo, tokenData.client_name)
+            const generateNew = await generateIntrospectToken(
+                tokenData.user_id,
+                playerInfo,
+                tokenData.client_name,
+                tokenData.session_token
+            )
             if (!generateNew.status || !generateNew.data) {
                 return structuredReturn(
                     false,
@@ -159,34 +175,4 @@ export const revokeIntrospectToken = async (token: string) => {
         logger.error('service/introspect', 'Error revoking introspect token', err)
         return structuredReturn(false, 500, 'Error revoking introspect token')
     }
-}
-
-export const calculateIntrospectHash = async (clientName: string, expires: number, introspectToken: string) => {
-    const dataToHash = `${clientName}${expires}${introspectToken}`
-    const hashResult = createHmac('sha256', appSecret).update(dataToHash).digest('hex')
-    return hashResult
-}
-
-export const verifyIntrospectHash = async (
-    clientName: string,
-    expires: number,
-    introspectToken: string,
-    clientHash: string
-) => {
-    // 如果 hash 已被使用则拒绝
-    let cacheResult = (await cache.readCache(`introspect:hash:${clientHash}`)) as string[]
-    if (!cacheResult) {
-        cacheResult = []
-    }
-
-    if (cacheResult.includes(introspectToken)) {
-        return structuredReturn(false, 400, 'Hash already used')
-    }
-
-    const expectedHash = await calculateIntrospectHash(clientName, expires, introspectToken)
-    if (expectedHash !== clientHash) return structuredReturn(false, 400, 'Hash verification failed')
-
-    cacheResult.push(introspectToken)
-    await cache.insertCache(`introspect:hash:${clientHash}`, cacheResult, 600, false)
-    return structuredReturn(true, 200, 'Hash verified successfully')
 }

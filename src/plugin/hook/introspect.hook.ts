@@ -1,4 +1,5 @@
-import { findIntrospectToken, revokeIntrospectToken, verifyIntrospectHash } from '@service/introspect.service'
+import { findIntrospectToken, revokeIntrospectToken } from '@service/introspect.service'
+import { signatureService } from '@service/signature.service'
 import { currentTimestamp, parseTo, structuredResponse } from '@util/common.util'
 import { logger } from '@util/logger.util'
 import { FastifyReply, FastifyRequest } from 'fastify'
@@ -32,7 +33,12 @@ export const introspectHook = async (req: FastifyRequest<{ Headers: IntrospectHe
         return reply.code(400).send(structuredResponse(false, 400, 'Invalid arguments'))
     }
 
-    const cacuHashResult = await verifyIntrospectHash(clientName, clientExpires, introspectToken, clientHash)
+    const cacuHashResult = await signatureService.verifyIntrospectRequest(
+        clientName,
+        clientExpires,
+        introspectToken,
+        clientHash
+    )
     if (!cacuHashResult.status || cacuHashResult.code !== 200) {
         return reply.code(400).send(structuredResponse(false, 400, 'Invalid arguments'))
     }
