@@ -3,6 +3,9 @@ import { UserRegistrationData } from '@schema/auth.schema'
 import { verifyPasswd } from '@service/auth.service'
 import { sendEmail, sendOTPEmail, verifyOTP } from '@service/mailer.service'
 import { checkPasswd } from '@service/passwd.service'
+import { findPlayer } from '@service/player.service'
+import { updateSession } from '@service/session.service'
+import { findTicket, updateTicketData } from '@service/ticket.service'
 import { createUser } from '@service/user.service'
 import emailTemplates from '@template/mailTemplates'
 import { structuredReturn } from '@util/common.util'
@@ -79,5 +82,41 @@ export const processUserLogin = async (identifier: 'email' | 'username', value: 
     } catch (err) {
         logger.error('service/auth', 'Error processing user login', err)
         return structuredReturn(false, 500, 'Error processing user login')
+    }
+}
+
+export const processProfileSelect = async (profileId: string, ticket: string, session: string) => {
+    logger.debug('processor/bind', 'Processing profile select', { profileId, ticket })
+    if (!profileId || !ticket) return structuredReturn(false, 400, 'Invalid arguments')
+    try {
+        const ticketDataResult = await findTicket(ticket)
+        if (!ticketDataResult.status || !ticketDataResult.data)
+            return structuredReturn(false, ticketDataResult.code, ticketDataResult.message)
+
+        const profileDataResult = await findPlayer('uuid', profileId)
+        if (!profileDataResult.status || !profileDataResult.data)
+            return structuredReturn(false, profileDataResult.code, profileDataResult.message)
+
+        // 检查 profile 是否属于 ticket 所属用户
+        if (ticketDataResult.data.user_id !== profileDataResult.data.userId)
+            return structuredReturn(false, 403, 'Profile does not belong to ticket user')
+
+        const structuredProfile = {
+            profile_uuid: profileDataResult.data.uuid,
+            profile_name: profileDataResult.data.playerName,
+            profile_scope: [],
+            is_primary: profileDataResult.data.isPrimary
+        }
+        const sessionUpdateResult = await updateSession(session, { profile: structuredProfile })
+        if (!sessionUpdateResult.status)
+            return structuredReturn(false, sessionUpdateResult.code, sessionUpdateResult.message)
+
+        const updateResult = await updateTicketData(ticket, { profile_id: profileId })
+        if (!updateResult.status) return structuredReturn(false, updateResult.code, updateResult.message)
+
+        return structuredReturn(true, 200, 'Profile selected successfully')
+    } catch (error) {
+        logger.error('processor/bind', 'Error processing profile select', error)
+        return structuredReturn(false, 500, 'Error processing profile select')
     }
 }

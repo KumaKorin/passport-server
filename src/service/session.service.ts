@@ -172,3 +172,29 @@ export const revokeSessionToken = async (token: string) => {
         return structuredReturn(false, 500, 'Error revoking session token')
     }
 }
+
+export const updateSession = async (token: string, newData: Partial<SessionData>) => {
+    logger.debug('service/session', 'Updating session data')
+    try {
+        const existingDataResult = await findSessionData(token)
+        if (!existingDataResult.status || !existingDataResult.data)
+            return structuredReturn(
+                false,
+                existingDataResult.code || 500,
+                existingDataResult.message || 'Error finding session'
+            )
+
+        const updatedData = { ...existingDataResult.data, ...newData }
+
+        const ttl = existingDataResult.data.expire_at - currentTimestamp()
+        if (ttl <= 0) return structuredReturn(false, 410, 'Session token has expired')
+
+        const updateResult = await cache.updateCache(`session:${token}`, updatedData as object, ttl)
+        if (!updateResult) return structuredReturn(false, 500, 'Error updating session data')
+
+        return structuredReturn(true, 200, 'Session data updated successfully')
+    } catch (err) {
+        logger.error('service/session', 'Error updating session data', err)
+        return structuredReturn(false, 500, 'Error updating session data')
+    }
+}

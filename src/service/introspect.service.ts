@@ -1,4 +1,5 @@
 import { cache } from '@repo/cache.repo'
+import { findPlayer } from '@service/player.service'
 import { currentTimestamp, generateHex, structuredReturn } from '@util/common.util'
 import { appConfig } from '@util/getConfig.util'
 import { logger } from '@util/logger.util'
@@ -26,18 +27,20 @@ export interface IntrospectTokenData {
 }
 
 export const generateIntrospectToken = async (
-    userId: string,
     player: { uuid: string; playerName: string; isPrimary: boolean; scope: string[] },
     clientName: string,
     sessionToken: string
 ) => {
-    logger.debug('service/introspect', 'Generating introspect token', { userId })
+    logger.debug('service/introspect', 'Generating introspect token')
 
     try {
         const current = currentTimestamp()
 
+        const userIdResult = await findPlayer('uuid', player.uuid)
+        if (!userIdResult.status || !userIdResult.data) return structuredReturn(false, 404, 'Player not found')
+
         const structuredData: IntrospectTokenData = {
-            user_id: userId,
+            user_id: userIdResult.data.userId,
             profile: {
                 profile_uuid: player.uuid,
                 profile_name: player.playerName,
@@ -156,7 +159,6 @@ export const rotateIntrospectToken = async (token: string) => {
                 scope: profileInfo.profile_scope
             }
             const generateNew = await generateIntrospectToken(
-                tokenData.user_id,
                 playerInfo,
                 tokenData.client_name,
                 tokenData.session_token

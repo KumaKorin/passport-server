@@ -1,8 +1,10 @@
 import { processUserLogin, processUserRegister } from '@processor/auth.processor'
-import { UserLogin, UserRegistration } from '@schema/auth.schema'
+import { processProfileSelect } from '@processor/auth.processor'
+import { ProfileSelectRequest, UserLogin, UserRegistration } from '@schema/auth.schema'
 import { AuditService } from '@service/audit.service'
 import { checkPasswd } from '@service/passwd.service'
 import { findPlayerByUser } from '@service/player.service'
+import { findTicket } from '@service/ticket.service'
 import { isEmail, structuredResponse } from '@util/common.util'
 import { logger } from '@util/logger.util'
 import { FastifyReply, FastifyRequest } from 'fastify'
@@ -109,6 +111,47 @@ export const fetchUserProfilesHandler = async (req: FastifyRequest, reply: Fasti
             .send(structuredResponse(true, 200, 'User profiles fetched successfully', readResult.data))
     } catch (error) {
         logger.error('controller/auth', 'Error processing fetch user profiles request', error)
+        return reply.status(500).send(structuredResponse(false, 500, 'Internal Server Error'))
+    }
+}
+
+export const profileSelectHandler = async (
+    req: FastifyRequest<{ Body: ProfileSelectRequest; Querystring: { ticket: string } }>,
+    reply: FastifyReply
+) => {
+    logger.debug('controller/auth', 'Received profile selection request', { body: req.body })
+    if (!req.session?.data.user_id) return reply.status(400).send(structuredResponse(false, 400, 'Unauthorized'))
+    if (!req.query.ticket || !req.body.profile_id)
+        return reply.status(400).send(structuredResponse(false, 400, 'Missing required fields'))
+
+    const { profile_id: profileId } = req.body
+    const { ticket } = req.query
+
+    try {
+        const ticketInfo = await findTicket(ticket)
+        if (!ticketInfo.status || !ticketInfo.data)
+            return reply.status(400).send(structuredResponse(false, 400, 'Invalid ticket'))
+
+        if (ticketInfo.data.user_id !== req.session?.data.user_id)
+            return reply.status(400).send(structuredResponse(false, 400, 'Ticket does not belong to user'))
+
+        const processResult = await processProfileSelect(profileId, ticket, req.session.token)
+        if (!processResult.status) return reply.code(500).send(structuredResponse(false, 500, 'Internal Server Error'))
+
+        const redirect = ticketInfo.data.redirect_url || undefined
+        const code = redirect ? 300 : 200
+        const data = redirect ? { redirect_to: redirect } : undefined
+
+        reply.setCookie('miaomc-global-role', profileId, {
+            path: '/',
+            sameSite: 'lax',
+            httpOnly: false,
+            secure: true,
+            maxAge: 3600
+        })
+        return reply.status(code).send(structuredResponse(true, code, 'Profile selected successfully', data))
+    } catch (error) {
+        logger.error('controller/auth', 'Error processing profile selection request', error)
         return reply.status(500).send(structuredResponse(false, 500, 'Internal Server Error'))
     }
 }

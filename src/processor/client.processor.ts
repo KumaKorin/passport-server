@@ -1,5 +1,5 @@
 import { processIntrospectTokenGenerationBySession } from '@processor/introspect.processor'
-import { updateTicketData } from '@service/ticket.service'
+import { findTicket, updateTicketData } from '@service/ticket.service'
 
 export const processClientExchange = async (
     needTicket: boolean,
@@ -26,4 +26,24 @@ export const processClientExchange = async (
     }
 
     return processResult
+}
+
+export const processClientTicketRedemption = async (ticket: string, clientName: string) => {
+    const findResult = await findTicket(ticket)
+    if (!findResult.status || !findResult.data) return findResult
+
+    if (findResult.data.client_name !== clientName) {
+        return {
+            status: false,
+            code: 403,
+            message: 'Ticket does not belong to the specified client'
+        }
+    }
+
+    return {
+        status: true,
+        code: 200,
+        message: 'Ticket redeemed successfully',
+        data: findResult.data
+    }
 }

@@ -11,7 +11,7 @@ import { mailMask } from '@service/mailmask.service'
 import { findPlayer, findPlayerByUser, findPlayerEmail } from '@service/player.service'
 import { findSessionData, revokeSessionToken } from '@service/session.service'
 import { generateTicket } from '@service/ticket.service'
-import { structuredReturn } from '@util/common.util'
+import { currentTimestamp, structuredReturn } from '@util/common.util'
 import { logger } from '@util/logger.util'
 
 // =================================================================================================
@@ -120,7 +120,6 @@ export const processIntrospectTokenGenerationBySession = async (
                 code: generateCode,
                 message: generateMessage
             } = await generateIntrospectToken(
-                sData.user_id,
                 {
                     uuid: profileId,
                     playerName: profileData.playerName,
@@ -151,7 +150,6 @@ export const processIntrospectTokenGenerationBySession = async (
                 code: generateCode,
                 message: generateMessage
             } = await generateIntrospectToken(
-                sData.user_id,
                 {
                     uuid: sData.profile.profile_uuid,
                     playerName: sData.profile.profile_name,
@@ -199,7 +197,6 @@ export const processIntrospectTokenGenerationBySession = async (
                     code: generateCode,
                     message: generateMessage
                 } = await generateIntrospectToken(
-                    sData.user_id,
                     {
                         uuid: readDataItem.uuid,
                         playerName: readDataItem.playerName,
@@ -237,10 +234,11 @@ export const processIntrospectTokenGenerationBySession = async (
                 }))
 
                 if (needTicket) {
+                    // 这里提供的 expire 可能导致 expire 和 缓存 里的 ttl 不一致问题，不过无伤大雅，只是注释一下。
                     const generateResult = await generateTicket({
                         client_name: clientName,
                         user_id: sData.user_id,
-                        expire_at: 6 * 60
+                        expire_at: currentTimestamp() + 5 * 60
                     })
                     if (!generateResult.status || !generateResult.data)
                         return structuredReturn(false, 500, 'Error generating ticket for profile selection')

@@ -1,8 +1,14 @@
-import { fetchUserProfilesHandler, loginRequestHandler, registrationRequestsHandler } from '@controller/auth.controller'
+import {
+    fetchUserProfilesHandler,
+    loginRequestHandler,
+    profileSelectHandler,
+    registrationRequestsHandler
+} from '@controller/auth.controller'
 import { sessionHook } from '@plugin/hook/session.hook'
-import { userLoginSchema, userRegistrationSchema } from '@schema/auth.schema'
+import { profileSelectRequestSchema, userLoginSchema, userRegistrationSchema } from '@schema/auth.schema'
 import { FastifyInstance, FastifyPluginAsync, FastifyPluginOptions } from 'fastify'
 import { ZodTypeProvider } from 'fastify-type-provider-zod'
+import { string } from 'zod'
 
 export const authRouter: FastifyPluginAsync = async (fastify: FastifyInstance, _options: FastifyPluginOptions) => {
     const router = fastify.withTypeProvider<ZodTypeProvider>()
@@ -12,5 +18,10 @@ export const authRouter: FastifyPluginAsync = async (fastify: FastifyInstance, _
 
     router.post('/register', { schema: { body: userRegistrationSchema } }, registrationRequestsHandler)
     router.post('/login', { schema: { body: userLoginSchema } }, loginRequestHandler)
-    router.get('/profiles', fetchUserProfilesHandler)
+    router.get('/profile/list', fetchUserProfilesHandler)
+    router.post(
+        '/profile/select',
+        { schema: { body: profileSelectRequestSchema, querystring: { ticket: string() } } },
+        profileSelectHandler
+    )
 }

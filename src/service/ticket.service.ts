@@ -1,6 +1,6 @@
 import { cache } from '@repo/cache.repo'
 import { TicketData } from '@schema/ticket.schema'
-import { generateHex, structuredReturn } from '@util/common.util'
+import { currentTimestamp, generateHex, structuredReturn } from '@util/common.util'
 import { logger } from '@util/logger.util'
 
 export const generateTicket = async (data: TicketData) => {
@@ -14,6 +14,7 @@ export const generateTicket = async (data: TicketData) => {
 
             const checkExist = await cache.readCache<TicketData>(structuredTicketKey)
             if (!checkExist) {
+                // 这里提供的 expire 可能导致 expire 和 缓存 里的 ttl 不一致问题，不过无伤大雅，只是注释一下。
                 const insertResult = await cache.insertCache(structuredTicketKey, data as object, 300, true)
                 if (!insertResult) return structuredReturn(false, 500, 'Error inserting ticket into cache')
 
@@ -34,6 +35,8 @@ export const findTicket = async (ticket: string) => {
     try {
         const ticketData = await cache.readCache<TicketData>(`ticket:${ticket}`)
         if (!ticketData) return structuredReturn(false, 404, 'Ticket not found')
+
+        if (ticketData.expire_at < currentTimestamp()) return structuredReturn(false, 410, 'Ticket has expired')
 
         return structuredReturn(true, 200, 'Ticket found successfully', ticketData)
     } catch (error) {
@@ -68,7 +71,7 @@ export const updateTicketData = async (ticket: string, newData: Partial<TicketDa
                 existingDataResult.message || 'Error finding ticket'
             )
 
-        const updatedData = { ...existingDataResult.data, ...newData }
+        const updatedData = { ...existingDataResult.data, ...newData, expire_at: currentTimestamp() + 300 }
 
         const updateResult = await cache.updateCache(`ticket:${ticket}`, updatedData as object, 300)
         if (!updateResult) return structuredReturn(false, 500, 'Error updating ticket data')
