@@ -1,7 +1,59 @@
 {
     "message": {
         "verifier": {
-            "invalid": "无效的 Verifier Token"
+            "invalid": "无效的 Verifier Token",
+            "valid": "Verifier 验证通过"
+        },
+        "auth": {
+            "missing": "缺失主要参数",
+            "registration": {
+                "missing_fields": "缺少必要字段",
+                "invalid_password": "密码不符合要求",
+                "failed": "注册失败",
+                "initiated": "注册请求已提交",
+                "otp_verification_failed": "验证码验证失败",
+                "success": "注册并验证成功"
+            },
+            "login": {
+                "missing_fields": "缺少账号或密码",
+                "invalid_credentials": "账号或密码错误",
+                "success": "登录成功"
+            },
+            "profile": {
+                "unauthorized": "未授权访问",
+                "fetch_failed": "获取用户档案失败",
+                "fetched": "获取用户档案成功",
+                "missing_fields": "缺少必要参数",
+                "invalid_ticket": "凭证无效",
+                "ticket_mismatch": "凭证与用户不匹配",
+                "selected_successfully": "角色选择成功"
+            }
+        },
+        "client": {
+            "not_verified": "客户端未验证",
+            "invalid_request": "请求无效",
+            "invalid_session": "会话无效或已过期",
+            "exchange_failed": "交换失败",
+            "profile_selection_required": "需要选择角色",
+            "exchange_success": "交换成功",
+            "ticket": {
+                "redeem_failed": "凭证兑换失败",
+                "mismatch": "凭证与客户端不匹配",
+                "redeemed": "凭证兑换成功"
+            }
+        },
+        "introspect": {
+            "missing_token": "缺少或无效的 introspect token",
+            "processing_error": "处理 introspect token 时出错",
+            "valid": "Introspect token 有效",
+            "rotate": {
+                "not_needed": "无需旋转 introspect token",
+                "failed": "旋转 introspect token 失败",
+                "success": "Introspect token 旋转成功"
+            }
         }
+    },
+    "error": {
+        "internal_server_error": "服务器内部错误"
     }
 }

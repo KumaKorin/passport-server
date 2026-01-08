@@ -23,14 +23,15 @@ export const introspectExchangeHandler = async (
     } = req.body
 
     if (!req.verifiedClient?.verified)
-        return reply.status(400).send(structuredResponse(false, 400, 'Client not verified'))
+        return reply.status(400).send(structuredResponse(false, 400, 'message.client.not_verified'))
 
-    if (!req.body || !sessionToken) return reply.status(400).send(structuredResponse(false, 400, 'Invalid request'))
+    if (!req.body || !sessionToken)
+        return reply.status(400).send(structuredResponse(false, 400, 'message.client.invalid_request'))
 
     try {
         const readSession = await findSessionData(sessionToken)
         if (!readSession.status || !readSession.data)
-            return reply.status(400).send(structuredResponse(false, 400, 'Invalid session token'))
+            return reply.status(400).send(structuredResponse(false, 400, 'message.client.invalid_session'))
 
         const processResult = await processClientExchange(
             needTicket,
@@ -48,7 +49,7 @@ export const introspectExchangeHandler = async (
                 userAgent: req.headers['user-agent'] || 'unknown',
                 userId: readSession.data.user_id
             })
-            return reply.status(500).send(structuredResponse(false, 500, 'Exchange failed'))
+            return reply.status(500).send(structuredResponse(false, 500, 'message.client.exchange_failed'))
         }
 
         if (processResult.code === 300 && typeof processResult.data === 'object' && 'ticket' in processResult.data) {
@@ -60,9 +61,14 @@ export const introspectExchangeHandler = async (
                 userId: readSession.data.user_id
             })
             return reply.status(300).send(
-                structuredResponse(processResult.status, 300, processResult.message, {
-                    direct_to: `${appConfig('DOMAIN', 'string') as string}/profile/select?ticket=${processResult.data?.ticket}`
-                })
+                structuredResponse(
+                    processResult.status,
+                    300,
+                    processResult.message || 'message.client.profile_selection_required',
+                    {
+                        direct_to: `${appConfig('DOMAIN', 'string') as string}/profile/select?ticket=${processResult.data?.ticket}`
+                    }
+                )
             )
         }
 
@@ -85,10 +91,17 @@ export const introspectExchangeHandler = async (
 
         return reply
             .status(processResult.code)
-            .send(structuredResponse(processResult.status, 200, processResult.message, responseData))
+            .send(
+                structuredResponse(
+                    processResult.status,
+                    200,
+                    processResult.message || 'message.client.exchange_success',
+                    responseData
+                )
+            )
     } catch (error) {
         logger.error('controller/client', 'Error in introspect exchange endpoint', { error })
-        reply.status(500).send(structuredResponse(false, 500, 'Internal Server Error'))
+        reply.status(500).send(structuredResponse(false, 500, 'error.internal_server_error'))
     }
 }
 
@@ -96,27 +109,26 @@ export const ticketRedeemHandler = async (req: FastifyRequest<{ Body: { ticket: 
     logger.info('controller/client', 'Ticket redeem endpoint called')
     const { ticket } = req.body
     if (!req.verifiedClient?.verified)
-        return reply.status(400).send(structuredResponse(false, 400, 'Client not verified'))
+        return reply.status(400).send(structuredResponse(false, 400, 'message.client.not_verified'))
 
-    if (!ticket) return reply.status(400).send(structuredResponse(false, 400, 'Invalid request'))
+    if (!ticket) return reply.status(400).send(structuredResponse(false, 400, 'message.client.invalid_request'))
 
     try {
         const redeemResult = await findTicket(ticket)
 
-        if (!redeemResult.status || !redeemResult.data) {
-            return reply.status(500).send(structuredResponse(false, 500, 'Ticket redemption failed'))
-        }
+        if (!redeemResult.status || !redeemResult.data)
+            return reply.status(500).send(structuredResponse(false, 500, 'message.client.ticket.redeem_failed'))
 
         if (redeemResult.data.client_name !== req.verifiedClient.name)
-            return reply
-                .status(400)
-                .send(structuredResponse(false, 400, 'Ticket does not belong to the specified client'))
+            return reply.status(400).send(structuredResponse(false, 400, 'message.client.ticket.mismatch'))
 
         await revokeTicket(ticket)
 
-        return reply.status(200).send(structuredResponse(true, 200, 'Ticket redeemed successfully', redeemResult.data))
+        return reply
+            .status(200)
+            .send(structuredResponse(true, 200, 'message.client.ticket.redeemed', redeemResult.data))
     } catch (error) {
         logger.error('controller/client', 'Error in ticket redeem endpoint', { error })
-        reply.status(500).send(structuredResponse(false, 500, 'Internal Server Error'))
+        reply.status(500).send(structuredResponse(false, 500, 'error.internal_server_error'))
     }
 }

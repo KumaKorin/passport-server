@@ -13,21 +13,21 @@ export const registrationRequestsHandler = async (
     req: FastifyRequest<{ Body: UserRegistration }>,
     reply: FastifyReply
 ) => {
-    logger.debug('controller/auth', 'Received user registration request', {
-        body: { ...req.body, data: { ...req.body.data, password: 'qwqawa' } }
-    })
+    logger.debug('controller/auth', 'Received user registration request')
     try {
         const { username, email, password } = req.body.data
         if (!username || !email || !password)
-            return reply.status(400).send(structuredResponse(false, 400, 'Missing required fields'))
+            return reply.status(400).send(structuredResponse(false, 400, 'message.auth.registration.missing_fields'))
 
         if (!(await checkPasswd(password)).status)
-            return reply.status(400).send(structuredResponse(false, 400, 'Password is invalid'))
+            return reply.status(400).send(structuredResponse(false, 400, 'message.auth.registration.invalid_password'))
 
         if (!req.body.OTP) {
             const result = await processUserRegister(req.body.data)
             if (!result.status)
-                return reply.status(400).send(structuredResponse(false, 400, result.message || 'Registration failed'))
+                return reply
+                    .status(400)
+                    .send(structuredResponse(false, 400, result.message || 'message.auth.registration.failed'))
 
             await AuditService.recordAudit({
                 action: 'user_registration_initiated',
@@ -35,14 +35,20 @@ export const registrationRequestsHandler = async (
                 ipAddress: req.ip,
                 userAgent: req.headers['user-agent'] || 'unknown'
             })
-            return reply
-                .status(200)
-                .send(structuredResponse(true, 200, 'Registration initiated, please verify OTP sent to your email'))
+            return reply.status(200).send(structuredResponse(true, 200, 'message.auth.registration.initiated'))
         }
 
         const result = await processUserRegister(req.body.data, req.body.OTP)
         if (!result.status || !result.data)
-            return reply.status(400).send(structuredResponse(false, 400, result.message || 'OTP verification failed'))
+            return reply
+                .status(400)
+                .send(
+                    structuredResponse(
+                        false,
+                        400,
+                        result.message || 'message.auth.registration.otp_verification_failed'
+                    )
+                )
 
         await AuditService.recordAudit({
             action: 'user_registration_successful',
@@ -51,10 +57,10 @@ export const registrationRequestsHandler = async (
             userAgent: req.headers['user-agent'] || 'unknown'
         })
 
-        return reply.status(200).send(structuredResponse(true, 200, 'Registration and OTP verification successful'))
+        return reply.status(200).send(structuredResponse(true, 200, 'message.auth.registration.success'))
     } catch (error) {
         logger.error('controller/auth', 'Error processing user registration request', error)
-        return reply.status(500).send(structuredResponse(false, 500, 'Internal Server Error'))
+        return reply.status(500).send(structuredResponse(false, 500, 'error.internal_server_error'))
     }
 }
 
@@ -65,7 +71,7 @@ export const loginRequestHandler = async (req: FastifyRequest<{ Body: UserLogin 
     try {
         const { identifier, password } = req.body
         if (!identifier || !password)
-            return reply.status(400).send(structuredResponse(false, 400, 'Missing required fields'))
+            return reply.status(400).send(structuredResponse(false, 400, 'message.auth.login.missing_fields'))
 
         const isEmailFlag = isEmail(identifier).status
 
@@ -77,7 +83,7 @@ export const loginRequestHandler = async (req: FastifyRequest<{ Body: UserLogin 
                 ipAddress: req.ip,
                 userAgent: req.headers['user-agent'] || 'unknown'
             })
-            return reply.status(400).send(structuredResponse(false, 400, 'Invalid password or user does not exist'))
+            return reply.status(400).send(structuredResponse(false, 400, 'message.auth.login.invalid_credentials'))
         }
 
         await AuditService.recordAudit({
@@ -88,30 +94,29 @@ export const loginRequestHandler = async (req: FastifyRequest<{ Body: UserLogin 
         })
         return reply
             .status(200)
-            .send(structuredResponse(true, 200, 'Login successful', { introspect_token: result.data }))
+            .send(structuredResponse(true, 200, 'message.auth.login.success', { session: result.data }))
     } catch (error) {
         logger.error('controller/auth', 'Error processing user login request', error)
-        return reply.status(500).send(structuredResponse(false, 500, 'Internal Server Error'))
+        return reply.status(500).send(structuredResponse(false, 500, 'error.internal_server_error'))
     }
 }
 
 export const fetchUserProfilesHandler = async (req: FastifyRequest, reply: FastifyReply) => {
     logger.debug('controller/auth', 'Received fetch user profiles request')
-    if (!req.session?.data.user_id) return reply.status(400).send(structuredResponse(false, 400, 'Unauthorized'))
+    if (!req.session?.data.user_id)
+        return reply.status(400).send(structuredResponse(false, 400, 'message.auth.profile.unauthorized'))
     try {
         const userId = req.session?.data.user_id
-        if (!userId) return reply.status(401).send(structuredResponse(false, 400, 'Unauthorized'))
+        if (!userId) return reply.status(401).send(structuredResponse(false, 400, 'message.auth.profile.unauthorized'))
 
         const readResult = await findPlayerByUser(userId)
         if (!readResult.status)
-            return reply.status(500).send(structuredResponse(false, 500, 'Error fetching user profiles'))
+            return reply.status(500).send(structuredResponse(false, 500, 'message.auth.profile.fetch_failed'))
 
-        return reply
-            .status(200)
-            .send(structuredResponse(true, 200, 'User profiles fetched successfully', readResult.data))
+        return reply.status(200).send(structuredResponse(true, 200, 'message.auth.profile.fetched', readResult.data))
     } catch (error) {
         logger.error('controller/auth', 'Error processing fetch user profiles request', error)
-        return reply.status(500).send(structuredResponse(false, 500, 'Internal Server Error'))
+        return reply.status(500).send(structuredResponse(false, 500, 'error.internal_server_error'))
     }
 }
 
@@ -120,9 +125,10 @@ export const profileSelectHandler = async (
     reply: FastifyReply
 ) => {
     logger.debug('controller/auth', 'Received profile selection request', { body: req.body })
-    if (!req.session?.data.user_id) return reply.status(400).send(structuredResponse(false, 400, 'Unauthorized'))
+    if (!req.session?.data.user_id)
+        return reply.status(400).send(structuredResponse(false, 400, 'message.auth.profile.unauthorized'))
     if (!req.query.ticket || !req.body.profile_id)
-        return reply.status(400).send(structuredResponse(false, 400, 'Missing required fields'))
+        return reply.status(400).send(structuredResponse(false, 400, 'message.auth.profile.missing_fields'))
 
     const { profile_id: profileId } = req.body
     const { ticket } = req.query
@@ -130,13 +136,14 @@ export const profileSelectHandler = async (
     try {
         const ticketInfo = await findTicket(ticket)
         if (!ticketInfo.status || !ticketInfo.data)
-            return reply.status(400).send(structuredResponse(false, 400, 'Invalid ticket'))
+            return reply.status(400).send(structuredResponse(false, 400, 'message.auth.profile.invalid_ticket'))
 
         if (ticketInfo.data.user_id !== req.session?.data.user_id)
-            return reply.status(400).send(structuredResponse(false, 400, 'Ticket does not belong to user'))
+            return reply.status(400).send(structuredResponse(false, 400, 'message.auth.profile.ticket_mismatch'))
 
         const processResult = await processProfileSelect(profileId, ticket, req.session.token)
-        if (!processResult.status) return reply.code(500).send(structuredResponse(false, 500, 'Internal Server Error'))
+        if (!processResult.status)
+            return reply.code(500).send(structuredResponse(false, 500, 'error.internal_server_error'))
 
         const redirect = ticketInfo.data.redirect_url || undefined
         const code = redirect ? 300 : 200
@@ -149,9 +156,11 @@ export const profileSelectHandler = async (
             secure: true,
             maxAge: 3600
         })
-        return reply.status(code).send(structuredResponse(true, code, 'Profile selected successfully', data))
+        return reply
+            .status(code)
+            .send(structuredResponse(true, code, 'message.auth.profile.selected_successfully', data))
     } catch (error) {
         logger.error('controller/auth', 'Error processing profile selection request', error)
-        return reply.status(500).send(structuredResponse(false, 500, 'Internal Server Error'))
+        return reply.status(500).send(structuredResponse(false, 500, 'error.internal_server_error'))
     }
 }

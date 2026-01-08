@@ -13,7 +13,7 @@ const CACHE_SETTING = {
 const cacheInstance = new Redis(CACHE_SETTING)
 
 cacheInstance.on('error', (err) => {
-    logger.error('repo/redis', 'Redis Client Error', err)
+    logger.error('repo/redis', 'Redis Client Error', err.message)
 })
 
 class Cache {

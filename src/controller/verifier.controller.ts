@@ -9,7 +9,7 @@ export const verifyRequestHandler = async (
     req: FastifyRequest<{ Querystring: VerifierQuery }>,
     reply: FastifyReply
 ) => {
-    logger.debug('controller/verifier', 'Received verifier request', req.query)
+    logger.debug('controller/verifier', 'Received verifier request')
     try {
         const { data, hash } = req.query
         const processResult = await processVerifierVerifyData(data, hash)
@@ -44,6 +44,6 @@ export const verifyRequestHandler = async (
             .send(structuredResponse(true, 200, 'message.verifier.valid', processResult.data || null))
     } catch (err) {
         logger.error('controller/verifier', 'Error processing verifier request', err)
-        return reply.status(500).send({ code: 500, message: 'Internal server error' })
+        return reply.status(500).send(structuredResponse(false, 500, 'error.internal_server_error'))
     }
 }

@@ -1,4 +1,4 @@
-import { insertUser, readUser, readUserList } from '@repo/user.repo'
+import { insertUser, readUser, readUserList, updateUser } from '@repo/user.repo'
 import { UserRegistrationData } from '@schema/auth.schema'
 import { checkPasswd, hashPasswd } from '@service/passwd.service'
 import { generateHex, isEmail, structuredReturn } from '@util/common.util'
@@ -182,4 +182,18 @@ export const generateUsername = async () => {
         return structuredReturn(true, 200, 'Username generated successfully', userName)
     }
     return structuredReturn(false, 500, 'Too many collisions generating username')
+}
+
+export const updateUserLastLogin = async (userId: string) => {
+    logger.debug('service/user', 'Updating user last login', { userId })
+    try {
+        const updatedUser = await updateUser('id', userId, { lastLoginAt: new Date() })
+
+        if (!updatedUser) return structuredReturn(false, 500, 'Failed to update user last login')
+
+        return structuredReturn(true, 200, 'User last login updated successfully', updatedUser)
+    } catch (err) {
+        logger.error('service/user', 'Error updating user last login', err)
+        return structuredReturn(false, 500, 'Error updating user last login')
+    }
 }
