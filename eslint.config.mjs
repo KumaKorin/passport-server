@@ -55,6 +55,15 @@ export default [
         }
     },
     {
+        files: ['**/test/**/*.test.ts'],
+        languageOptions: {
+            globals: {
+                ...globals.node,
+                ...globals.jest
+            }
+        }
+    },
+    {
         plugins: {
             'simple-import-sort': simpleImportSortPlugin
         },

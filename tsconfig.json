@@ -25,6 +25,7 @@
         },
         "lib": ["esnext"],
         "declaration": true,
+        "types": ["node", "jest"],
 
         "forceConsistentCasingInFileNames": true,
         "esModuleInterop": true,

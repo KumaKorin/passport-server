@@ -1,0 +1,236 @@
+import { cache } from '@repo/cache.repo'
+import { TicketData } from '@schema/ticket.schema'
+import * as ticketService from '@service/ticket.service'
+import { currentTimestamp, generateHex, structuredReturn } from '@util/common.util'
+
+jest.mock('@repo/cache.repo', () => ({
+    cache: {
+        readCache: jest.fn(),
+        insertCache: jest.fn(),
+        updateCache: jest.fn(),
+        removeCache: jest.fn()
+    }
+}))
+
+jest.mock('@util/logger.util', () => ({
+    logger: {
+        debug: jest.fn(),
+        info: jest.fn(),
+        warn: jest.fn(),
+        error: jest.fn()
+    }
+}))
+
+jest.mock('@util/common.util', () => {
+    const actual = jest.requireActual('@util/common.util')
+    return {
+        ...actual,
+        generateHex: jest.fn(),
+        currentTimestamp: jest.fn()
+    }
+})
+
+const mockedCache = cache as jest.Mocked<typeof cache>
+const mockGenerateHex = generateHex as jest.MockedFunction<typeof generateHex>
+const mockCurrentTimestamp = currentTimestamp as jest.MockedFunction<typeof currentTimestamp>
+
+const baseTicketData: TicketData = {
+    client_name: 'client-1',
+    redirect_url: 'https://example.com/callback',
+    user_id: 'user-1',
+    profile_id: 'profile-1',
+    expire_at: 1_000
+}
+
+describe('ticket.service', () => {
+    beforeEach(() => {
+        jest.clearAllMocks()
+    })
+
+    afterEach(() => {
+        jest.restoreAllMocks()
+    })
+
+    describe('generateTicket', () => {
+        it('returns ticket when first attempt succeeds', async () => {
+            mockGenerateHex.mockResolvedValueOnce({ status: true, data: 'abc123' })
+            mockedCache.readCache.mockResolvedValueOnce(null)
+            mockedCache.insertCache.mockResolvedValueOnce(true)
+
+            const result = await ticketService.generateTicket(baseTicketData)
+
+            expect(result).toEqual(structuredReturn(true, 200, 'Ticket generated successfully', 'abc123'))
+            expect(mockedCache.insertCache).toHaveBeenCalledWith('ticket:abc123', baseTicketData, 300, true)
+        })
+
+        it('returns error when insert into cache fails', async () => {
+            mockGenerateHex.mockResolvedValueOnce({ status: true, data: 'deadbeef' })
+            mockedCache.readCache.mockResolvedValueOnce(null)
+            mockedCache.insertCache.mockResolvedValueOnce(false)
+
+            const result = await ticketService.generateTicket(baseTicketData)
+
+            expect(result).toEqual(structuredReturn(false, 500, 'Error inserting ticket into cache'))
+        })
+
+        it('returns error when hex generation fails', async () => {
+            mockGenerateHex.mockResolvedValueOnce({ status: false })
+
+            const result = await ticketService.generateTicket(baseTicketData)
+
+            expect(result).toEqual(structuredReturn(false, 500, 'Error generating ticket'))
+        })
+
+        it('retries on collision and succeeds on second attempt', async () => {
+            mockGenerateHex.mockResolvedValueOnce({ status: true, data: 'dup' })
+            mockGenerateHex.mockResolvedValueOnce({ status: true, data: 'unique' })
+            mockedCache.readCache.mockResolvedValueOnce(baseTicketData).mockResolvedValueOnce(null)
+            mockedCache.insertCache.mockResolvedValueOnce(true)
+
+            const result = await ticketService.generateTicket(baseTicketData)
+
+            expect(result).toEqual(structuredReturn(true, 200, 'Ticket generated successfully', 'unique'))
+            expect(mockGenerateHex).toHaveBeenCalledTimes(2)
+            expect(mockedCache.insertCache).toHaveBeenCalledWith('ticket:unique', baseTicketData, 300, true)
+        })
+
+        it('fails after exhausting collision retries', async () => {
+            mockGenerateHex.mockResolvedValue({ status: true, data: 'dup' })
+            mockedCache.readCache.mockResolvedValue(baseTicketData)
+
+            const result = await ticketService.generateTicket(baseTicketData)
+
+            expect(result).toEqual(structuredReturn(false, 500, 'Too many collisions generating ticket'))
+            expect(mockGenerateHex).toHaveBeenCalledTimes(32)
+            expect(mockedCache.insertCache).not.toHaveBeenCalled()
+        })
+
+        it('returns error when unexpected exception occurs', async () => {
+            mockGenerateHex.mockRejectedValueOnce(new Error('boom'))
+
+            const result = await ticketService.generateTicket(baseTicketData)
+
+            expect(result).toEqual(structuredReturn(false, 500, 'Error generating ticket'))
+        })
+    })
+
+    describe('findTicket', () => {
+        it('returns not found when cache is empty', async () => {
+            mockedCache.readCache.mockResolvedValueOnce(null)
+
+            const result = await ticketService.findTicket('missing-ticket')
+
+            expect(result).toEqual(structuredReturn(false, 404, 'Ticket not found'))
+        })
+
+        it('returns expired when ticket is past expiry', async () => {
+            mockedCache.readCache.mockResolvedValueOnce({ ...baseTicketData, expire_at: 90 })
+            mockCurrentTimestamp.mockReturnValue(100)
+
+            const result = await ticketService.findTicket('old-ticket')
+
+            expect(result).toEqual(structuredReturn(false, 410, 'Ticket has expired'))
+        })
+
+        it('returns ticket data when valid', async () => {
+            const ticketData = { ...baseTicketData, expire_at: 200 }
+            mockedCache.readCache.mockResolvedValueOnce(ticketData)
+            mockCurrentTimestamp.mockReturnValue(100)
+
+            const result = await ticketService.findTicket('valid-ticket')
+
+            expect(result).toEqual(structuredReturn(true, 200, 'Ticket found successfully', ticketData))
+        })
+
+        it('handles cache errors', async () => {
+            mockedCache.readCache.mockRejectedValueOnce(new Error('redis down'))
+
+            const result = await ticketService.findTicket('any-ticket')
+
+            expect(result).toEqual(structuredReturn(false, 500, 'Error finding ticket'))
+        })
+    })
+
+    describe('revokeTicket', () => {
+        it('returns success when cache deletion succeeds', async () => {
+            mockedCache.removeCache.mockResolvedValueOnce(true)
+
+            const result = await ticketService.revokeTicket('some-ticket')
+
+            expect(result).toEqual(structuredReturn(true, 200, 'Ticket revoked successfully'))
+        })
+
+        it('returns not found when deletion fails', async () => {
+            mockedCache.removeCache.mockResolvedValueOnce(false)
+
+            const result = await ticketService.revokeTicket('missing-ticket')
+
+            expect(result).toEqual(structuredReturn(false, 404, 'Ticket not found or already revoked'))
+        })
+
+        it('handles cache errors gracefully', async () => {
+            mockedCache.removeCache.mockRejectedValueOnce(new Error('boom'))
+
+            const result = await ticketService.revokeTicket('any-ticket')
+
+            expect(result).toEqual(structuredReturn(false, 500, 'Error revoking ticket'))
+        })
+    })
+
+    describe('updateTicketData', () => {
+        it('passes through when ticket cannot be found', async () => {
+            jest.spyOn(ticketService, 'findTicket').mockResolvedValueOnce(
+                structuredReturn(false, 404, 'Ticket not found')
+            )
+
+            const result = await ticketService.updateTicketData('missing', { user_id: 'user-2' })
+
+            expect(result).toEqual(structuredReturn(false, 404, 'Ticket not found'))
+            expect(mockedCache.updateCache).not.toHaveBeenCalled()
+        })
+
+        it('updates ticket data and extends expiry', async () => {
+            const existingTicket = { ...baseTicketData, expire_at: 1_000 }
+            jest.spyOn(ticketService, 'findTicket').mockResolvedValueOnce(
+                structuredReturn(true, 200, 'Ticket found successfully', existingTicket)
+            )
+            mockCurrentTimestamp.mockReturnValue(1_500)
+            mockedCache.updateCache.mockResolvedValueOnce(true)
+
+            const result = await ticketService.updateTicketData('t1', { profile_id: 'profile-2' })
+
+            expect(mockedCache.updateCache).toHaveBeenCalledWith(
+                'ticket:t1',
+                { ...existingTicket, profile_id: 'profile-2', expire_at: 1_800 },
+                300
+            )
+            expect(result).toEqual(structuredReturn(true, 200, 'Ticket data updated successfully'))
+        })
+
+        it('returns error when cache update fails', async () => {
+            const existingTicket = { ...baseTicketData, expire_at: 1_000 }
+            jest.spyOn(ticketService, 'findTicket').mockResolvedValueOnce(
+                structuredReturn(true, 200, 'Ticket found successfully', existingTicket)
+            )
+            mockCurrentTimestamp.mockReturnValue(2_000)
+            mockedCache.updateCache.mockResolvedValueOnce(false)
+
+            const result = await ticketService.updateTicketData('t2', { user_id: 'user-3' })
+
+            expect(result).toEqual(structuredReturn(false, 500, 'Error updating ticket data'))
+        })
+
+        it('returns error when cache update throws', async () => {
+            const existingTicket = { ...baseTicketData, expire_at: 1_000 }
+            jest.spyOn(ticketService, 'findTicket').mockResolvedValueOnce(
+                structuredReturn(true, 200, 'Ticket found successfully', existingTicket)
+            )
+            mockCurrentTimestamp.mockReturnValue(2_000)
+            mockedCache.updateCache.mockRejectedValueOnce(new Error('redis down'))
+
+            const result = await ticketService.updateTicketData('t3', { user_id: 'user-4' })
+
+            expect(result).toEqual(structuredReturn(false, 500, 'Error updating ticket data'))
+        })
+    })
+})
