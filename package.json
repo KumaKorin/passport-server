@@ -5,6 +5,7 @@
   "main": "app.js",
   "scripts": {
     "test": "jest --config jest.config.cjs",
+    "lint": "eslint .",
     "build": "tsx",
     "start": "pnpm run build && node dist/app.js",
     "dev": "bun ./src/app.ts",
