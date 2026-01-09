@@ -1,5 +1,6 @@
 import { isJSON } from '@util/common.util'
 import { appConfig } from '@util/getConfig.util'
+import _ from 'lodash'
 
 type ArgType = string | object | JSON | boolean | number | null | undefined | unknown
 
@@ -71,8 +72,31 @@ class Loggers {
         return String(arg)
     }
 
+    dataFilter(data: object) {
+        const sensitiveFields = [
+            'password',
+            'token',
+            'OTP',
+            'secret',
+            'passwd',
+            'sessionToken',
+            'sessionData',
+            'session',
+            'accessToken',
+            'refreshToken',
+            'bindToken',
+            'email',
+            'username',
+            'introspectToken',
+            'introspect',
+            'introspectTokenData'
+        ]
+        return _.omit(data, sensitiveFields)
+    }
+
     log(level: string, domain: string, message: string, args?: ArgType) {
-        const arg = args ? this.typeConvertor(args) : ''
+        const filteredArgs = args && typeof args === 'object' ? this.dataFilter(args as object) : args
+        const arg = filteredArgs ? this.typeConvertor(filteredArgs) : ''
 
         const logLevel = this.getLogLevel(level)
         if (logLevel < this.appLogLevel) {
