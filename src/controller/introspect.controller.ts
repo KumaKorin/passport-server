@@ -38,7 +38,7 @@ export const introspectRotateHandler = async (req: FastifyRequest, reply: Fastif
 
     try {
         if (!token || !data) {
-            reply.status(401).send(structuredResponse(false, 400, 'message.introspect.missing_token'))
+            reply.status(400).send(structuredResponse(false, 400, 'message.introspect.missing_token'))
             return
         }
 

@@ -2,6 +2,10 @@
 
 MIAOMC Passport Server is a backend service designed to handle user authentication and verification for the MIAOMC platform. It provides secure endpoints for managing user credentials, verifying identities, and ensuring data integrity.
 
+## CURRENT STATUS
+
+This project is currently functional basically, the core features are already implemented. However, it is still under active development, and we are continuously working on adding new features, improving performance, and fixing bugs.
+
 ### HOW TO USE
 
 1. **Installation**:

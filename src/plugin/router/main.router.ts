@@ -1,4 +1,5 @@
 import { authRouter } from '@plugin/router/auth.router'
+import { bindRouter } from '@plugin/router/bind.router'
 import { clientRouter } from '@plugin/router/client.router'
 import { introspectRouter } from '@plugin/router/introspect.router'
 import { verifierRouter } from '@plugin/router/verifier.router'
@@ -13,6 +14,7 @@ export const mainRouter = (app: FastifyInstance, _options: FastifyPluginOptions)
             v1.register(authRouter, { prefix: '/auth' })
             v1.register(introspectRouter, { prefix: '/introspect' })
             v1.register(clientRouter, { prefix: '/client' })
+            v1.register(bindRouter, { prefix: '/bind' })
         },
         { prefix: '/api/v1' }
     )
