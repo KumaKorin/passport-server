@@ -51,6 +51,10 @@
                 "failed": "旋转 introspect token 失败",
                 "success": "Introspect token 旋转成功"
             }
+        },
+        "bind": {
+            "player_bind_failed": "玩家绑定失败",
+            "player_bind_successful": "已成功绑定玩家"
         }
     },
     "error": {

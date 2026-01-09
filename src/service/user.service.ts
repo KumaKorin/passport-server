@@ -9,6 +9,14 @@ import { omit, pick } from 'lodash'
 export const createUser = async (userData: UserRegistrationData) => {
     logger.debug('service/user', 'Starting register user', userData)
     try {
+        if (!userData.username) {
+            const generateResult = await generateUsername()
+            if (!generateResult.status || !generateResult.data)
+                return structuredReturn(false, generateResult.code, generateResult.message)
+
+            userData.username = generateResult.data
+        }
+
         const { email, username, password } = userData
 
         const passwdCheck = await checkPasswd(password)

@@ -6,7 +6,7 @@ import { checkPasswd } from '@service/passwd.service'
 import { findPlayer } from '@service/player.service'
 import { updateSession } from '@service/session.service'
 import { findTicket, updateTicketData } from '@service/ticket.service'
-import { createUser } from '@service/user.service'
+import { createUser, generateUsername } from '@service/user.service'
 import emailTemplates from '@template/mailTemplates'
 import { structuredReturn } from '@util/common.util'
 import { logger } from '@util/logger.util'
@@ -18,8 +18,7 @@ import { omit } from 'lodash'
 
 export const processUserRegister = async (userData: UserRegistrationData, OTP: string | null = null) => {
     logger.debug('service/auth', 'Processing user registration', {
-        ...userData,
-        password: 'qwqawa',
+        userData,
         OTP: OTP ? 'provided' : 'not provided'
     })
 
@@ -37,6 +36,15 @@ export const processUserRegister = async (userData: UserRegistrationData, OTP: s
 
             return structuredReturn(true, 200, 'Send code successfully')
         }
+
+        if (!userData.username) {
+            const generateResult = await generateUsername()
+            if (!generateResult.status || !generateResult.data)
+                return structuredReturn(false, generateResult.code || 500, generateResult.message || 'Internal error')
+
+            userData.username = generateResult.data
+        }
+
         const checkOTP = await verifyOTP(userData.email, 'registration', OTP)
         if (!checkOTP.status)
             return structuredReturn(false, checkOTP.code || 500, checkOTP.message || 'OTP verification failed')

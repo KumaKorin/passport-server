@@ -8,5 +8,6 @@ declare module 'fastify' {
         session?: { token: string; data: SessionData }
         introspect?: { token: string; data: IntrospectTokenData }
         verifiedClient?: { name: string; verified: boolean }
+        bind?: { token: string }
     }
 }

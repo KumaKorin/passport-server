@@ -1,4 +1,5 @@
 import { db } from '@repo/index.repo'
+import { generateUsername } from '@service/user.service'
 import { isEmail, structuredReturn } from '@util/common.util'
 import { logger } from '@util/logger.util'
 import { Prisma } from 'generated/prisma/browser'
@@ -51,9 +52,21 @@ export const isUserRegistrable = async (email: string, username: string) => {
     }
 }
 
-export const insertUser = async (email: string, username: string, password: string) => {
+export const insertUser = async (email: string, username: string | undefined, password: string) => {
     logger.debug('repo/user', 'Inserting user', { email, username })
+
+    if (!email || !password) return structuredReturn(false, 400, 'Invalid arguments')
+
     try {
+        // 该逻辑可能理论上永远无法触达，但因为安全问题，保留冗余
+        if (!username) {
+            const generateResult = await generateUsername()
+            if (!generateResult.status || !generateResult.data)
+                return structuredReturn(false, generateResult.code || 500, generateResult.message || 'Internal error')
+
+            username = generateResult.data
+        }
+
         const checkResult = await isUserRegistrable(email, username)
         if (!checkResult.status) return structuredReturn(false, checkResult.code, checkResult.message)
 
