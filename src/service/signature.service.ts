@@ -7,7 +7,7 @@ import { createHmac, timingSafeEqual } from 'crypto'
 class SignatureService {
     private appSecret: string
     constructor() {
-        this.appSecret = appConfig('SECRET', 'string', 'miaomc_yyds') as string
+        this.appSecret = appConfig('SECRET', 'string') as string
     }
 
     private generateSignature(data: string) {

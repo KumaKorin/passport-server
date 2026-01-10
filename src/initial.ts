@@ -8,7 +8,7 @@ export const initialApp = async () => {
     verifyCriticalConfigs()
 
     const app = Fastify({ logger: appConfig('DEBUG', 'boolean', false) as boolean, trustProxy: true })
-    const secret = appConfig('SECRET', 'string', 'miaomc_yyds') as string
+    const secret = appConfig('SECRET', 'string') as string
 
     app.setValidatorCompiler(validatorCompiler)
     app.setSerializerCompiler(serializerCompiler)
