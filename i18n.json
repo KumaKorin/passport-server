@@ -26,7 +26,8 @@
                 "missing_fields": "缺少必要参数",
                 "invalid_ticket": "凭证无效",
                 "ticket_mismatch": "凭证与用户不匹配",
-                "selected_successfully": "角色选择成功"
+                "selected_successfully": "角色选择成功",
+                "no_profiles_found": "未找到有效的 Profile"
             }
         },
         "client": {

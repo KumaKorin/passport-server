@@ -16,7 +16,7 @@ export const registrationRequestsHandler = async (
     logger.debug('controller/auth', 'Received user registration request')
     try {
         const { username, email, password } = req.body.data
-        if (!username || !email || !password)
+        if (!email || !password)
             return reply.status(400).send(structuredResponse(false, 400, 'message.auth.registration.missing_fields'))
 
         if (!(await checkPasswd(password)).status)
@@ -92,6 +92,14 @@ export const loginRequestHandler = async (req: FastifyRequest<{ Body: UserLogin 
             ipAddress: req.ip,
             userAgent: req.headers['user-agent'] || 'unknown'
         })
+        reply.setCookie('passport-session', result.data!, {
+            signed: true,
+            httpOnly: true,
+            path: '/',
+            domain: req.hostname || undefined,
+            maxAge: 30 * 24 * 3600,
+            sameSite: 'lax'
+        })
         return reply
             .status(200)
             .send(structuredResponse(true, 200, 'message.auth.login.success', { session: result.data }))
@@ -107,9 +115,12 @@ export const fetchUserProfilesHandler = async (req: FastifyRequest, reply: Fasti
         return reply.status(400).send(structuredResponse(false, 400, 'message.auth.profile.unauthorized'))
     try {
         const userId = req.session?.data.user_id
-        if (!userId) return reply.status(401).send(structuredResponse(false, 400, 'message.auth.profile.unauthorized'))
+        if (!userId) return reply.status(400).send(structuredResponse(false, 400, 'message.auth.profile.unauthorized'))
 
         const readResult = await findPlayerByUser(userId)
+        if (readResult.code === 404)
+            return reply.status(400).send(structuredResponse(false, 400, 'message.auth.profile.no_profiles_found'))
+
         if (!readResult.status)
             return reply.status(500).send(structuredResponse(false, 500, 'message.auth.profile.fetch_failed'))
 
