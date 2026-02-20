@@ -1,6 +1,5 @@
-/* eslint-disable unused-imports/no-unused-vars */
 /* eslint-disable @typescript-eslint/no-unused-vars */
-import crypto from 'crypto'
+import crypto, { randomInt } from 'crypto'
 
 export const isJSON = <T>(str: string): { status: boolean; data?: T } => {
     try {
@@ -107,3 +106,5 @@ export const formatPlayerUUID = (hex: string): string => {
 export const waitMS = (ms: number) => {
     return new Promise((resolve) => setTimeout(resolve, ms))
 }
+
+export const randomDelay = () => new Promise((resolve) => setTimeout(resolve, randomInt(50, 150))) // 模拟随机延迟，防止暴力破解时的时间差攻击

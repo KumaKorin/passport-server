@@ -5,7 +5,6 @@ import tsParser from '@typescript-eslint/parser'
 import prettierConfig from 'eslint-config-prettier'
 import prettierPlugin from 'eslint-plugin-prettier'
 import simpleImportSortPlugin from 'eslint-plugin-simple-import-sort'
-import unusedImports from 'eslint-plugin-unused-imports'
 import globals from 'globals'
 
 export default [
@@ -13,8 +12,10 @@ export default [
         ignores: [
             'node_modules/**',
             'dist/**',
-            '**/*.min.js',
             'coverage/**',
+            '**/*.min.js',
+
+            // lock files
             'bun.lock',
             'bun.lockb',
             'package-lock.json',
@@ -22,9 +23,7 @@ export default [
             'pnpm-lock.yaml'
         ]
     },
-
     js.configs.recommended,
-
     {
         files: ['**/*.{ts,tsx}'],
         languageOptions: {
@@ -42,20 +41,24 @@ export default [
         },
         rules: {
             ...tsPlugin.configs.recommended.rules,
+            'no-unused-vars': 'off',
             '@typescript-eslint/no-unused-vars': [
-                'error',
+                'warn',
                 {
+                    vars: 'all',
+                    args: 'after-used',
                     varsIgnorePattern: '^_',
-                    argsIgnorePattern: '^_'
+                    argsIgnorePattern: '^_',
+                    ignoreRestSiblings: true
                 }
             ],
             '@typescript-eslint/no-explicit-any': 'error',
-            '@typescript-eslint/no-var-requires': 'error',
+            '@typescript-eslint/no-var-requires': 'off',
             '@typescript-eslint/no-empty-function': 'off'
         }
     },
     {
-        files: ['**/test/**/*.test.ts'],
+        files: ['**/test/**/*.test.{ts,tsx}', '**/__tests__/**/*.{ts,tsx}', '**/*.{spec,test}.{ts,tsx}'],
         languageOptions: {
             globals: {
                 ...globals.node,
@@ -68,32 +71,17 @@ export default [
             'simple-import-sort': simpleImportSortPlugin
         },
         rules: {
-            // 启用排序规则
             'simple-import-sort/imports': 'error',
             'simple-import-sort/exports': 'error'
         }
     },
     prettierConfig,
     {
-        plugins: { prettier: prettierPlugin },
-        rules: { 'prettier/prettier': 'error' }
-    },
-    {
         plugins: {
-            'unused-imports': unusedImports
+            prettier: prettierPlugin
         },
         rules: {
-            'no-unused-vars': 'off',
-            'unused-imports/no-unused-imports': 'error',
-            'unused-imports/no-unused-vars': [
-                'warn',
-                {
-                    vars: 'all',
-                    varsIgnorePattern: '^_',
-                    args: 'after-used',
-                    argsIgnorePattern: '^_'
-                }
-            ]
+            'prettier/prettier': 'error'
         }
     }
 ]

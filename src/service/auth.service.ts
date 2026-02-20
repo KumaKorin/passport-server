@@ -1,7 +1,7 @@
 import { isUserRegistrable, updateUser } from '@repo/user.repo'
 import { checkPasswd, hashPasswd } from '@service/passwd.service'
 import { findUserPasswd } from '@service/user.service'
-import { isEmail, structuredReturn } from '@util/common.util'
+import { isEmail, randomDelay, structuredReturn } from '@util/common.util'
 import { logger } from '@util/logger.util'
 import bcrypt from 'bcrypt'
 
@@ -9,13 +9,16 @@ export const verifyPasswd = async (identifier: 'email' | 'username', value: stri
     logger.debug('service/passwd', `verifying passwd for ${identifier}`, `qwqawa`)
 
     try {
+        await randomDelay()
+
         const usrPasswd = await findUserPasswd(identifier, value)
 
-        if (!usrPasswd.status)
-            return structuredReturn(false, 500, usrPasswd.message || 'Error to verify user  password')
+        if (!usrPasswd.status) return structuredReturn(false, 500, usrPasswd.message || 'Error to verify user password')
 
-        if (!usrPasswd.data || !usrPasswd.data)
+        if (!usrPasswd.data) {
+            await bcrypt.compare(passwd, '$2b$12$VlQhKi8v4z0LNMwpRz0/lO/3aX9qLmN5yYfP7eTcXhGjK3sDp8Wu')
             return structuredReturn(false, usrPasswd.code, 'Unable to find user passwd')
+        }
 
         const compareResult = await bcrypt.compare(passwd, usrPasswd.data)
         if (!compareResult) {
