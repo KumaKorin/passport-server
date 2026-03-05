@@ -2,7 +2,7 @@
     "message": {
         "verifier": {
             "invalid": "无效的 Verifier Token",
-            "valid": "Verifier 验证通过"
+            "success": "Verifier 验证通过"
         },
         "auth": {
             "missing": "缺失主要参数",

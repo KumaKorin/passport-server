@@ -41,7 +41,7 @@ export const verifyRequestHandler = async (
         })
         return reply
             .status(200)
-            .send(structuredResponse(true, 200, 'message.verifier.valid', processResult.data || null))
+            .send(structuredResponse(true, 200, 'message.verifier.success', processResult.data || null))
     } catch (err) {
         logger.error('controller/verifier', 'Error processing verifier request', err)
         return reply.status(500).send(structuredResponse(false, 500, 'error.internal_server_error'))

@@ -1,0 +1,17 @@
+{
+    "ignorePaths": [
+        "node_modules/**",
+        "dist/**",
+        "**/pnpm-lock.yaml",
+        "**/package-lock.json",
+        "**/yarn.lock",
+        "**/bun.lock",
+        "**/bun.lockb"
+    ],
+    "words": [
+        "Decryptor",
+        "infoclient",
+        "Millis",
+        "unsign"
+    ]
+}
