@@ -157,6 +157,45 @@ class Cache {
         }
     }
 
+    // --- Redis Set Operations ---
+
+    async setAdd(key: string, value: string | number, expSeconds?: number): Promise<boolean> {
+        try {
+            const stringValue = String(value)
+            await cacheInstance.sadd(key, stringValue)
+            if (expSeconds) {
+                // SADD doesn't automatically set expiration unlike SET with EX, so we set it explicitly
+                await cacheInstance.expire(key, expSeconds)
+            }
+            return true
+        } catch (err) {
+            logger.error('repo/redis', `Failed to add to set: ${key}`, err)
+            return false
+        }
+    }
+
+    async setRemove(key: string, value: string | number): Promise<boolean> {
+        try {
+            const stringValue = String(value)
+            await cacheInstance.srem(key, stringValue)
+            return true
+        } catch (err) {
+            logger.error('repo/redis', `Failed to remove from set: ${key}`, err)
+            return false
+        }
+    }
+
+    async setMembers(key: string): Promise<string[]> {
+        try {
+            return await cacheInstance.smembers(key)
+        } catch (err) {
+            logger.error('repo/redis', `Failed to get members from set: ${key}`, err)
+            return []
+        }
+    }
+
+    // --- End Redis Set Operations ---
+
     async removeCache(key: string): Promise<boolean> {
         try {
             await cacheInstance.del(key)
