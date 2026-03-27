@@ -40,6 +40,7 @@ export const generateSession = async (
             rotated_at: null,
             profile
         }
+
         for (let attempt = 0; attempt < 32; attempt++) {
             const { status, data: token } = await generateHex(64)
             if (!status) return structuredReturn(false, 500, 'Error generating Session token')
@@ -53,7 +54,19 @@ export const generateSession = async (
                 true
             )
 
-            if (insertResult) return structuredReturn(true, 200, 'Session generated successfully', token)
+            const structuredReturnData = {
+                sessionToken: token as string,
+                expireAt: structuredData.expire_at.toLocaleString() as string,
+                isPrimary: structuredData.is_primary,
+                profile: structuredData.profile
+            }
+
+            if (insertResult && token) {
+                // 操作用户与 Session 的映射关系，方便后续进行批量撤销等操作
+                await cache.setAdd(`user:session_mapping:${userId}`, token, SESSION_EXPIRE_SECONDS)
+
+                return structuredReturn(true, 200, 'Session generated successfully', structuredReturnData)
+            }
         }
 
         return structuredReturn(false, 500, 'Too many collisions')
@@ -104,13 +117,6 @@ export const rotateSessionToken = async (sToken: string) => {
         const current = currentTimestamp()
 
         if (current - tokenData.create_at > SESSION_EXPIRE_SECONDS - SESSION_ROTATE_SECONDS) {
-            const updateTokenData = await cache.updateCache(
-                `session:${sToken}`,
-                { ...tokenData, is_rotate: true, rotated_at: current, expire_at: current + 5 * 60 },
-                5 * 60
-            )
-            if (!updateTokenData) return structuredReturn(false, 500, 'Error rotating session token')
-
             let playerInfo
             if (tokenData.profile)
                 playerInfo = {
@@ -119,6 +125,7 @@ export const rotateSessionToken = async (sToken: string) => {
                     profile_scope: tokenData.profile.profile_scope
                 } as SessionData['profile']
 
+            // 第一步：先创建新的 Session。如果这步失败，直接中止，旧 Session 完全不受波及。
             const generateNew = await generateSession(tokenData.user_id, tokenData.is_primary, playerInfo)
             if (!generateNew.status || !generateNew.data) {
                 return structuredReturn(
@@ -127,7 +134,10 @@ export const rotateSessionToken = async (sToken: string) => {
                     generateNew.message || 'Error rotating session token'
                 )
             }
-            const mappingResult = await updateIntrospectMapping(sToken, generateNew.data)
+
+            // 第二步：将旧 Session 下的 Introspect 状态迁移到新 Session 上。
+            // 如果此步失败，至多产生一个没被客户端接管的新 Session 垃圾，旧的依然安全。
+            const mappingResult = await updateIntrospectMapping(sToken, generateNew.data.sessionToken)
             if (!mappingResult.status) {
                 logger.error('service/session', 'Failed to migrate introspect mapping during session rotation', {
                     mappingResult
@@ -138,6 +148,15 @@ export const rotateSessionToken = async (sToken: string) => {
                     mappingResult.message || 'Error migrating introspect mapping'
                 )
             }
+
+            // 第三步：最终确认（Commit）。一切就绪后，标记旧 Session 为已轮换，并赋予其 5 分钟的恩典期（Grace Period）
+            const updateTokenData = await cache.updateCache(
+                `session:${sToken}`,
+                { ...tokenData, is_rotate: true, rotated_at: current, expire_at: current + 5 * 60 },
+                5 * 60
+            )
+            if (!updateTokenData) return structuredReturn(false, 500, 'Error marking old session as rotated')
+
             return structuredReturn(true, 200, 'Session token rotated successfully', generateNew.data)
         }
 
@@ -152,8 +171,13 @@ export const revokeSessionToken = async (token: string) => {
     logger.debug('service/session', 'Revoking session token', { token: token.slice(0, 8) + '....' })
 
     try {
+        const tokenDataResult = await findSessionData(token)
+        if (tokenDataResult.status && tokenDataResult.data) {
+            await cache.setRemove(`user:session_mapping:${tokenDataResult.data.user_id}`, token)
+        }
+
         // 撤销与该 Session 关联的所有 Introspect Token
-        const associatedIntrospectToken = await cache.readCache<string[]>(`session:introspect_mapping:${token}`)
+        const associatedIntrospectToken = await cache.setMembers(`session:introspect_mapping:${token}`)
         if (associatedIntrospectToken && associatedIntrospectToken.length > 0) {
             for (const introspectToken of associatedIntrospectToken) {
                 await revokeIntrospectToken(introspectToken)
@@ -170,6 +194,45 @@ export const revokeSessionToken = async (token: string) => {
     } catch (err) {
         logger.error('service/session', 'Error revoking session token', err)
         return structuredReturn(false, 500, 'Error revoking session token')
+    }
+}
+
+export const revokeAllSession = async (includeCurrent: boolean, currentSession: string) => {
+    logger.debug('service/session', 'Revoking all session tokens', {
+        includeCurrent,
+        currentSession: currentSession.slice(0, 8) + '....'
+    })
+
+    try {
+        const tokenDataResult = await findSessionData(currentSession)
+        if (!tokenDataResult.status || !tokenDataResult.data) {
+            return structuredReturn(
+                false,
+                tokenDataResult.code || 500,
+                tokenDataResult.message || 'Error finding current session data'
+            )
+        }
+
+        const userId = tokenDataResult.data.user_id
+        const allSessions = await cache.setMembers(`user:session_mapping:${userId}`)
+
+        if (!allSessions || allSessions.length === 0) {
+            return structuredReturn(true, 200, 'No sessions found to revoke')
+        }
+
+        let revokedCount = 0
+        for (const session of allSessions) {
+            if (!includeCurrent && session === currentSession) {
+                continue
+            }
+            await revokeSessionToken(session)
+            revokedCount++
+        }
+
+        return structuredReturn(true, 200, 'Sessions revoked successfully', { revokedCount })
+    } catch (err) {
+        logger.error('service/session', 'Error revoking all session tokens', err)
+        return structuredReturn(false, 500, 'Error revoking all session tokens')
     }
 }
 
@@ -198,3 +261,5 @@ export const updateSession = async (token: string, newData: Partial<SessionData>
         return structuredReturn(false, 500, 'Error updating session data')
     }
 }
+
+export const updateSessionMapping = async () => {}

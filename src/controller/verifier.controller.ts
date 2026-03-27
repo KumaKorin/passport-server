@@ -2,6 +2,7 @@ import { processVerifierVerifyData, VerifierActions } from '@processor/verifier.
 import { VerifierQuery } from '@schema/verifier.schema'
 import { AuditService } from '@service/audit.service'
 import { structuredResponse } from '@util/common.util'
+import { appConfig } from '@util/getConfig.util'
 import { logger } from '@util/logger.util'
 import { FastifyReply, FastifyRequest } from 'fastify'
 
@@ -28,9 +29,9 @@ export const verifyRequestHandler = async (
             reply.setCookie('bind-token', (processResult.data.payload.bind_token as string) || '', {
                 path: '/',
                 httpOnly: true,
-                domain: req.hostname,
                 maxAge: 30 * 60,
-                sameSite: 'lax'
+                sameSite: 'lax',
+                secure: appConfig('PRODUCTION', 'boolean', false) as boolean
             })
         }
         await AuditService.recordAudit({

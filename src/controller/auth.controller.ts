@@ -1,11 +1,13 @@
 import { processUserLogin, processUserRegister } from '@processor/auth.processor'
 import { processProfileSelect } from '@processor/auth.processor'
-import { ProfileSelectRequest, UserLogin, UserRegistration } from '@schema/auth.schema'
+import { ProfileSelectRequest, UserLogin, UserLogout, UserRegistration } from '@schema/auth.schema'
 import { AuditService } from '@service/audit.service'
 import { checkPasswd } from '@service/passwd.service'
 import { findPlayerByUser } from '@service/player.service'
+import { revokeAllSession } from '@service/session.service'
 import { findTicket } from '@service/ticket.service'
 import { isEmail, structuredResponse } from '@util/common.util'
+import { appConfig } from '@util/getConfig.util'
 import { logger } from '@util/logger.util'
 import { FastifyReply, FastifyRequest } from 'fastify'
 
@@ -92,19 +94,46 @@ export const loginRequestHandler = async (req: FastifyRequest<{ Body: UserLogin 
             ipAddress: req.ip,
             userAgent: req.headers['user-agent'] || 'unknown'
         })
-        reply.setCookie('passport-session', result.data!, {
+
+        const { sessionToken, ...safeSession } = result.data!.session || {}
+
+        reply.setCookie('passport-session', sessionToken, {
             signed: true,
             httpOnly: true,
             path: '/',
-            domain: req.hostname || undefined,
             maxAge: 30 * 24 * 3600,
-            sameSite: 'lax'
+            sameSite: 'lax',
+            secure: appConfig('PRODUCTION', 'boolean', false) as boolean
         })
-        return reply
-            .status(200)
-            .send(structuredResponse(true, 200, 'message.auth.login.success', { session: result.data }))
+
+        const safeReturn = { user: result.data!.user, session: safeSession }
+
+        return reply.status(200).send(structuredResponse(true, 200, 'message.auth.login.success', safeReturn))
     } catch (error) {
         logger.error('controller/auth', 'Error processing user login request', error)
+        return reply.status(500).send(structuredResponse(false, 500, 'error.internal_server_error'))
+    }
+}
+
+export const logoutRequestHandler = async (req: FastifyRequest<{ Body: UserLogout }>, reply: FastifyReply) => {
+    logger.debug('controller/auth', 'Received user logout request')
+    try {
+        if (!req.session?.token) {
+            return reply.status(400).send(structuredResponse(false, 400, 'message.auth.logout.not_logged_in'))
+        }
+        const token = req.session.token
+        const { includeCurrent } = req.body
+
+        let logoutAll = false
+        if (includeCurrent) logoutAll = true
+
+        const destroyResult = await revokeAllSession(logoutAll, token)
+        if (!destroyResult.status)
+            return reply.status(500).send(structuredResponse(false, 500, 'message.auth.logout.failed'))
+
+        return reply.status(200).send(structuredResponse(true, 200, 'message.auth.logout.success'))
+    } catch (error) {
+        logger.error('controller/auth', 'Error processing user logout request', error)
         return reply.status(500).send(structuredResponse(false, 500, 'error.internal_server_error'))
     }
 }
@@ -164,8 +193,8 @@ export const profileSelectHandler = async (
             path: '/',
             sameSite: 'lax',
             httpOnly: false,
-            secure: true,
-            maxAge: 3600
+            maxAge: 3600,
+            secure: appConfig('PRODUCTION', 'boolean', false) as boolean
         })
         return reply
             .status(code)

@@ -6,7 +6,6 @@ import { logger } from '@util/logger.util'
 
 const INTROSPECT_EXPIRE_SECONDS = (appConfig('INTROSPECT_EXPIRE_DAYS', 'number', 7) as number) * 24 * 3600
 const INTROSPECT_ROTATE_SECONDS = (appConfig('INTROSPECT_ROTATE_DAYS', 'number', 3) as number) * 24 * 3600
-const SESSION_EXPIRE_SECONDS = (appConfig('SESSION_EXPIRE_DAYS', 'number', 30) as number) * 24 * 3600
 
 export interface IntrospectTokenData {
     user_id: string
@@ -70,26 +69,8 @@ export const generateIntrospectToken = async (
             )
 
             if (insertResult && token) {
-                const currentMapping =
-                    (await cache.readCache<string[]>(`session:introspect_mapping:${sessionToken}`)) || []
-
-                currentMapping.push(token)
-                const checkExist = await cache.isKeyExist(`session:introspect_mapping:${sessionToken}`)
-                if (!checkExist) {
-                    // 设置过期时间仅在第一次创建映射时设置
-                    await cache.insertCache(
-                        `session:introspect_mapping:${sessionToken}`,
-                        currentMapping,
-                        structuredData.expire_at - current + 60 * 60,
-                        true
-                    )
-                } else {
-                    await cache.updateCache(
-                        `session:introspect_mapping:${sessionToken}`,
-                        currentMapping,
-                        structuredData.expire_at - current + 60 * 60
-                    )
-                }
+                // 操作 Session 与 Introspect 的映射关系
+                await cache.setAdd(`session:introspect_mapping:${sessionToken}`, token)
 
                 return structuredReturn(true, 200, 'Introspect token generated successfully', token)
             }
@@ -195,49 +176,45 @@ export const revokeIntrospectToken = async (token: string) => {
     }
 }
 
+/*
+更新/迁移 Session 轮换后遗留的 Introspect Token 关系映射
+    1. 读取旧 Session 关联的所有 Introspect Token
+    2. 对每个 Introspect Token 检查其有效性，若仍在有效期内则更新其关联的 Session Token，并将其添加到新 Session 的映射关系中
+    3. 删除旧 Session 的 Introspect Token 映射关系
+    4. 返回迁移结果统计
+*/
 export const updateIntrospectMapping = async (oldToken: string, newToken: string) => {
     logger.debug('service/introspect', 'Updating introspect token mapping')
     try {
-        const oldSessionMapping = await cache.readCache<string[]>(`session:introspect_mapping:${oldToken}`)
-        const oldMappingTTL = await cache.checkKeyExpire(`session:introspect_mapping:${oldToken}`)
-        if (!oldSessionMapping) return structuredReturn(false, 404, 'Old introspect token mapping not found')
+        const oldSessionMapping = await cache.setMembers(`session:introspect_mapping:${oldToken}`)
+        if (!oldSessionMapping || oldSessionMapping.length === 0) {
+            // 如果旧 Session 没有任何关联的 Introspect Token，直接返回成功即可，不应阻断轮换
+            return structuredReturn(true, 200, 'No introspect tokens to migrate')
+        }
 
-        const migratedTokens: string[] = []
+        let migrated = 0
         for (const token of oldSessionMapping) {
             const readResult = await cache.readCache<IntrospectTokenData>(`introspect:${token}`)
             const expire = await cache.checkKeyExpire(`introspect:${token}`)
 
             // 仅迁移仍在有效期的 introspect token，防止将脏数据写入新映射
             if (!readResult || expire === null || expire <= 0) continue
+
             const updated = await cache.updateCache(
                 `introspect:${token}`,
                 { ...readResult, session_token: newToken },
                 expire
             )
-            if (updated) migratedTokens.push(token)
+            if (updated) {
+                await cache.setAdd(`session:introspect_mapping:${newToken}`, token)
+                migrated++
+            }
         }
 
-        // 计算新映射的 TTL，优先沿用旧映射剩余 TTL，兜底采用配置的 Session 生命周期
-        const mappingTTL = oldMappingTTL && oldMappingTTL > 0 ? oldMappingTTL : SESSION_EXPIRE_SECONDS + 60 * 60
-        const newSessionMapping = await cache.readCache<string[]>(`session:introspect_mapping:${newToken}`)
-        let writeResult = false
-        if (!newSessionMapping) {
-            writeResult = await cache.insertCache(
-                `session:introspect_mapping:${newToken}`,
-                migratedTokens,
-                mappingTTL,
-                true
-            )
-        } else {
-            const combinedMapping = Array.from(new Set([...newSessionMapping, ...migratedTokens]))
-            writeResult = await cache.updateCache(`session:introspect_mapping:${newToken}`, combinedMapping, mappingTTL)
-        }
-
-        if (!writeResult) return structuredReturn(false, 500, 'Failed to persist new introspect mapping')
         await cache.removeCache(`session:introspect_mapping:${oldToken}`)
         return structuredReturn(true, 200, 'Introspect token mapping updated successfully', {
-            migrated: migratedTokens.length,
-            skipped: oldSessionMapping.length - migratedTokens.length
+            migrated,
+            skipped: oldSessionMapping.length - migrated
         })
     } catch (err) {
         logger.error('service/introspect', 'Error updating introspect token mapping', err)

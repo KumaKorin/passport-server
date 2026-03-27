@@ -6,7 +6,7 @@ import { checkPasswd } from '@service/passwd.service'
 import { findPlayer } from '@service/player.service'
 import { updateSession } from '@service/session.service'
 import { findTicket, updateTicketData } from '@service/ticket.service'
-import { createUser, generateUsername } from '@service/user.service'
+import { createUser, findUser, generateUsername } from '@service/user.service'
 import emailTemplates from '@template/mailTemplates'
 import { structuredReturn } from '@util/common.util'
 import { logger } from '@util/logger.util'
@@ -86,7 +86,28 @@ export const processUserLogin = async (identifier: 'email' | 'username', value: 
                 SessionTokenData.message || 'Error generating session token'
             )
 
-        return structuredReturn(true, 200, 'Login successfully', SessionTokenData.data)
+        const userInformation = await findUser(identifier, value)
+        if (!userInformation.status || !userInformation.data)
+            return structuredReturn(
+                false,
+                userInformation.code || 500,
+                userInformation.message || 'Error retrieving user information'
+            )
+        const userData = userInformation.data
+        const structuredData = {
+            user: {
+                uid: userData.id,
+                username: userData.username,
+                email: userData.email,
+                created_at: userData.createdAt,
+                last_login: userData.lastLoginAt
+            },
+            session: {
+                ...SessionTokenData.data
+            }
+        }
+
+        return structuredReturn(true, 200, 'Login successfully', structuredData)
     } catch (err) {
         logger.error('service/auth', 'Error processing user login', err)
         return structuredReturn(false, 500, 'Error processing user login')

@@ -102,7 +102,7 @@ export const processVerifierVerifyData = async (rawBase64: string, hash: string)
             return structuredReturn(true, 200, 'Verifier data processed successfully', {
                 next,
                 payload: {
-                    session: newSession
+                    session: { ...newSession }
                 }
             })
         }
