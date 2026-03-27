@@ -26,10 +26,30 @@ export const appConfig = (
     switch (configType) {
         case 'string':
             return process.env[configName] as string
-        case 'number':
-            return Number(process.env[configName]) as number
-        case 'boolean':
-            return process.env[configName] === 'true'
+        case 'number': {
+            const numValue = Number(process.env[configName])
+
+            if (isNaN(numValue)) {
+                console.error(
+                    '\x1b[31m' +
+                        `[${new Date().toLocaleString()}] [ERROR] [util/getConfig] Invalid number for config ${configName}: ${process.env[configName]}`
+                )
+                return process.exit(1)
+            }
+
+            return numValue as number
+        }
+        case 'boolean': {
+            let bool: boolean = false
+
+            const configValue = process.env[configName]?.toLowerCase()
+
+            if (configValue === 'true' || configValue === '1' || configValue === 'yes') {
+                bool = true
+            }
+
+            return bool
+        }
         default:
             return process.env[configName]
     }

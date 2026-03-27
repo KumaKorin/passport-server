@@ -4,6 +4,7 @@ import { VerifierSchema } from '@schema/verifier.schema'
 import { FastifyInstance, FastifyPluginAsync, FastifyPluginOptions } from 'fastify'
 import { ZodTypeProvider } from 'fastify-type-provider-zod'
 
+// Router: /verifier/*
 export const verifierRouter: FastifyPluginAsync = async (fastify: FastifyInstance, _options: FastifyPluginOptions) => {
     const router = fastify.withTypeProvider<ZodTypeProvider>()
 

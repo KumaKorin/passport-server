@@ -5,6 +5,7 @@ import { FastifyInstance, FastifyPluginOptions } from 'fastify'
 import { ZodTypeProvider } from 'fastify-type-provider-zod'
 import z from 'zod'
 
+// Router: /client/*
 export const clientRouter = async (fastify: FastifyInstance, _options: FastifyPluginOptions) => {
     const router = fastify.withTypeProvider<ZodTypeProvider>()
 

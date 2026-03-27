@@ -7,6 +7,7 @@ import { structuredResponse } from '@util/common.util'
 import { logger } from '@util/logger.util'
 import { FastifyInstance, FastifyPluginOptions } from 'fastify'
 
+// Router: /api/v1/*
 export const mainRouter = (app: FastifyInstance, _options: FastifyPluginOptions) => {
     app.register(
         (v1) => {

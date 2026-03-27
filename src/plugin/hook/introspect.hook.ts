@@ -33,13 +33,13 @@ export const introspectHook = async (req: FastifyRequest<{ Headers: IntrospectHe
         return reply.code(400).send(structuredResponse(false, 400, 'Invalid arguments'))
     }
 
-    const cacuHashResult = await signatureService.verifyIntrospectRequest(
+    const calcHashResult = await signatureService.verifyIntrospectRequest(
         clientName,
         clientExpires,
         introspectToken,
         clientHash
     )
-    if (!cacuHashResult.status || cacuHashResult.code !== 200) {
+    if (!calcHashResult.status || calcHashResult.code !== 200) {
         return reply.code(400).send(structuredResponse(false, 400, 'Invalid arguments'))
     }
 

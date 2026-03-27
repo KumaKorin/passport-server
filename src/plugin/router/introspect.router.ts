@@ -3,6 +3,7 @@ import { introspectHook } from '@plugin/hook/introspect.hook'
 import { FastifyInstance, FastifyPluginOptions } from 'fastify'
 import { ZodTypeProvider } from 'fastify-type-provider-zod'
 
+// Router: /introspect/*
 export const introspectRouter = async (fastify: FastifyInstance, _options: FastifyPluginOptions) => {
     const router = fastify.withTypeProvider<ZodTypeProvider>()
 
