@@ -1,5 +1,5 @@
 import { processPlayerBind } from '@processor/bind.processor'
-import { PlayerBind } from '@schema/bind.schema'
+import { PlayerBind, playerBindSchema } from '@schema/bind.schema'
 import { structuredResponse } from '@util/common.util'
 import { logger } from '@util/logger.util'
 import { FastifyReply, FastifyRequest } from 'fastify'
@@ -9,14 +9,9 @@ export const playerBindHandler = async (req: FastifyRequest<{ Body: PlayerBind }
     if (req.bind?.token == null) return reply.status(400).send(structuredResponse(false, 400, 'Bind token missing'))
 
     try {
-        const { type, args, player } = req.body
-        const bindResult = await processPlayerBind(
-            type,
-            req.bind.token,
-            { playerUUID: player.uuid, playerName: player.name },
-            args,
-            req.session?.data
-        )
+        const processPayload = playerBindSchema.parse(req.body)
+
+        const bindResult = await processPlayerBind(processPayload, req.bind.token, req.session?.data)
 
         if (!bindResult.status) {
             const code = bindResult.code

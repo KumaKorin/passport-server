@@ -1,31 +1,31 @@
 import { z } from 'zod'
 
-export const playerBindSchema = z.object({
-    type: z.enum(['new', 'existing']),
-
-    player: z.object({
-        uuid: z.string(),
-        name: z.string()
-    }),
-
-    args: z
-        .object({
-            new: z
-                .object({
-                    email: z.email(),
-                    password: z.string(),
-                    OTP: z.string().optional()
-                })
-                .optional(),
-            existing: z
-                .object({
-                    identifier: z.string(),
-                    password: z.string()
-                })
-                .optional()
+export const playerBindSchema = z.discriminatedUnion('type', [
+    z.object({
+        type: z.literal('new'),
+        player: z.object({
+            uuid: z.string(),
+            name: z.string()
+        }),
+        args: z.object({
+            email: z.email(),
+            password: z.string(),
+            OTP: z.string().optional()
         })
-        .optional()
-})
+    }),
+    z.object({
+        type: z.literal('existing'),
+        player: z.object({
+            uuid: z.string(),
+            name: z.string()
+        }),
+        args: z.object({
+            identifier: z.string(),
+            password: z.string()
+        })
+    })
+])
+
 export type PlayerBind = z.infer<typeof playerBindSchema>
 
 export type PlayerBindArgs = PlayerBind['args']

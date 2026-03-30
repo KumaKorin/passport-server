@@ -1,6 +1,7 @@
 import { processUserRegister } from '@processor/auth.processor'
 import { processPlayerCreateWithExisting, processPlayerCreateWithSession } from '@processor/player.processor'
 import { runInTransaction } from '@repo/index.repo'
+import { PlayerBind } from '@schema/bind.schema'
 import { createPlayerWithUser } from '@service/player.service'
 import { SessionData } from '@service/session.service'
 import { verifyBindToken } from '@service/token.service'
@@ -8,44 +9,34 @@ import { structuredReturn } from '@util/common.util'
 import { logger } from '@util/logger.util'
 import { User } from 'generated/prisma/browser'
 
-interface BindArguments {
-    new?: { email: string; password: string; OTP?: string }
-    existing?: { identifier: string; password: string }
-}
-
-export const processPlayerBind = async (
-    type: 'new' | 'existing',
-    bindToken: string,
-    { playerUUID, playerName }: { playerUUID: string; playerName: string },
-    args?: BindArguments,
-    sessionData?: SessionData
-) => {
-    logger.debug('processor/bind', 'Processing player bind', { type, playerUUID, bindToken, args })
+export const processPlayerBind = async (payload: PlayerBind, bindToken: string, sessionData?: SessionData) => {
+    const { type, player, args } = payload
+    logger.debug('processor/bind', 'Processing player bind', { type, playerUUID: player.uuid, bindToken, args })
     try {
         // 第一步：验证绑定令牌
-        const verifiedTokenResult = await verifyBindToken(bindToken, playerUUID, playerName)
+        const verifiedTokenResult = await verifyBindToken(bindToken, player.uuid, player.name)
         if (!verifiedTokenResult.status)
             return structuredReturn(false, verifiedTokenResult.code, verifiedTokenResult.message)
 
         // 第二步：根据绑定类型处理
         if (type === 'new') {
-            if (!args?.new) return structuredReturn(false, 400, 'Missing new user arguments')
-            return await processNewUserBind(args.new.email, args.new.password, args.new.OTP, {
-                playerUUID,
-                playerName
+            return await processNewUserBind(args.email, args.password, args.OTP, {
+                playerUUID: player.uuid,
+                playerName: player.name
             })
         }
 
         if (type === 'existing') {
             if (sessionData) {
-                return await processPlayerCreateWithSession(sessionData, { playerUUID, playerName })
+                return await processPlayerCreateWithSession(sessionData, {
+                    playerUUID: player.uuid,
+                    playerName: player.name
+                })
             }
 
-            if (!args?.existing) return structuredReturn(false, 400, 'Missing existing user arguments')
-
             return await processPlayerCreateWithExisting(
-                { identifier: args.existing.identifier, password: args.existing.password },
-                { playerUUID, playerName }
+                { identifier: args.identifier, password: args.password },
+                { playerUUID: player.uuid, playerName: player.name }
             )
         }
 
