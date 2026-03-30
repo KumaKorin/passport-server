@@ -4,7 +4,7 @@ import { appConfig, verifyCriticalConfigs } from '@util/getConfig.util'
 import Fastify from 'fastify'
 import { serializerCompiler, validatorCompiler } from 'fastify-type-provider-zod'
 
-export const initialApp = async () => {
+export const bootstrapPassport = async () => {
     verifyCriticalConfigs()
 
     const app = Fastify({ logger: appConfig('DEBUG', 'boolean', false) as boolean, trustProxy: true })

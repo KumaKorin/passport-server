@@ -1,10 +1,10 @@
-import { initialApp } from 'src/initial'
+import { bootstrapPassport } from 'src/bootstrap'
 
-initialApp()
-    .finally(() => {
-        console.log('Application is currently running.')
-    })
+bootstrapPassport()
     .catch((err) => {
         console.error('Failed to start application:', err)
         process.exit(1)
+    })
+    .finally(() => {
+        console.log('Application is currently running.')
     })

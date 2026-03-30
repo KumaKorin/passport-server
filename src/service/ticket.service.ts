@@ -12,12 +12,9 @@ export const generateTicket = async (data: TicketData) => {
 
             const structuredTicketKey = `ticket:${ticket}`
 
-            const checkExist = await cache.readCache<TicketData>(structuredTicketKey)
-            if (!checkExist) {
-                // 这里提供的 expire 可能导致 expire 和 缓存 里的 ttl 不一致问题，不过无伤大雅，只是注释一下。
-                const insertResult = await cache.insertCache(structuredTicketKey, data as object, 300, true)
-                if (!insertResult) return structuredReturn(false, 500, 'Error inserting ticket into cache')
-
+            // 这里提供的 expire 可能导致 expire 和 缓存 里的 ttl 不一致问题，不过无伤大雅，只是注释一下。
+            const insertResult = await cache.insertCache(structuredTicketKey, data as object, 300, true)
+            if (insertResult) {
                 return structuredReturn(true, 200, 'Ticket generated successfully', ticket)
             }
             continue

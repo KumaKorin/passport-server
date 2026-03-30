@@ -44,7 +44,7 @@ const baseTicketData: TicketData = {
 
 describe('ticket.service', () => {
     beforeEach(() => {
-        jest.clearAllMocks()
+        jest.resetAllMocks()
     })
 
     afterEach(() => {
@@ -54,23 +54,12 @@ describe('ticket.service', () => {
     describe('generateTicket', () => {
         it('returns ticket when first attempt succeeds', async () => {
             mockGenerateHex.mockResolvedValueOnce({ status: true, data: 'abc123' })
-            mockedCache.readCache.mockResolvedValueOnce(null)
             mockedCache.insertCache.mockResolvedValueOnce(true)
 
             const result = await ticketService.generateTicket(baseTicketData)
 
             expect(result).toEqual(structuredReturn(true, 200, 'Ticket generated successfully', 'abc123'))
             expect(mockedCache.insertCache).toHaveBeenCalledWith('ticket:abc123', baseTicketData, 300, true)
-        })
-
-        it('returns error when insert into cache fails', async () => {
-            mockGenerateHex.mockResolvedValueOnce({ status: true, data: 'deadbeef' })
-            mockedCache.readCache.mockResolvedValueOnce(null)
-            mockedCache.insertCache.mockResolvedValueOnce(false)
-
-            const result = await ticketService.generateTicket(baseTicketData)
-
-            expect(result).toEqual(structuredReturn(false, 500, 'Error inserting ticket into cache'))
         })
 
         it('returns error when hex generation fails', async () => {
@@ -84,7 +73,7 @@ describe('ticket.service', () => {
         it('retries on collision and succeeds on second attempt', async () => {
             mockGenerateHex.mockResolvedValueOnce({ status: true, data: 'dup' })
             mockGenerateHex.mockResolvedValueOnce({ status: true, data: 'unique' })
-            mockedCache.readCache.mockResolvedValueOnce(baseTicketData).mockResolvedValueOnce(null)
+            mockedCache.insertCache.mockResolvedValueOnce(false)
             mockedCache.insertCache.mockResolvedValueOnce(true)
 
             const result = await ticketService.generateTicket(baseTicketData)
@@ -96,13 +85,13 @@ describe('ticket.service', () => {
 
         it('fails after exhausting collision retries', async () => {
             mockGenerateHex.mockResolvedValue({ status: true, data: 'dup' })
-            mockedCache.readCache.mockResolvedValue(baseTicketData)
+            mockedCache.insertCache.mockResolvedValue(false)
 
             const result = await ticketService.generateTicket(baseTicketData)
 
             expect(result).toEqual(structuredReturn(false, 500, 'Too many collisions generating ticket'))
             expect(mockGenerateHex).toHaveBeenCalledTimes(32)
-            expect(mockedCache.insertCache).not.toHaveBeenCalled()
+            expect(mockedCache.insertCache).toHaveBeenCalledTimes(32)
         })
 
         it('returns error when unexpected exception occurs', async () => {

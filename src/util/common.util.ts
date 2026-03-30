@@ -1,6 +1,12 @@
-/* eslint-disable @typescript-eslint/no-unused-vars */
+/* eslint-disable unused-imports/no-unused-vars */
 import crypto, { randomInt } from 'crypto'
 
+/**
+ * 验证并尝试解析一个字符串是否为合法的 JSON
+ *
+ * @param str 待验证的字符串
+ * @returns { status: boolean, data?: T } status 表示是否成功解析，data 在成功时包含解析后的数据
+ */
 export const isJSON = <T>(str: string): { status: boolean; data?: T } => {
     try {
         const data = JSON.parse(str)
@@ -10,6 +16,13 @@ export const isJSON = <T>(str: string): { status: boolean; data?: T } => {
     }
 }
 
+/**
+ * 将传入的值安全地转换为指定的目标类型
+ *
+ * @param targetType 目标类型，支持 'string' | 'number' | 'boolean' | 'object'
+ * @param value 待转换的值
+ * @returns { status: boolean, data?: T } status 表示是否成功转换，data 在成功时包含转换后的数据
+ */
 export const parseTo = <T>(targetType: 'string' | 'number' | 'boolean' | 'object', value: T) => {
     try {
         let data: string | number | boolean | object
@@ -38,6 +51,12 @@ export const parseTo = <T>(targetType: 'string' | 'number' | 'boolean' | 'object
     }
 }
 
+/**
+ * 验证传入的字符串是否可以被正确进行 Base64 解码
+ *
+ * @param str 待验证的 Base64 字符串
+ * @returns { status: boolean, data?: string } 如果成功则返回验证后的 UTF-8 字符串
+ */
 export const isBase64 = (str: string): { status: boolean; data?: string } => {
     try {
         const data = Buffer.from(str, 'base64').toString('utf-8')
@@ -47,20 +66,47 @@ export const isBase64 = (str: string): { status: boolean; data?: string } => {
     }
 }
 
+/**
+ * 验证传入的字符串是否是格式正确的电子邮件地址
+ *
+ * @param str 待验证的字符串
+ * @returns { status: boolean } 如果是合法邮箱则返回 true
+ */
 export const isEmail = (str: string): { status: boolean } => {
     const emailRegex = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/
     return { status: emailRegex.test(str) }
 }
 
+/**
+ * 验证传入的字符串是否是 10 位纯数字电话号码
+ *
+ * @param str 待验证的字符串
+ * @returns { status: boolean } 如果是 10 位数字则返回 true
+ */
 export const isPhoneNumber = (str: string): { status: boolean } => {
     const phoneRegex = /^[0-9]{10}$/
     return { status: phoneRegex.test(str) }
 }
 
+/**
+ * 构建系统内部使用的标准化返回结构（常用于 Service 或 Processor 层）
+ *
+ * @param status 执行状态（成功或失败）
+ * @param code 业务状态码
+ * @param message 结果说明信息
+ * @param data 可选的携带数据
+ * @returns 标准化的数据返回对象
+ */
 export const structuredReturn = <T = null>(status: boolean, code: number, message: string, data: T | null = null) => {
     return { status, code, message, data }
 }
 
+/**
+ * 生成指定长度的随机 Hex（十六进制）字符串（常用于生成 Token、Salt 或密钥）
+ *
+ * @param length 想要生成的字节长度（注意：最终返回的十六进制字符串长度为 length * 2）。默认为 32
+ * @returns { status: boolean, data?: string } 成功时返回包含 hex 字符串的对象
+ */
 export const generateHex = async (length: number = 32) => {
     try {
         const token = await crypto.randomBytes(length).toString('hex')
@@ -75,6 +121,12 @@ type CurrentTimestampFn = {
     (type?: 'seconds' | 'milliseconds', format?: 'number'): number
 }
 
+/**
+ * @function currentTimestamp 获取当前时间戳，默认单位为秒，默认格式为数字
+ * @param type 时间戳单位，'seconds' 或 'milliseconds'，默认为 'seconds'
+ * @param format 输出格式，'number' 或 'ISOString'，默认为 'number'
+ * @returns 当前时间戳，格式根据参数决定
+ */
 export const currentTimestamp: CurrentTimestampFn = (
     type: 'seconds' | 'milliseconds' = 'seconds',
     format: 'number' | 'ISOString' = 'number'
@@ -90,6 +142,15 @@ export const currentTimestamp: CurrentTimestampFn = (
     return value
 }
 
+/**
+ * 构建系统对外的 HTTP API 标准化响应结构（常用于 Controller 层）
+ *
+ * @param status 请求是否成功执行
+ * @param code HTTP 状态码
+ * @param msg 返回给客户端的消息说明或错误提示
+ * @param data 返回给客户端的核心数据载荷
+ * @returns 格式化后的 API 响应体
+ */
 export const structuredResponse = <T>(
     status: boolean,
     code: 200 | 300 | 400 | 500,
@@ -99,12 +160,32 @@ export const structuredResponse = <T>(
     return { status, code, message: msg, data }
 }
 
+/**
+ * 将 32 位的紧凑型 UUID 字符串格式化为标准的连字符格式 (8-4-4-4-12)
+ * 通常用于处理 Minecraft 发送或数据库存储的无横杠 UUID 格式
+ *
+ * @param hex 32位的十六进制 UUID 字符串
+ * @returns 带连字符的标准 UUID 字符串
+ */
 export const formatPlayerUUID = (hex: string): string => {
     return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-')
 }
 
+/**
+ * 阻塞当前异步流程指定的毫秒数（本质是基于 Promise 的 setTimeout 封装）
+ *
+ * @param ms 等待的毫秒数
+ * @returns Promise
+ */
 export const waitMS = (ms: number) => {
     return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
+/**
+ * 模拟一个 50ms 到 150ms 之间的随机延迟
+ *
+ * 主要用于安全相关的验证场景（如密码校验失败），防止攻击者通过时间旁路（Timing Attack）来探测信息
+ *
+ * @returns Promise
+ */
 export const randomDelay = () => new Promise((resolve) => setTimeout(resolve, randomInt(50, 150))) // 模拟随机延迟，防止暴力破解时的时间差攻击
