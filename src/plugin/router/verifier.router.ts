@@ -1,6 +1,6 @@
-import { verifyRequestHandler } from '@controller/verifier.controller'
+import { verifierConflictHandler, verifyRequestHandler } from '@controller/verifier.controller'
 import { sessionHook } from '@plugin/hook/session.hook'
-import { VerifierSchema } from '@schema/verifier.schema'
+import { VerifierConflictSchema, VerifierSchema } from '@schema/verifier.schema'
 import { FastifyInstance, FastifyPluginAsync, FastifyPluginOptions } from 'fastify'
 import { ZodTypeProvider } from 'fastify-type-provider-zod'
 
@@ -9,5 +9,7 @@ export const verifierRouter: FastifyPluginAsync = async (fastify: FastifyInstanc
     const router = fastify.withTypeProvider<ZodTypeProvider>()
 
     router.addHook('preHandler', sessionHook)
-    router.get('/verifier', { schema: { querystring: VerifierSchema } }, verifyRequestHandler)
+
+    router.get('', { schema: { querystring: VerifierSchema } }, verifyRequestHandler)
+    router.post('/conflict', { schema: { body: VerifierConflictSchema } }, verifierConflictHandler)
 }

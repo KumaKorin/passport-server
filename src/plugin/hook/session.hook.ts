@@ -1,6 +1,6 @@
 import { findSessionData, revokeSessionToken, rotateSessionToken } from '@service/session.service'
 import { currentTimestamp } from '@util/common.util'
-import { appConfig } from '@util/getConfig.util'
+import { setSecureCookie, SetSecureCookieConfig } from '@util/cookie.util'
 import { logger } from '@util/logger.util'
 import { FastifyReply, FastifyRequest } from 'fastify'
 
@@ -47,14 +47,14 @@ export const sessionHook = async (req: FastifyRequest, reply: FastifyReply) => {
         logger.info('hook/session', 'Session token needs rotation')
         const { status, data: newSessionToken } = await rotateSessionToken(sessionCookie)
         if (status && newSessionToken) {
-            reply.setCookie('passport-session', newSessionToken.sessionToken, {
-                signed: true,
-                httpOnly: true,
-                path: '/',
-                maxAge: 30 * 24 * 3600,
-                sameSite: 'lax',
-                secure: appConfig('PRODUCTION', 'boolean', false) as boolean
-            })
+            const cookieOptions: SetSecureCookieConfig = {
+                name: 'passport-session',
+                value: newSessionToken.sessionToken,
+                maxAgeSec: 30 * 24 * 3600
+            }
+
+            setSecureCookie(reply, cookieOptions)
+
             req.session = { token: newSessionToken.sessionToken, data }
             return
         }

@@ -4,10 +4,10 @@ import { ProfileSelectRequest, UserLogin, UserLogout, UserRegistration } from '@
 import { AuditService } from '@service/audit.service'
 import { checkPasswd } from '@service/passwd.service'
 import { findPlayerByUser } from '@service/player.service'
-import { revokeAllSession } from '@service/session.service'
+import { revokeAllSession, revokeSessionToken } from '@service/session.service'
 import { findTicket } from '@service/ticket.service'
 import { isEmail, structuredResponse } from '@util/common.util'
-import { appConfig } from '@util/getConfig.util'
+import { setSecureCookie, SetSecureCookieConfig } from '@util/cookie.util'
 import { logger } from '@util/logger.util'
 import { FastifyReply, FastifyRequest } from 'fastify'
 
@@ -97,15 +97,16 @@ export const loginRequestHandler = async (req: FastifyRequest<{ Body: UserLogin 
 
         const { sessionToken, ...safeSession } = result.data!.session || {}
 
-        reply.setCookie('passport-session', sessionToken, {
-            signed: true,
-            httpOnly: true,
-            path: '/',
-            maxAge: 30 * 24 * 3600,
-            sameSite: 'lax',
-            secure: appConfig('PRODUCTION', 'boolean', false) as boolean
-        })
+        const cookieOptions: SetSecureCookieConfig = {
+            name: 'passport-session',
+            value: sessionToken,
+            options: {
+                signed: true,
+                httpOnly: true
+            }
+        }
 
+        setSecureCookie(reply, cookieOptions)
         const safeReturn = { user: result.data!.user, session: safeSession }
 
         return reply.status(200).send(structuredResponse(true, 200, 'message.auth.login.success', safeReturn))
@@ -122,16 +123,21 @@ export const logoutRequestHandler = async (req: FastifyRequest<{ Body: UserLogou
             return reply.status(400).send(structuredResponse(false, 400, 'message.auth.logout.not_logged_in'))
         }
         const token = req.session.token
-        const { includeCurrent } = req.body
+        const { includeCurrent, logoutAll } = req.body
 
-        let logoutAll = false
-        if (includeCurrent) logoutAll = true
+        let destroyResult
+        if (logoutAll) {
+            destroyResult = await revokeAllSession(includeCurrent || false, token)
+        } else {
+            destroyResult = await revokeSessionToken(token)
+        }
 
-        const destroyResult = await revokeAllSession(logoutAll, token)
         if (!destroyResult.status)
             return reply.status(500).send(structuredResponse(false, 500, 'message.auth.logout.failed'))
 
-        return reply.status(200).send(structuredResponse(true, 200, 'message.auth.logout.success'))
+        return reply
+            .status(200)
+            .send(structuredResponse(true, 200, 'message.auth.logout.success', { logout_all: logoutAll || false }))
     } catch (error) {
         logger.error('controller/auth', 'Error processing user logout request', error)
         return reply.status(500).send(structuredResponse(false, 500, 'error.internal_server_error'))
@@ -189,13 +195,16 @@ export const profileSelectHandler = async (
         const code = redirect ? 300 : 200
         const data = redirect ? { redirect_to: redirect } : undefined
 
-        reply.setCookie('miaomc-global-role', profileId, {
-            path: '/',
-            sameSite: 'lax',
-            httpOnly: false,
-            maxAge: 3600,
-            secure: appConfig('PRODUCTION', 'boolean', false) as boolean
-        })
+        const profileCookieOptions: SetSecureCookieConfig = {
+            name: 'miaomc-global-profile',
+            value: profileId,
+            options: {
+                httpOnly: false
+            }
+        }
+
+        setSecureCookie(reply, profileCookieOptions)
+
         return reply
             .status(code)
             .send(structuredResponse(true, code, 'message.auth.profile.selected_successfully', data))

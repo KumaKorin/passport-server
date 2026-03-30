@@ -11,7 +11,7 @@ import { FastifyInstance, FastifyPluginOptions } from 'fastify'
 export const mainRouter = (app: FastifyInstance, _options: FastifyPluginOptions) => {
     app.register(
         (v1) => {
-            v1.register(verifierRouter)
+            v1.register(verifierRouter, { prefix: '/verifier' })
             v1.register(authRouter, { prefix: '/auth' })
             v1.register(introspectRouter, { prefix: '/introspect' })
             v1.register(clientRouter, { prefix: '/client' })

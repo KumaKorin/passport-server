@@ -26,6 +26,7 @@ export const profileSelectRequestSchema = z.object({
 export type ProfileSelectRequest = z.infer<typeof profileSelectRequestSchema>
 
 export const userLogoutSchema = z.object({
+    logoutAll: z.boolean().optional(),
     includeCurrent: z.boolean().optional()
 })
 
