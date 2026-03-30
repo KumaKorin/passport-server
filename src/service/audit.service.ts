@@ -1,13 +1,15 @@
 import { insertAuditLog, readAuditLogByPlayer, readAuditLogByUser, readAuditLogList } from '@repo/audit.repo'
+import { AuditActionType } from 'src/types/audit.type'
 
 interface AuditRecordData {
-    action: string
+    action: AuditActionType
     details: object
     ipAddress?: string
     userAgent?: string
     userId?: string
     playerId?: string
 }
+
 class AuditServiceClass {
     async recordAudit(data: AuditRecordData): Promise<void> {
         await insertAuditLog(data.action, data.details, data.ipAddress, data.userAgent, data.userId, data.playerId)

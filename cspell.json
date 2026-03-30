@@ -9,6 +9,7 @@
         "**/bun.lockb"
     ],
     "words": [
+        "autoincrement",
         "Decryptor",
         "infoclient",
         "miao",
