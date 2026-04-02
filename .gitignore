@@ -20,4 +20,4 @@ bun.lock
 
 generated/prisma
 
-keys/*
+keys
