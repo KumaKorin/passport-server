@@ -131,8 +131,9 @@ export const processIntrospectTokenGenerationBySession = async (
             )
 
             AuditService.recordAudit({
-                action: 'introspect_token_generated_by_session_with_profile',
+                action: 'introspect_token_create_success',
                 details: {
+                    by: 'session_with_specified_profile',
                     userId: sData.user_id,
                     profileId: profileId,
                     clientName: clientName
@@ -161,8 +162,9 @@ export const processIntrospectTokenGenerationBySession = async (
             )
 
             AuditService.recordAudit({
-                action: 'introspect_token_generated_by_session_with_profile',
+                action: 'introspect_token_create_success',
                 details: {
+                    by: 'session_with_profile',
                     userId: sData.user_id,
                     profileId: sData.profile.profile_uuid,
                     clientName: clientName
@@ -207,8 +209,10 @@ export const processIntrospectTokenGenerationBySession = async (
                     sToken
                 )
                 AuditService.recordAudit({
-                    action: 'introspect_token_generated_by_session_with_profile',
+                    action: 'introspect_token_create_success',
                     details: {
+                        by: 'session_with_primary_profile',
+
                         userId: sData.user_id,
                         profileId: readDataItem.uuid,
                         clientName: clientName

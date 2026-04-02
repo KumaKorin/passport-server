@@ -1,3 +1,5 @@
+// TODO：Audit Service 相关的 action 字段值需要修改为正确的值
+
 import { processClientExchange } from '@processor/client.processor'
 import { IntrospectExchange } from '@schema/client.schema'
 import { AuditService } from '@service/audit.service'
@@ -43,7 +45,7 @@ export const introspectExchangeHandler = async (
 
         if (!processResult.status || !processResult.data) {
             await AuditService.recordAudit({
-                action: 'client_exchange_failed',
+                action: 'client_introspect_exchange_failed',
                 details: { clientName, sessionToken: '******', error: 'Exchange failed' },
                 ipAddress: req.ip,
                 userAgent: req.headers['user-agent'] || 'unknown',
@@ -54,7 +56,7 @@ export const introspectExchangeHandler = async (
 
         if (processResult.code === 300 && typeof processResult.data === 'object' && 'ticket' in processResult.data) {
             await AuditService.recordAudit({
-                action: 'client_exchange_profile_selection_required',
+                action: 'client_introspect_exchange_profile_selection_required',
                 details: { clientName, redirectUrl: clientRedirect },
                 ipAddress: req.ip,
                 userAgent: req.headers['user-agent'] || 'unknown',
@@ -73,7 +75,7 @@ export const introspectExchangeHandler = async (
         }
 
         await AuditService.recordAudit({
-            action: 'client_exchange_success',
+            action: 'client_introspect_exchange_success',
             details: { clientName, profileId },
             ipAddress: req.ip,
             userAgent: req.headers['user-agent'] || 'unknown',

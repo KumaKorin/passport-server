@@ -1,7 +1,7 @@
+import { Prisma } from '@generated/prisma/client'
 import { db } from '@repo/index.repo'
 import { structuredReturn } from '@util/common.util'
 import { logger } from '@util/logger.util'
-import { Prisma } from 'generated/prisma/client'
 
 export const insertAuditLog = async (
     action: string,

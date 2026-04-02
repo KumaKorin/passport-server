@@ -1,8 +1,8 @@
+import { Prisma } from '@generated/prisma/browser'
 import { db } from '@repo/index.repo'
 import { generateUsername } from '@service/user.service'
 import { isEmail, structuredReturn } from '@util/common.util'
 import { logger } from '@util/logger.util'
-import { Prisma } from 'generated/prisma/browser'
 
 export const isUserExist = async (identifier: 'username' | 'email' | 'id', value: string | number) => {
     logger.debug('repo/user', 'Checking if user exists', { identifier, value })

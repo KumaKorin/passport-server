@@ -53,13 +53,18 @@ class InfoClientService {
     }
 
     private async sendRequest<T>(path: string, payloads: unknown) {
+        logger.debug('util/infoClient', 'Sending request to Info service', { path, payloads })
         try {
             const authHeaders = await this.generateAuthHeaders(path, JSON.stringify(payloads))
 
             const result = await axios.post(this.endpoint + path, payloads, {
                 headers: authHeaders
             })
-
+            logger.debug('util/infoClient', 'Received response from Info service', {
+                path,
+                status: result.status,
+                data: result.data
+            })
             const resultData = result.data as RemoteResponse<T>
 
             const ok = !!resultData.status || result.status === 200

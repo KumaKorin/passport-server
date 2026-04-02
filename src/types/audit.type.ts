@@ -13,9 +13,17 @@ export type AuditActionType =
     | 'client_introspect_success'
     | 'client_token_generate_success'
     | 'client_token_generate_failed'
+    | 'client_introspect_exchange_failed'
+    | 'client_introspect_exchange_success'
+    | 'client_introspect_exchange_profile_selection_required'
     // Introspect Processor
     | 'introspect_ticket_create_failed'
     | 'introspect_ticket_create_success'
+    | 'introspect_token_create_failed'
+    | 'introspect_token_create_success'
     // Player Service
     | 'player_profile_created'
     | 'player_profile_deleted'
+    | 'fix_duplicate_player_names_initiated'
+    | 'fix_duplicate_player_name_success'
+    | 'fix_duplicate_player_names_failed'

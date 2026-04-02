@@ -2,10 +2,9 @@ import 'dotenv/config'
 
 import { AsyncLocalStorage } from 'node:async_hooks'
 
+import { PrismaClient } from '@generated/prisma/client'
 import { PrismaPg } from '@prisma/adapter-pg'
 import { appConfig } from '@util/getConfig.util'
-
-import { PrismaClient } from '../../generated/prisma/client'
 
 const DATABASE_URL = appConfig('DATABASE_URL', 'string', '')
 const connectionString = `${DATABASE_URL}`

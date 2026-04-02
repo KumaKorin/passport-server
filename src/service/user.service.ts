@@ -1,9 +1,9 @@
+import { Prisma } from '@generated/prisma/client'
 import { insertUser, readUser, readUserList, updateUser } from '@repo/user.repo'
 import { UserRegistrationData } from '@schema/auth.schema'
 import { checkPasswd, hashPasswd } from '@service/passwd.service'
 import { generateHex, isEmail, structuredReturn } from '@util/common.util'
 import { logger } from '@util/logger.util'
-import { Prisma } from 'generated/prisma/client'
 import { omit, pick } from 'lodash'
 
 export const createUser = async (userData: UserRegistrationData) => {

@@ -27,8 +27,8 @@ export const clientHook = async (req: FastifyRequest<{ Headers: RequestHeader }>
         return reply.code(400).send(structuredResponse(false, 400, 'Invalid arguments'))
     }
 
-    const cacuHashResult = await signatureService.verifyTokenRequest(clientName, clientExpires, clientHash)
-    if (!cacuHashResult.status || cacuHashResult.code !== 200) {
+    const calcHashResult = await signatureService.verifyTokenRequest(clientName, clientExpires, clientHash)
+    if (!calcHashResult.status || calcHashResult.code !== 200) {
         return reply.code(400).send(structuredResponse(false, 400, 'Invalid arguments'))
     }
 
