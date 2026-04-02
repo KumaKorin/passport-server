@@ -1,7 +1,7 @@
+import { Prisma } from '@generated/prisma/browser'
 import { db } from '@repo/index.repo'
 import { structuredReturn } from '@util/common.util'
 import { logger } from '@util/logger.util'
-import { Prisma } from 'generated/prisma/browser'
 
 export const insertPlayer = async (playerUUID: string, playerName: string, userId: string) => {
     logger.debug('repo/player', 'Inserting player', { playerUUID, playerName, userId })
@@ -152,19 +152,19 @@ export const isPlayerBound = async (playerUUID: string) => {
     logger.debug('repo/player', 'Checking if player is bound', { playerUUID })
 
     const readResult = await readPlayer('uuid', playerUUID)
-    if (!readResult.status) {
-        return structuredReturn(false, 500, 'Error checking if player is bound')
+
+    // 如果返回状态为 true 且找到了玩家，说明已经绑定
+    if (readResult.status && readResult.data?.userId) {
+        return structuredReturn(true, 200, 'Player is bound', true)
     }
 
-    if (readResult.code === 404) {
+    // 如果没找到（404）表示还没有创建记录 => 所以肯定没绑定
+    if (!readResult.status && readResult.code === 404) {
         return structuredReturn(true, 200, 'Player is not bound', false)
     }
 
-    if (!readResult.data?.userId) {
-        return structuredReturn(true, 200, 'Player is not bound', false)
-    }
-
-    return structuredReturn(true, 200, 'Player is bound', true)
+    // 如果其他错误导致读取失败
+    return structuredReturn(false, 500, 'Error checking if player is bound')
 }
 
 export const readPlayerEmail = async (playerUUID: string) => {

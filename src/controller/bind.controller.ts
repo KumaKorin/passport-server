@@ -4,6 +4,11 @@ import { structuredResponse } from '@util/common.util'
 import { logger } from '@util/logger.util'
 import { FastifyReply, FastifyRequest } from 'fastify'
 
+/* TODO：新用户或已有账户绑定后
+    1. 记录审计日志，区分新用户绑定和已有账户绑定
+    2. 直接颁发 Session Token，允许用户继续后续操作，无需再次登录
+    3. 如用户已经登陆，但选择绑定，可直接执行操作，无需求用户再次输入密码验证
+*/
 export const playerBindHandler = async (req: FastifyRequest<{ Body: PlayerBind }>, reply: FastifyReply) => {
     logger.debug('controller/bind', 'Received player bind request')
     if (req.bind?.token == null) return reply.status(400).send(structuredResponse(false, 400, 'Bind token missing'))

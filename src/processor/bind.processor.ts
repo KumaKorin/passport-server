@@ -1,3 +1,4 @@
+import { User } from '@generated/prisma/browser'
 import { processUserRegister } from '@processor/auth.processor'
 import { processPlayerCreateWithExisting, processPlayerCreateWithSession } from '@processor/player.processor'
 import { runInTransaction } from '@repo/index.repo'
@@ -7,7 +8,6 @@ import { SessionData } from '@service/session.service'
 import { verifyBindToken } from '@service/token.service'
 import { structuredReturn } from '@util/common.util'
 import { logger } from '@util/logger.util'
-import { User } from 'generated/prisma/browser'
 
 export const processPlayerBind = async (payload: PlayerBind, bindToken: string, sessionData?: SessionData) => {
     const { type, player, args } = payload
@@ -20,18 +20,48 @@ export const processPlayerBind = async (payload: PlayerBind, bindToken: string, 
 
         // 第二步：根据绑定类型处理
         if (type === 'new') {
-            return await processNewUserBind(args.email, args.password, args.OTP, {
+            const processResult = await processNewUserBind(args.email, args.password, args.OTP, {
                 playerUUID: player.uuid,
                 playerName: player.name
             })
+
+            if (!processResult.status || !processResult.data) {
+                return structuredReturn(false, processResult.code, processResult.message)
+            }
+
+            const data = processResult.data as Omit<User, 'password'>
+
+            const slimmedData = {
+                user: {
+                    uid: data.id,
+                    username: data.username
+                },
+                player: {
+                    player_uuid: player.uuid,
+                    player_name: player.name
+                }
+            }
+            return structuredReturn(processResult.status, processResult.code, processResult.message, slimmedData)
         }
 
         if (type === 'existing') {
             if (sessionData) {
-                return await processPlayerCreateWithSession(sessionData, {
+                const processResult = await processPlayerCreateWithSession(sessionData, {
                     playerUUID: player.uuid,
                     playerName: player.name
                 })
+
+                const slimmedData = {
+                    user: {
+                        uid: sessionData.user_id,
+                        username: sessionData.username
+                    },
+                    player: {
+                        player_uuid: player.uuid,
+                        player_name: player.name
+                    }
+                }
+                return structuredReturn(processResult.status, processResult.code, processResult.message, slimmedData)
             }
 
             return await processPlayerCreateWithExisting(
@@ -56,7 +86,7 @@ export const processNewUserBind = async (
     logger.debug('processor/bind', 'Processing new user bind', { email, playerUUID })
 
     // 使用 runInTransaction 开启一个事务上下文
-    //在这个闭包内的任何 Service/Repo 调用，都会自动共享同一个数据库事务
+    // 在这个闭包内的任何 Service/Repo 调用，都会自动共享同一个数据库事务
     return await runInTransaction(async () => {
         try {
             // 1. 先尝试注册用户
@@ -96,6 +126,7 @@ export const processNewUserBind = async (
                 throw new Error(createPlayerResult.message || 'Failed to link player to new user')
             }
 
+            // TODO: 精简绑定成功后的返回数据
             // 3. 全部成功
             return structuredReturn(true, 200, 'User bound successfully', {
                 user: registerResult.data,

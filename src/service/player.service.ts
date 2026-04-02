@@ -1,3 +1,4 @@
+import { Player, Prisma } from '@generated/prisma/client'
 import {
     insertPlayer,
     readPlayer,
@@ -11,7 +12,6 @@ import { AuditService } from '@service/audit.service'
 import { minecraftAPIClient } from '@service/mojang.service'
 import { structuredReturn, waitMS } from '@util/common.util'
 import { logger } from '@util/logger.util'
-import { Player, Prisma } from 'generated/prisma/client'
 
 export const createPlayerWithUser = async (playerUUID: string, playerName: string, userId: string) => {
     logger.debug('service/player', 'Creating player service')
@@ -136,7 +136,7 @@ export const fixDuplicatePlayerNames = async (players: Prisma.PlayerModel[]) => 
     logger.debug('service/player', 'Fixing duplicate player names', { count: players.length })
     try {
         AuditService.recordAudit({
-            action: 'fix_duplicate_player_names',
+            action: 'fix_duplicate_player_names_initiated',
             details: {
                 count: players.length,
                 players

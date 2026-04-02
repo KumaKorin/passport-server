@@ -30,3 +30,9 @@ export type PlayerBind = z.infer<typeof playerBindSchema>
 
 export type PlayerBindArgs = PlayerBind['args']
 export type PlayerBindInfo = PlayerBind['player']
+
+export const PlayerBindContextSchema = z.object({
+    bindToken: z.string()
+})
+
+export type PlayerBindContext = z.infer<typeof PlayerBindContextSchema>

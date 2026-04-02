@@ -57,12 +57,16 @@ export const processPlayerCreateWithSession = async (
         if (!sessionData) return structuredReturn(false, 401, 'Invalid or expired session token')
 
         const userId = sessionData.user_id
+        const userName = sessionData.username
 
         const createPlayerResult = await createPlayerWithUser(playerUUID, playerName, userId)
         if (!createPlayerResult.status)
             return structuredReturn(false, createPlayerResult.code, createPlayerResult.message)
 
-        return structuredReturn(true, 200, 'Player created and bound successfully', createPlayerResult.data)
+        return structuredReturn(true, 200, 'Player created and bound successfully', {
+            username: userName,
+            ...createPlayerResult.data
+        })
     } catch (error) {
         logger.error('processor/player', 'Error processing player create with session', error)
         return structuredReturn(false, 500, 'Error processing player create with session')
