@@ -1,14 +1,14 @@
 import z from 'zod'
 
 export const authLoginSchema = z.object({
-    user: {
+    user: z.object({
         uid: z.string(),
         username: z.string(),
         email: z.string().email(),
         created_at: z.string(),
         last_login: z.string()
-    },
-    session: {
+    }),
+    session: z.object({
         expiresAt: z.string(),
         isPrimary: z.boolean(),
         profile: z
@@ -19,9 +19,12 @@ export const authLoginSchema = z.object({
                 is_primary: z.boolean()
             })
             .optional()
-    }
+    })
 })
 
-export const authLoginResponseSchema = z.object({
+export const authLogoutResponseSchema = z.object({
     logout_all: z.boolean().optional()
 })
+
+export type AuthLoginResponse = z.infer<typeof authLoginSchema>
+export type AuthLogoutResponse = z.infer<typeof authLogoutResponseSchema>

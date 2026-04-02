@@ -15,5 +15,5 @@ export const authRouter: FastifyPluginAsync = async (fastify: FastifyInstance, _
     router.post('/login', { schema: { body: userLoginSchema } }, loginRequestHandler)
 
     router.post('/logout', { schema: { body: userLogoutSchema } }, logoutRequestHandler)
-    router.get('/logout', { schema: { body: userLogoutSchema } }, logoutRequestHandler)
+    router.get('/logout', logoutRequestHandler)
 }

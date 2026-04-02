@@ -116,12 +116,23 @@ export const loginRequestHandler = async (req: FastifyRequest<{ Body: UserLogin 
     }
 }
 
-export const logoutRequestHandler = async (req: FastifyRequest<{ Body: UserLogout }>, reply: FastifyReply) => {
+export const logoutRequestHandler = async (req: FastifyRequest<{ Body?: UserLogout }>, reply: FastifyReply) => {
     logger.debug('controller/auth', 'Received user logout request')
     try {
         if (!req.session?.token) {
             return reply.status(400).send(structuredResponse(false, 400, 'message.auth.logout.not_logged_in'))
         }
+
+        if (!req.body) {
+            const destroySingleResult = await revokeSessionToken(req.session.token)
+            if (!destroySingleResult.status)
+                return reply.status(500).send(structuredResponse(false, 500, 'message.auth.logout.failed'))
+
+            return reply
+                .status(200)
+                .send(structuredResponse(true, 200, 'message.auth.logout.success', { logout_all: false }))
+        }
+
         const token = req.session.token
         const { includeCurrent, logoutAll } = req.body
 
@@ -139,7 +150,7 @@ export const logoutRequestHandler = async (req: FastifyRequest<{ Body: UserLogou
             .status(200)
             .send(structuredResponse(true, 200, 'message.auth.logout.success', { logout_all: logoutAll || false }))
     } catch (error) {
-        logger.error('controller/auth', 'Error processing user logout request', error)
+        logger.error('controller/auth', 'Error when processing user logout request', error)
         return reply.status(500).send(structuredResponse(false, 500, 'error.internal_server_error'))
     }
 }

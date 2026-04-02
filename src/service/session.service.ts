@@ -9,6 +9,7 @@ const SESSION_ROTATE_SECONDS = (appConfig('SESSION_ROTATE_DAYS', 'number', 14) a
 
 export interface SessionData {
     user_id: string
+    username: string
     is_primary: boolean
     create_at: number
     expire_at: number
@@ -24,6 +25,7 @@ export interface SessionData {
 
 export const generateSession = async (
     userId: string,
+    userName: string,
     isPrimary: boolean,
     profile?: { profile_uuid: string; profile_name: string; profile_scope: string[]; is_primary: boolean }
 ) => {
@@ -33,6 +35,7 @@ export const generateSession = async (
 
         const structuredData: SessionData = {
             user_id: userId,
+            username: userName,
             is_primary: isPrimary,
             create_at: current,
             expire_at: current + SESSION_EXPIRE_SECONDS,
@@ -126,7 +129,12 @@ export const rotateSessionToken = async (sToken: string) => {
                 } as SessionData['profile']
 
             // 第一步：先创建新的 Session。如果这步失败，直接中止，旧 Session 完全不受波及。
-            const generateNew = await generateSession(tokenData.user_id, tokenData.is_primary, playerInfo)
+            const generateNew = await generateSession(
+                tokenData.user_id,
+                tokenData.username,
+                tokenData.is_primary,
+                playerInfo
+            )
             if (!generateNew.status || !generateNew.data) {
                 return structuredReturn(
                     false,
