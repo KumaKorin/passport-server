@@ -1,27 +1,19 @@
 import { findSessionData, revokeSessionToken, rotateSessionToken } from '@service/session.service'
 import { currentTimestamp } from '@util/common.util'
-import { setSecureCookie, SetSecureCookieConfig } from '@util/cookie.util'
+import { readSecureCookie, setSecureCookie, SetSecureCookieConfig } from '@util/cookie.util'
 import { logger } from '@util/logger.util'
 import { FastifyReply, FastifyRequest } from 'fastify'
 
 export const sessionHook = async (req: FastifyRequest, reply: FastifyReply) => {
     logger.debug('hook/session', 'Session hook triggered', { url: req.url, method: req.method })
 
-    // 如果未设置 passport-session 则直接返回
-    if (!req.cookies['passport-session']) {
-        req.session = undefined
-        return
-    }
+    const sessionCookie = readSecureCookie(req, 'passport-session')
 
-    const rawCookie = req.unsignCookie(req.cookies['passport-session'])
-
-    if (!rawCookie.valid || !rawCookie.value) {
+    if (!sessionCookie) {
         reply.clearCookie('passport-session', { path: '/' })
         req.session = undefined
         return
     }
-
-    const sessionCookie = rawCookie.value
 
     // Session 状态获取
     const { status, data } = await findSessionData(sessionCookie)

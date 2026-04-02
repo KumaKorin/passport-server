@@ -1,9 +1,9 @@
 import { CookieSerializeOptions } from '@fastify/cookie'
 import { appConfig } from '@util/getConfig.util'
 import { logger } from '@util/logger.util'
-import { FastifyReply } from 'fastify'
+import { FastifyReply, FastifyRequest } from 'fastify'
 
-type AllowedCookieName = 'passport-session' | 'bind-session' | 'miaomc-global-profile'
+export type AllowedCookieName = 'passport-session' | 'bind-session' | 'miaomc-global-profile'
 
 const PERMANENT_MAX_AGE = 10 * 365 * 24 * 3600
 
@@ -77,4 +77,23 @@ export const clearSecureCookie = (
         ...options
     }
     return reply.clearCookie(name, cookieOptions)
+}
+
+/**
+ * 统一读取并解签安全的 Cookie 的工具方法
+ *
+ * @param req FastifyRequest 实例
+ * @param name Cookie 的名称
+ * @returns 验证通过的 Cookie 值，如果没有或无效则返回 null
+ */
+export const readSecureCookie = (req: FastifyRequest, name: string): string | null => {
+    logger.debug('util/cookie', `Reading secure cookie: ${name}`)
+
+    const rawCookie = req.cookies[name]
+    if (!rawCookie) return null
+
+    const unsigned = req.unsignCookie(rawCookie)
+    if (!unsigned.valid || !unsigned.value) return null
+
+    return unsigned.value
 }
