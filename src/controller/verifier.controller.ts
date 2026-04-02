@@ -1,4 +1,5 @@
-import { processVerifierVerifyData, VerifierActions } from '@processor/verifier.processor'
+import { processVerifierVerifyData } from '@processor/verifier.processor'
+import { VerifierActions } from '@schema/api/verifier/route.schema'
 import { VerifierConflictRequest, VerifierQuery } from '@schema/verifier.schema'
 import { AuditService } from '@service/audit.service'
 import { revokeSessionToken } from '@service/session.service'
@@ -26,25 +27,33 @@ export const verifyRequestHandler = async (
             return reply.status(400).send(structuredResponse(false, 400, 'message.verifier.invalid'))
         }
 
-        if (processResult.data.next === VerifierActions.BindPlayer && processResult.data.payload.bind_token) {
-            const bindTokenConfig: SetSecureCookieConfig = {
+        const { next, payload } = processResult.data
+
+        // 场景 A: 需要绑定，下发临时 bind-session
+        if (next === VerifierActions.BindPlayer && payload.bind_token) {
+            setSecureCookie(reply, {
                 name: 'bind-session',
-                value: processResult.data.payload.bind_token as string,
-                maxAgeSec: 30 * 60
-            }
-            setSecureCookie(reply, bindTokenConfig)
+                value: payload.bind_token as string,
+                maxAgeSec: 30 * 60 // 30分钟有效期
+            })
+        }
+
+        // 场景 B: 账号已绑定且动作是登录，种下真实免密 passport-session
+        if (next === VerifierActions.Login && payload.session?.sessionToken) {
+            setSecureCookie(reply, {
+                name: 'passport-session',
+                value: payload.session.sessionToken
+            })
         }
 
         await AuditService.recordAudit({
             action: 'verifier_success',
-            details: { query: req.query },
+            details: { nextAction: next, playerName: payload.player_name },
             ipAddress: req.ip,
             userAgent: req.headers['user-agent'] || 'unknown'
         })
 
-        return reply
-            .status(200)
-            .send(structuredResponse(true, 200, 'message.verifier.success', processResult.data || null))
+        return reply.status(200).send(structuredResponse(true, 200, 'message.verifier.success', processResult.data))
     } catch (err) {
         logger.error('controller/verifier', 'Error processing verifier request', err)
         return reply.status(500).send(structuredResponse(false, 500, 'error.internal_server_error'))
