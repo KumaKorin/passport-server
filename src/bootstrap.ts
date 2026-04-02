@@ -1,4 +1,5 @@
 import fastifyCookie from '@fastify/cookie'
+import cors from '@fastify/cors'
 import { mainRouter } from '@plugin/router/main.router'
 import { appConfig, verifyCriticalConfigs } from '@util/getConfig.util'
 import Fastify from 'fastify'
@@ -13,6 +14,13 @@ export const bootstrapPassport = async () => {
     app.setValidatorCompiler(validatorCompiler)
     app.setSerializerCompiler(serializerCompiler)
     app.register(fastifyCookie, { secret: secret, hook: 'onRequest' })
+
+    app.register(cors, {
+        origin: '*',
+        credentials: true,
+        methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+        allowedHeaders: '*'
+    })
     app.register(mainRouter)
 
     app.listen({ port: appConfig('PORT', 'number', 3000) as number, host: '0.0.0.0' })

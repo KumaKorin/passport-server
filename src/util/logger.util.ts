@@ -89,7 +89,8 @@ class Loggers {
             'username',
             'introspectToken',
             'introspect',
-            'introspectTokenData'
+            'introspectTokenData',
+            'sToken'
         ]
         return _.omit(data, sensitiveFields)
     }

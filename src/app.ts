@@ -1,4 +1,4 @@
-import { bootstrapPassport } from 'src/bootstrap'
+import { bootstrapPassport } from './bootstrap'
 
 bootstrapPassport()
     .catch((err) => {

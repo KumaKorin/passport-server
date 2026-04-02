@@ -1,4 +1,5 @@
 /* eslint-disable unused-imports/no-unused-vars */
+import { logger } from '@util/logger.util'
 import crypto, { randomInt } from 'crypto'
 
 /**
@@ -98,6 +99,11 @@ export const isPhoneNumber = (str: string): { status: boolean } => {
  * @returns 标准化的数据返回对象
  */
 export const structuredReturn = <T = null>(status: boolean, code: number, message: string, data: T | null = null) => {
+    if (code >= 300)
+        logger.debug(
+            'Global',
+            `Returning structured response with non-success status: ${status}, code: ${code}, message: ${message}`
+        )
     return { status, code, message, data }
 }
 
