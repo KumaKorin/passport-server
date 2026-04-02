@@ -6,8 +6,11 @@ import { FastifyReply, FastifyRequest } from 'fastify'
 export const bindHook = async (req: FastifyRequest, reply: FastifyReply) => {
     logger.debug('hook/bind', 'client hook triggered', { url: req.url, method: req.method })
 
-    const bindToken = req.cookies['bind-token']
-    if (!bindToken) return reply.code(400).send(structuredReturn(false, 400, 'Bind token missing'))
+    const rawCookie = req.cookies['bind-session'] ? req.unsignCookie(req.cookies['bind-session']) : null
+    
+    if (!rawCookie || !rawCookie.valid || !rawCookie.value) {
+        return reply.code(400).send(structuredReturn(false, 400, 'Bind token missing or invalid'))
+    }
 
-    req.bind = { token: bindToken }
+    req.bind = { token: rawCookie.value }
 }
