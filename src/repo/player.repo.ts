@@ -3,15 +3,16 @@ import { db } from '@repo/index.repo'
 import { structuredReturn } from '@util/common.util'
 import { logger } from '@util/logger.util'
 
-export const insertPlayer = async (playerUUID: string, playerName: string, userId: string) => {
-    logger.debug('repo/player', 'Inserting player', { playerUUID, playerName, userId })
+export const insertPlayer = async (playerUUID: string, playerName: string, userId: string, isPrimary?: boolean) => {
+    logger.debug('repo/player', 'Inserting player', { playerUUID, playerName, userId, isPrimary })
 
     try {
         const player = await db.player.create({
             data: {
                 uuid: playerUUID,
                 playerName: playerName,
-                userId: userId
+                userId: userId,
+                isPrimary: isPrimary
             }
         })
 
@@ -30,7 +31,7 @@ export const insertPlayer = async (playerUUID: string, playerName: string, userI
 export const readPlayer = async (identifier: 'playerName' | 'uuid', value: string | number) => {
     logger.debug('repo/player', 'Reading player', { identifier, value })
 
-    const whereField = { [identifier]: value } as unknown as Prisma.PlayerWhereUniqueInput
+    const whereField = { [identifier]: value, deletedAt: null } as unknown as Prisma.PlayerWhereUniqueInput
     try {
         const player = await db.player.findFirst({
             where: {

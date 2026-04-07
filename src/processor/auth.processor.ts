@@ -17,8 +17,8 @@ import { omit } from 'lodash'
 //==========================================================================================
 
 export const processUserRegister = async (userData: UserRegistrationData, OTP: string | null = null) => {
-    logger.debug('service/auth', 'Processing user registration', {
-        userData,
+    logger.debug('processor/auth', 'Processing user registration', {
+        userData: omit(userData, ['password']),
         OTP: OTP ? 'provided' : 'not provided'
     })
 
@@ -61,7 +61,7 @@ export const processUserRegister = async (userData: UserRegistrationData, OTP: s
         )
         if (!sendWelcome.status) logger.warn('service/auth', 'Failed to send welcome email', sendWelcome)
 
-        const regResult = omit(registerResult.data, ['password']) as Omit<typeof registerResult.data, 'password'>
+        const regResult = omit(registerResult.data, ['password'])
 
         return structuredReturn(true, 200, 'User registered successfully', regResult)
     } catch (err) {
@@ -71,7 +71,7 @@ export const processUserRegister = async (userData: UserRegistrationData, OTP: s
 }
 
 export const processUserLogin = async (identifier: 'email' | 'username', value: string, passwd: string) => {
-    logger.debug('service/auth', `Processing user login for ${identifier}`, { value })
+    logger.debug('processor/auth', `Processing user login for ${identifier}`, { value })
 
     try {
         const verifyResult = await verifyPasswd(identifier, value, passwd)

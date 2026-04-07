@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
 /* eslint-disable unused-imports/no-unused-vars */
 import { logger } from '@util/logger.util'
 import crypto, { randomInt } from 'crypto'
@@ -99,11 +100,13 @@ export const isPhoneNumber = (str: string): { status: boolean } => {
  * @returns 标准化的数据返回对象
  */
 export const structuredReturn = <T = null>(status: boolean, code: number, message: string, data: T | null = null) => {
-    if (code >= 300)
+    // 只有在非测试环境，或者显式开启了 DEBUG 模式时，才输出此日志，避免测试时刷屏
+    if (code >= 300 && (process.env.NODE_ENV !== 'test' || process.env.APP_DEBUG === 'true')) {
         logger.debug(
             'Global',
             `Returning structured response with non-success status: ${status}, code: ${code}, message: ${message}`
         )
+    }
     return { status, code, message, data }
 }
 
@@ -136,7 +139,6 @@ type CurrentTimestampFn = {
 export const currentTimestamp: CurrentTimestampFn = (
     type: 'seconds' | 'milliseconds' = 'seconds',
     format: 'number' | 'ISOString' = 'number'
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
 ): any => {
     const now = Date.now()
     const value = type === 'seconds' ? Math.floor(now / 1000) : now
@@ -195,3 +197,31 @@ export const waitMS = (ms: number) => {
  * @returns Promise
  */
 export const randomDelay = () => new Promise((resolve) => setTimeout(resolve, randomInt(50, 150))) // 模拟随机延迟，防止暴力破解时的时间差攻击
+
+/**
+ * 高级驼峰转下划线（支持连续大写字母如 API URL 的智能转换）
+ * playerProfile -> player_profile
+ * apiURL -> api_url
+ */
+export const toSnakeCaseString = (str: string): string => {
+    return str
+        .replace(/([A-Z]+)([A-Z][a-z])/g, '$1_$2')
+        .replace(/([a-z\d])([A-Z])/g, '$1_$2')
+        .toLowerCase()
+}
+
+/**
+ * 显式用具：递归将对象属性从驼峰转为下划线
+ * 可用在 Controller 层特定组装逻辑
+ */
+
+export const objectToSnakeCase = (obj: any): any => {
+    if (typeof obj !== 'object' || obj === null) return obj
+    if (obj instanceof Date) return obj
+    if (Array.isArray(obj)) return obj.map(objectToSnakeCase)
+
+    return Object.keys(obj).reduce((acc: Record<string, any>, key: string) => {
+        acc[toSnakeCaseString(key)] = objectToSnakeCase(obj[key])
+        return acc
+    }, {})
+}

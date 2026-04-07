@@ -1,5 +1,6 @@
 import { cache } from '@repo/cache.repo'
 import { revokeIntrospectToken, updateIntrospectMapping } from '@service/introspect.service'
+import { findUser } from '@service/user.service'
 import { currentTimestamp, generateHex, structuredReturn } from '@util/common.util'
 import { appConfig } from '@util/getConfig.util'
 import { logger } from '@util/logger.util'
@@ -25,14 +26,19 @@ export interface SessionData {
 
 export const generateSession = async (
     userId: string,
-    userName: string,
     isPrimary: boolean,
     profile?: { profile_uuid: string; profile_name: string; profile_scope: string[]; is_primary: boolean }
 ) => {
     logger.debug('service/session', 'Generating session', { userId, isPrimary, profile })
     try {
         const current = currentTimestamp()
+        const findResult = await findUser('id', userId)
 
+        if (!findResult.status || !findResult.data) {
+            return structuredReturn(false, 404, 'User not found')
+        }
+
+        const userName = findResult.data.username
         const structuredData: SessionData = {
             user_id: userId,
             username: userName,
@@ -129,12 +135,7 @@ export const rotateSessionToken = async (sToken: string) => {
                 } as SessionData['profile']
 
             // 第一步：先创建新的 Session。如果这步失败，直接中止，旧 Session 完全不受波及。
-            const generateNew = await generateSession(
-                tokenData.user_id,
-                tokenData.username,
-                tokenData.is_primary,
-                playerInfo
-            )
+            const generateNew = await generateSession(tokenData.user_id, tokenData.is_primary, playerInfo)
             if (!generateNew.status || !generateNew.data) {
                 return structuredReturn(
                     false,

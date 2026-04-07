@@ -15,6 +15,7 @@ export default [
             'dist/**',
             'coverage/**',
             '**/*.min.js',
+            'generated/**',
 
             // lock files
             'bun.lock',

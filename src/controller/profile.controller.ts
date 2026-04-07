@@ -1,0 +1,88 @@
+import { Player } from '@generated/prisma/browser'
+import { findPlayer, findPlayerByUser } from '@service/player.service'
+import { objectToSnakeCase, structuredResponse } from '@util/common.util'
+import { logger } from '@util/logger.util'
+import { FastifyReply, FastifyRequest } from 'fastify'
+import { omit } from 'lodash'
+
+export const fetchProfileHandler = async (
+    req: FastifyRequest<{ Params: { profileId: string } }>,
+    reply: FastifyReply
+) => {
+    logger.debug('controller/profile', 'Received profile fetch request', req.session?.token)
+    try {
+        const sessionData = req.session?.data
+        if (!req.session || !sessionData)
+            return reply.status(400).send(structuredResponse(false, 400, 'message.auth.profile.unauthorized'))
+
+        if (!req.params.profileId)
+            return reply.status(400).send(structuredResponse(false, 400, 'message.auth.profile.invalid_id'))
+
+        const profileId = req.params.profileId
+        const findPlayerResult = await findPlayer('uuid', profileId)
+
+        if (!findPlayerResult.status)
+            return reply
+                .status(findPlayerResult.code === 404 ? 400 : 500)
+                .send(
+                    structuredResponse(
+                        false,
+                        findPlayerResult.code === 404 ? 400 : 500,
+                        'message.auth.profile.error_fetching_profile'
+                    )
+                )
+
+        // 检查当前 Profile 是否属于当前用户
+        if (findPlayerResult.data?.userId !== sessionData.user_id)
+            return reply.status(400).send(structuredResponse(false, 400, 'message.auth.profile.forbidden'))
+
+        const excluded: (keyof Player)[] = ['userId', 'updatedAt', 'deletedAt']
+        const safeProfiles = omit(findPlayerResult.data, excluded)
+        const toSnakeCase = objectToSnakeCase(safeProfiles)
+
+        return reply
+            .status(200)
+            .send(structuredResponse(true, 200, 'message.auth.profile.fetched', { profile: toSnakeCase }))
+    } catch (error) {
+        logger.error('controller/profile', 'Error processing profile fetch request', error)
+        return reply.status(500).send(structuredResponse(false, 500, 'error.internal_server_error'))
+    }
+}
+
+export const fetchProfileListHandler = async (req: FastifyRequest, reply: FastifyReply) => {
+    logger.debug('controller/profile', 'Received profile fetch request', req.session?.token)
+    try {
+        const sessionData = req.session?.data
+        if (!req.session || !sessionData)
+            return reply.status(400).send(structuredResponse(false, 400, 'message.auth.profile.unauthorized'))
+
+        const userId = sessionData.user_id
+        const findResult = await findPlayerByUser(userId)
+
+        if (!findResult.status)
+            return reply
+                .status(findResult.code === 404 ? 400 : 500)
+                .send(
+                    structuredResponse(
+                        false,
+                        findResult.code === 404 ? 400 : 500,
+                        'message.auth.profile.error_fetching_profiles'
+                    )
+                )
+
+        if (!findResult.data || findResult.data.length === 0)
+            return reply
+                .status(200)
+                .send(structuredResponse(true, 200, 'message.auth.profile.fetched', { profiles: [] }))
+
+        const excluded: (keyof Player)[] = ['userId', 'updatedAt', 'deletedAt']
+        const safeProfiles = findResult.data.map((profile) => omit(profile, excluded))
+        const toSnakeCase = objectToSnakeCase(safeProfiles)
+        return reply
+            .status(200)
+            .send(structuredResponse(true, 200, 'message.auth.profile.fetched', { profiles: toSnakeCase }))
+    } catch (error) {
+        logger.error('controller/profile', 'Error processing profile fetch request', error)
+        return reply.status(500).send(structuredResponse(false, 500, 'error.internal_server_error'))
+    }
+}

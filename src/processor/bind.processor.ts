@@ -4,7 +4,7 @@ import { processPlayerCreateWithExisting, processPlayerCreateWithSession } from 
 import { runInTransaction } from '@repo/index.repo'
 import { PlayerBind } from '@schema/bind.schema'
 import { createPlayerWithUser } from '@service/player.service'
-import { SessionData } from '@service/session.service'
+import { generateSession, SessionData } from '@service/session.service'
 import { verifyBindToken } from '@service/token.service'
 import { structuredReturn } from '@util/common.util'
 import { logger } from '@util/logger.util'
@@ -25,21 +25,34 @@ export const processPlayerBind = async (payload: PlayerBind, bindToken: string, 
                 playerName: player.name
             })
 
-            if (!processResult.status || !processResult.data) {
+            if (!processResult.status) {
                 return structuredReturn(false, processResult.code, processResult.message)
             }
 
-            const data = processResult.data as Omit<User, 'password'>
+            if (!args.OTP) {
+                return processResult
+            }
+
+            if (!processResult.data && !processResult.status) {
+                return structuredReturn(false, 500, 'Internal error: missing data')
+            }
+
+            const data = processResult.data as {
+                user: Omit<User, 'password'>
+                player: { uuid: string; playerName: string }
+                sessionToken: string
+            }
 
             const slimmedData = {
                 user: {
-                    uid: data.id,
-                    username: data.username
+                    uid: data.user.id,
+                    username: data.user.username
                 },
                 player: {
-                    player_uuid: player.uuid,
-                    player_name: player.name
-                }
+                    player_uuid: data.player.uuid,
+                    player_name: data.player.playerName
+                },
+                sessionToken: data.sessionToken
             }
             return structuredReturn(processResult.status, processResult.code, processResult.message, slimmedData)
         }
@@ -95,7 +108,7 @@ export const processNewUserBind = async (
             if (!OTP) {
                 // 如果没有OTP，这只是个预检或发送验证码请求，可能不需要事务，但放在这里也无妨
                 registerResult = await processUserRegister({ email, password })
-                if (!registerResult.status) return registerResult // 直接返回，不抛错则不会回滚，但既然没写库也无所谓
+                if (!registerResult.status) return { ...registerResult, data: {} } // 直接返回，不抛错则不会回滚，但既然没写库也无所谓
                 return structuredReturn(
                     true,
                     200,
@@ -105,18 +118,18 @@ export const processNewUserBind = async (
 
             // 带 OTP 的注册，这是真正的写操作
             registerResult = await processUserRegister({ email, password }, OTP)
-            if (!registerResult.status) {
+            if (!registerResult.status || !registerResult.data) {
                 // 抛出错误以确保存储过程回滚（如果 processUserRegister 内部做了部分写入）
                 throw new Error(registerResult.message)
             }
 
-            const userData = registerResult.data as Omit<User, 'password'>
+            const userData = registerResult.data
 
             // 2. 用户注册成功后，立即尝试创建玩家并绑定
             // 如果这一步失败抛错，上面的 processUserRegister 写入的 User 也会被自动撤销！
-            const createPlayerResult = await createPlayerWithUser(playerUUID, playerName, userData.id)
+            const createPlayerResult = await createPlayerWithUser(playerUUID, playerName, userData.id, true)
 
-            if (!createPlayerResult.status) {
+            if (!createPlayerResult.status || !createPlayerResult.data) {
                 logger.warn(
                     'processor/bind',
                     'Failed to create player after user reg, rolling back',
@@ -126,9 +139,16 @@ export const processNewUserBind = async (
                 throw new Error(createPlayerResult.message || 'Failed to link player to new user')
             }
 
-            // TODO: 精简绑定成功后的返回数据
-            // 3. 全部成功
+            // 3. 全部成功 生成 sessionToken
+            const sessionResult = await generateSession(userData.id, true)
+            if (!sessionResult.status || !sessionResult.data) {
+                logger.warn('processor/bind', 'Failed to generate session after user reg, rolling back', sessionResult)
+                throw new Error(sessionResult.message || 'Failed to generate session for new user')
+            }
+
+            // 4. 返回结果
             return structuredReturn(true, 200, 'User bound successfully', {
+                sessionToken: sessionResult.data.sessionToken,
                 user: registerResult.data,
                 player: createPlayerResult.data
             })

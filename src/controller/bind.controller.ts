@@ -1,8 +1,10 @@
 import { processPlayerBind } from '@processor/bind.processor'
 import { PlayerBind, playerBindSchema } from '@schema/bind.schema'
 import { structuredResponse } from '@util/common.util'
+import { setSecureCookie, SetSecureCookieConfig } from '@util/cookie.util'
 import { logger } from '@util/logger.util'
 import { FastifyReply, FastifyRequest } from 'fastify'
+import { omit } from 'lodash'
 
 /* TODO：新用户或已有账户绑定后
     1. 记录审计日志，区分新用户绑定和已有账户绑定
@@ -27,9 +29,31 @@ export const playerBindHandler = async (req: FastifyRequest<{ Body: PlayerBind }
                 .send(structuredResponse(false, responseCode, bindResult.message || 'message.bind.player_bind_failed'))
         }
 
+        if (
+            processPayload.type === 'existing' &&
+            bindResult.data &&
+            'sessionToken' in bindResult.data &&
+            bindResult.data.sessionToken
+        ) {
+            const cookieOptions: SetSecureCookieConfig = {
+                name: 'passport-session',
+                value: bindResult.data.sessionToken
+            }
+            setSecureCookie(reply, cookieOptions)
+
+            bindResult.data = omit(bindResult.data, ['sessionToken']) as Omit<typeof bindResult.data, 'sessionToken'> // 不返回 sessionToken 给客户端
+        }
+
         return reply
             .status(200)
-            .send(structuredResponse(true, 200, 'message.bind.player_bind_successful', bindResult.data || undefined))
+            .send(
+                structuredResponse(
+                    true,
+                    200,
+                    bindResult.message || 'message.bind.player_bind_successful',
+                    bindResult.data || {}
+                )
+            )
     } catch (error) {
         logger.error('controller/bind', 'Error processing player bind request', error)
         return reply.status(500).send(structuredResponse(false, 500, 'error.internal_server_error'))

@@ -1,4 +1,9 @@
-import { loginRequestHandler, logoutRequestHandler, registrationRequestsHandler } from '@controller/auth.controller'
+import {
+    fetchCurrentUserHandler,
+    loginRequestHandler,
+    logoutRequestHandler,
+    registrationRequestsHandler
+} from '@controller/auth.controller'
 import { sessionHook } from '@plugin/hook/session.hook'
 import { userLoginSchema, userLogoutSchema, userRegistrationSchema } from '@schema/auth.schema'
 import { FastifyInstance, FastifyPluginAsync, FastifyPluginOptions } from 'fastify'
@@ -16,4 +21,6 @@ export const authRouter: FastifyPluginAsync = async (fastify: FastifyInstance, _
 
     router.post('/logout', { schema: { body: userLogoutSchema } }, logoutRequestHandler)
     router.get('/logout', logoutRequestHandler)
+
+    router.get('/me', fetchCurrentUserHandler)
 }

@@ -13,7 +13,12 @@ import { minecraftAPIClient } from '@service/mojang.service'
 import { structuredReturn, waitMS } from '@util/common.util'
 import { logger } from '@util/logger.util'
 
-export const createPlayerWithUser = async (playerUUID: string, playerName: string, userId: string) => {
+export const createPlayerWithUser = async (
+    playerUUID: string,
+    playerName: string,
+    userId: string,
+    isPrimary?: boolean
+) => {
     logger.debug('service/player', 'Creating player service')
     try {
         // 1. 第一轮检查：名字是否被占用
@@ -41,7 +46,7 @@ export const createPlayerWithUser = async (playerUUID: string, playerName: strin
         }
 
         // 4. 确认名字安全，执行插入
-        const insertResult = await insertPlayer(playerUUID, playerName, userId)
+        const insertResult = await insertPlayer(playerUUID, playerName, userId, isPrimary)
         if (!insertResult.status || !insertResult.data)
             return structuredReturn(false, insertResult.code || 500, insertResult.message || 'Internal error')
 
@@ -162,7 +167,7 @@ export const fixDuplicatePlayerNames = async (players: Prisma.PlayerModel[]) => 
                     }
                 })
                 // 这里其实可以选择 continue 让循环继续，但为了严谨报错也行
-                return structuredReturn(false, 500, 'Player name depuplicated and fixed failed (API Error)')
+                return structuredReturn(false, 500, 'Player name deduplicated and fixed failed (API Error)')
             }
 
             // 如果名字没变，继续看下一个（或者结束）
@@ -184,7 +189,7 @@ export const fixDuplicatePlayerNames = async (players: Prisma.PlayerModel[]) => 
                         apiCode: code
                     }
                 })
-                return structuredReturn(false, 500, 'Player name depuplicated and fixed failed (DB Error)')
+                return structuredReturn(false, 500, 'Player name deduplicated and fixed failed (DB Error)')
             }
 
             AuditService.recordAudit({
