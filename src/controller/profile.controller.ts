@@ -1,4 +1,5 @@
 import { Player } from '@generated/prisma/browser'
+import { processPlayerChangePrimary } from '@processor/player.processor'
 import { findPlayer, findPlayerByUser } from '@service/player.service'
 import { objectToSnakeCase, structuredResponse } from '@util/common.util'
 import { logger } from '@util/logger.util'
@@ -36,7 +37,7 @@ export const fetchProfileHandler = async (
         if (findPlayerResult.data?.userId !== sessionData.user_id)
             return reply.status(400).send(structuredResponse(false, 400, 'message.auth.profile.forbidden'))
 
-        const excluded: (keyof Player)[] = ['userId', 'updatedAt', 'deletedAt']
+        const excluded = ['userId', 'updatedAt', 'deletedAt'] as const satisfies readonly (keyof Player)[]
         const safeProfiles = omit(findPlayerResult.data, excluded)
         const toSnakeCase = objectToSnakeCase(safeProfiles)
 
@@ -75,7 +76,7 @@ export const fetchProfileListHandler = async (req: FastifyRequest, reply: Fastif
                 .status(200)
                 .send(structuredResponse(true, 200, 'message.auth.profile.fetched', { profiles: [] }))
 
-        const excluded: (keyof Player)[] = ['userId', 'updatedAt', 'deletedAt']
+        const excluded = ['userId', 'updatedAt', 'deletedAt'] as const satisfies readonly (keyof Player)[]
         const safeProfiles = findResult.data.map((profile) => omit(profile, excluded))
         const toSnakeCase = objectToSnakeCase(safeProfiles)
         return reply
@@ -83,6 +84,34 @@ export const fetchProfileListHandler = async (req: FastifyRequest, reply: Fastif
             .send(structuredResponse(true, 200, 'message.auth.profile.fetched', { profiles: toSnakeCase }))
     } catch (error) {
         logger.error('controller/profile', 'Error processing profile fetch request', error)
+        return reply.status(500).send(structuredResponse(false, 500, 'error.internal_server_error'))
+    }
+}
+
+export const changePrimaryProfileHandler = async (
+    req: FastifyRequest<{ Body: { profileId: string } }>,
+    reply: FastifyReply
+) => {
+    logger.debug('controller/profile', 'Received profile change primary request', req.session?.token)
+    try {
+        const sessionData = req.session?.data
+        if (!req.session || !sessionData)
+            return reply.status(400).send(structuredResponse(false, 400, 'message.auth.profile.unauthorized'))
+
+        const profileId = req.body.profileId
+
+        const changePrimaryResult = await processPlayerChangePrimary(sessionData, profileId)
+        if (!changePrimaryResult.status) {
+            return reply
+                .status(changePrimaryResult.code)
+                .send(structuredResponse(false, 500, changePrimaryResult.message))
+        }
+
+        return reply
+            .status(200)
+            .send(structuredResponse(true, 200, 'message.auth.profile.primary_changed', changePrimaryResult.data))
+    } catch (error) {
+        logger.error('controller/profile', 'Error processing profile change primary request', error)
         return reply.status(500).send(structuredResponse(false, 500, 'error.internal_server_error'))
     }
 }

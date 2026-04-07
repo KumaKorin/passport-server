@@ -210,18 +210,39 @@ export const toSnakeCaseString = (str: string): string => {
         .toLowerCase()
 }
 
+type CamelToSnake<S extends string> = S extends `${infer First}${infer Rest}`
+    ? `${First extends Capitalize<First> ? (First extends Lowercase<First> ? First : `_${Lowercase<First>}`) : First}${CamelToSnake<Rest>}`
+    : S
+
+type StripLeadingUnderscore<S extends string> = S extends `_${infer R}` ? R : S
+
+export type Simplify<T> = { [KeyType in keyof T]: T[KeyType] } & {}
+
+export type SnakeCaseProps<T> = T extends Date | RegExp | Uint8Array | string | number | boolean | null | undefined
+    ? T
+    : T extends Array<infer U>
+      ? Simplify<SnakeCaseProps<U>>[]
+      : T extends object
+        ? Simplify<{
+              [K in keyof T as K extends string ? StripLeadingUnderscore<CamelToSnake<K>> : K]: SnakeCaseProps<T[K]>
+          }>
+        : T
+
 /**
  * 显式用具：递归将对象属性从驼峰转为下划线
  * 可用在 Controller 层特定组装逻辑
  */
+export const objectToSnakeCase = <T>(obj: T): SnakeCaseProps<T> => {
+    if (typeof obj !== 'object' || obj === null) return obj as unknown as SnakeCaseProps<T>
+    if (obj instanceof Date) return obj as unknown as SnakeCaseProps<T>
+    if (Array.isArray(obj)) return obj.map((item) => objectToSnakeCase(item)) as unknown as SnakeCaseProps<T>
 
-export const objectToSnakeCase = (obj: any): any => {
-    if (typeof obj !== 'object' || obj === null) return obj
-    if (obj instanceof Date) return obj
-    if (Array.isArray(obj)) return obj.map(objectToSnakeCase)
-
-    return Object.keys(obj).reduce((acc: Record<string, any>, key: string) => {
-        acc[toSnakeCaseString(key)] = objectToSnakeCase(obj[key])
-        return acc
-    }, {})
+    return Object.keys(obj as object).reduce(
+        (acc, key) => {
+            const snakeKey = toSnakeCaseString(key)
+            acc[snakeKey as keyof typeof acc] = objectToSnakeCase((obj as Record<string, unknown>)[key])
+            return acc
+        },
+        {} as Record<string, unknown>
+    ) as SnakeCaseProps<T>
 }
