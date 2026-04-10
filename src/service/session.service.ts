@@ -1,5 +1,6 @@
 import { cache } from '@repo/cache.repo'
 import { revokeIntrospectToken, updateIntrospectMapping } from '@service/introspect.service'
+import { findUserPrimaryPlayer } from '@service/player.service'
 import { findUser } from '@service/user.service'
 import { currentTimestamp, generateHex, structuredReturn } from '@util/common.util'
 import { appConfig } from '@util/getConfig.util'
@@ -86,7 +87,7 @@ export const generateSession = async (
 }
 
 export const findSessionData = async (sToken: string) => {
-    logger.debug('service/session', 'Finding session data', { sToken: sToken.slice(0, 8) + '*****' })
+    logger.debug('service/session', 'Finding session data')
 
     try {
         const tokenData = await cache.readCache<SessionData>(`session:${sToken}`)
@@ -96,6 +97,19 @@ export const findSessionData = async (sToken: string) => {
         if (current > tokenData.expire_at) return structuredReturn(false, 410, 'Session token has expired')
         let need_rotate = false
         if (tokenData.expire_at - current < SESSION_ROTATE_SECONDS) need_rotate = true
+
+        if (!tokenData.profile) {
+            const userPrimaryProfileResult = await findUserPrimaryPlayer(tokenData.user_id)
+            if (userPrimaryProfileResult.status && userPrimaryProfileResult.data) {
+                const profileData = {
+                    profile_uuid: userPrimaryProfileResult.data.uuid,
+                    profile_name: userPrimaryProfileResult.data.playerName,
+                    profile_scope: [],
+                    is_primary: userPrimaryProfileResult.data.isPrimary
+                } satisfies SessionData['profile']
+                tokenData.profile = profileData
+            }
+        }
 
         return structuredReturn(true, 200, 'Session token read successfully', { ...tokenData, need_rotate })
     } catch (err) {

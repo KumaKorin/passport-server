@@ -4,7 +4,7 @@ import { structuredResponse } from '@util/common.util'
 import { logger } from '@util/logger.util'
 import { FastifyReply, FastifyRequest } from 'fastify'
 
-/*
+/** 
 TODO: 设计一个基于HMAC和Ticket机制的Introspect流程，确保安全性和效率
  
 设计流程：App -(HMAC)-> PassportEndpoint -(Ticket)-> App -> User(With Ticket) -> PassportUserInterface -(Direct)-> App -(HMAC)-> PassportEndpoint(Introspect) -> App
@@ -18,6 +18,7 @@ TODO: 设计一个基于HMAC和Ticket机制的Introspect流程，确保安全性
 - Ticket应该有过期时间，并且只能使用一次，使用后立即失效
 - Introspect接口需要验证Ticket的有效性，并且只返回必要的用户信息，避免泄露敏感数据
 */
+
 export const introspectReadHandler = async (req: FastifyRequest, reply: FastifyReply) => {
     logger.info('controller/introspect', 'Introspect endpoint called')
 

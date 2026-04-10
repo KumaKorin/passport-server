@@ -40,10 +40,13 @@ export const fetchProfileHandler = async (
         const excluded = ['userId', 'updatedAt', 'deletedAt'] as const satisfies readonly (keyof Player)[]
         const safeProfiles = omit(findPlayerResult.data, excluded)
         const toSnakeCase = objectToSnakeCase(safeProfiles)
-
+        const playerWithStatus = {
+            ...toSnakeCase,
+            is_primary: findPlayerResult.data.isPrimary
+        }
         return reply
             .status(200)
-            .send(structuredResponse(true, 200, 'message.auth.profile.fetched', { profile: toSnakeCase }))
+            .send(structuredResponse(true, 200, 'message.auth.profile.fetched', { playerWithStatus }))
     } catch (error) {
         logger.error('controller/profile', 'Error processing profile fetch request', error)
         return reply.status(500).send(structuredResponse(false, 500, 'error.internal_server_error'))
@@ -78,7 +81,10 @@ export const fetchProfileListHandler = async (req: FastifyRequest, reply: Fastif
 
         const excluded = ['userId', 'updatedAt', 'deletedAt'] as const satisfies readonly (keyof Player)[]
         const safeProfiles = findResult.data.map((profile) => omit(profile, excluded))
-        const toSnakeCase = objectToSnakeCase(safeProfiles)
+        const profileWithStatus = safeProfiles.map((profile) => ({
+            ...profile
+        }))
+        const toSnakeCase = objectToSnakeCase(profileWithStatus)
         return reply
             .status(200)
             .send(structuredResponse(true, 200, 'message.auth.profile.fetched', { profiles: toSnakeCase }))
@@ -89,16 +95,16 @@ export const fetchProfileListHandler = async (req: FastifyRequest, reply: Fastif
 }
 
 export const changePrimaryProfileHandler = async (
-    req: FastifyRequest<{ Body: { profileId: string } }>,
+    req: FastifyRequest<{ Body: { profile_id: string } }>,
     reply: FastifyReply
 ) => {
-    logger.debug('controller/profile', 'Received profile change primary request', req.session?.token)
+    logger.debug('controller/profile', 'Received profile change primary request')
     try {
         const sessionData = req.session?.data
         if (!req.session || !sessionData)
             return reply.status(400).send(structuredResponse(false, 400, 'message.auth.profile.unauthorized'))
 
-        const profileId = req.body.profileId
+        const profileId = req.body.profile_id
 
         const changePrimaryResult = await processPlayerChangePrimary(sessionData, profileId)
         if (!changePrimaryResult.status) {

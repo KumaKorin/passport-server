@@ -117,6 +117,41 @@ export const readUser = async (identifier: 'username' | 'email' | 'id', value: s
     }
 }
 
+export const readUserWithProfiles = async (userId: string, sessionProfileUUID?: string) => {
+    logger.debug('repo/user', 'Reading user with primary and session profile', { userId, sessionProfileUUID })
+
+    try {
+        const playersWhere = sessionProfileUUID
+            ? {
+                  deletedAt: null,
+                  OR: [{ isPrimary: true }, { uuid: sessionProfileUUID }]
+              }
+            : {
+                  deletedAt: null,
+                  isPrimary: true
+              }
+
+        const user = await db.user.findFirst({
+            where: {
+                id: userId,
+                deletedAt: null
+            },
+            include: {
+                players: {
+                    where: playersWhere
+                }
+            }
+        })
+
+        if (!user) return structuredReturn(false, 404, 'User not found')
+
+        return structuredReturn(true, 200, 'User with profiles found successfully', user)
+    } catch (err) {
+        logger.error('repo/user', 'Error reading user with profiles', err)
+        return structuredReturn(false, 500, 'Error reading user with profiles')
+    }
+}
+
 export const readUserList = async (offset = 0, limit = 10) => {
     logger.debug('repo/user', 'Reading user list', { offset, limit })
 

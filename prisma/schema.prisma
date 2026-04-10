@@ -107,6 +107,11 @@ model AuditLog {
   player   Player? @relation(fields: [playerId], references: [uuid])
 }
 
+model SiteOptions {
+  key   String @id @unique
+  value String
+}
+
 // model Session {
 //   id String @id @default(uuid())
 

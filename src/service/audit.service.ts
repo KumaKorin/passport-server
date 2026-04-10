@@ -1,5 +1,6 @@
 import { insertAuditLog, readAuditLogByPlayer, readAuditLogByUser, readAuditLogList } from '@repo/audit.repo'
-import { AuditActionType } from 'src/types/audit.type'
+
+import { AuditActionType } from '../types/audit.type'
 
 interface AuditRecordData {
     action: AuditActionType

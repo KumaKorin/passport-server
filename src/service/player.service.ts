@@ -1,3 +1,5 @@
+// TODO: 此处应该加入一个检测玩家是否被封禁的功能，目前先全部标记为正常
+
 import { Player, Prisma } from '@generated/prisma/client'
 import {
     insertPlayer,
@@ -12,6 +14,7 @@ import { AuditService } from '@service/audit.service'
 import { minecraftAPIClient } from '@service/mojang.service'
 import { structuredReturn, waitMS } from '@util/common.util'
 import { logger } from '@util/logger.util'
+import { getPlayerAvatarUrl } from '@util/mcavatar.util'
 
 export const createPlayerWithUser = async (
     playerUUID: string,
@@ -78,7 +81,13 @@ export const findPlayerList = async (offset: number = 0, limit: number = 10) => 
         if (!playerListResult.status)
             return structuredReturn(false, playerListResult.code || 500, playerListResult.message || 'Internal error')
 
-        return structuredReturn(true, 200, 'Player list retrieved successfully', playerListResult.data)
+        const playerListWithAvatar = (playerListResult.data as Prisma.PlayerModel[]).map((player) => ({
+            ...player,
+            status: 'normal',
+            avatar: player.uuid ? getPlayerAvatarUrl(player.uuid) : null
+        }))
+
+        return structuredReturn(true, 200, 'Player list retrieved successfully', playerListWithAvatar)
     } catch (err) {
         logger.error('service/player', 'Error finding player list', err)
         return structuredReturn(false, 500, 'Error finding player list')
@@ -90,10 +99,16 @@ export const findPlayerByUser = async (userId: string) => {
     try {
         const findResult = await readPlayersByUserId(userId)
 
+        const playerWithAvatar = (findResult.data as Prisma.PlayerModel[]).map((player) => ({
+            ...player,
+            status: 'normal',
+            avatar: player.uuid ? getPlayerAvatarUrl(player.uuid) : null
+        }))
+
         if (!findResult.status && !findResult.data)
             return structuredReturn(false, 404, 'Player not found for the given user ID')
 
-        return structuredReturn(true, 200, 'Player retrieved successfully', findResult.data)
+        return structuredReturn(true, 200, 'Player retrieved successfully', playerWithAvatar)
     } catch (err) {
         logger.error('service/player', 'Error finding player by user ID', err)
         return structuredReturn(false, 500, 'Error finding player by user ID')
@@ -105,8 +120,14 @@ export const findPlayer = async (identifier: 'uuid' | 'playerName', value: strin
     try {
         const { status, code, message, data } = await readPlayer(identifier, value)
         if (!status && !data) return structuredReturn(false, code || 500, message || 'Internal error')
-
-        return structuredReturn(true, 200, 'Player retrieved successfully', data)
+        const playerWithAvatar = data
+            ? {
+                  ...data,
+                  avatar: data.uuid ? getPlayerAvatarUrl(data.uuid) : null,
+                  status: 'normal'
+              }
+            : null
+        return structuredReturn(true, 200, 'Player retrieved successfully', playerWithAvatar)
     } catch (err) {
         logger.error('service/player', 'Error finding player', err)
         return structuredReturn(false, 500, 'Error finding player')
@@ -231,5 +252,23 @@ export const findPlayerEmail = async (playerUUID: string) => {
     } catch (err) {
         logger.error('service/player', 'Error finding player email by player UUID', err)
         return structuredReturn(false, 500, 'Error finding player email by player UUID')
+    }
+}
+
+export const findUserPrimaryPlayer = async (userId: string) => {
+    logger.debug('service/player', 'Finding user primary player by user ID', { userId })
+    try {
+        const findResult = await readPlayersByUserId(userId)
+
+        if (!findResult.status && !findResult.data)
+            return structuredReturn(false, 404, 'Player not found for the given user ID')
+
+        const primaryPlayer = (findResult.data as Prisma.PlayerModel[]).find((player) => player.isPrimary)
+        if (!primaryPlayer) return structuredReturn(false, 404, 'Primary player not found for the given user ID')
+
+        return structuredReturn(true, 200, 'Primary player retrieved successfully', primaryPlayer)
+    } catch (err) {
+        logger.error('service/player', 'Error finding user primary player by user ID', err)
+        return structuredReturn(false, 500, 'Error finding user primary player by user ID')
     }
 }

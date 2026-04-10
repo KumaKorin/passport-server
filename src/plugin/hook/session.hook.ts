@@ -1,6 +1,6 @@
 import { findSessionData, revokeSessionToken, rotateSessionToken } from '@service/session.service'
 import { currentTimestamp } from '@util/common.util'
-import { readSecureCookie, setSecureCookie, SetSecureCookieConfig } from '@util/cookie.util'
+import { clearSecureCookie, readSecureCookie, setSecureCookie, SetSecureCookieConfig } from '@util/cookie.util'
 import { logger } from '@util/logger.util'
 import { FastifyReply, FastifyRequest } from 'fastify'
 
@@ -10,7 +10,7 @@ export const sessionHook = async (req: FastifyRequest, reply: FastifyReply) => {
     const sessionCookie = readSecureCookie(req, 'passport-session')
 
     if (!sessionCookie) {
-        reply.clearCookie('passport-session', { path: '/' })
+        clearSecureCookie(reply, { name: 'passport-session' })
         req.session = undefined
         return
     }
@@ -20,7 +20,7 @@ export const sessionHook = async (req: FastifyRequest, reply: FastifyReply) => {
 
     // 若获取失败或无数据则清除 Session
     if (!status || !data) {
-        reply.clearCookie('passport-session', { path: '/' })
+        clearSecureCookie(reply, { name: 'passport-session' })
         await revokeSessionToken(sessionCookie)
         req.session = undefined
         return
@@ -28,7 +28,7 @@ export const sessionHook = async (req: FastifyRequest, reply: FastifyReply) => {
 
     // 如果session过期则清除session
     if (currentTimestamp() > data.expire_at) {
-        reply.clearCookie('passport-session', { path: '/' })
+        clearSecureCookie(reply, { name: 'passport-session' })
         await revokeSessionToken(sessionCookie)
         req.session = undefined
         return

@@ -1,5 +1,5 @@
 import { Prisma } from '@generated/prisma/client'
-import { insertUser, readUser, readUserList, updateUser } from '@repo/user.repo'
+import { insertUser, readUser, readUserList, readUserWithProfiles, updateUser } from '@repo/user.repo'
 import { UserRegistrationData } from '@schema/auth.schema'
 import { checkPasswd, hashPasswd } from '@service/passwd.service'
 import { generateHex, isEmail, structuredReturn } from '@util/common.util'
@@ -59,6 +59,24 @@ export const findUser = async (identifier: 'email' | 'username' | 'id', value: s
     } catch (err) {
         logger.error('service/user', 'Error finding user', err)
         return structuredReturn(false, 500, 'Error finding user')
+    }
+}
+
+export const findUserWithProfiles = async (userId: string, sessionProfileUUID?: string) => {
+    logger.debug('service/user', 'Finding user with related profiles', { userId, sessionProfileUUID })
+
+    try {
+        const user = await readUserWithProfiles(userId, sessionProfileUUID)
+        if (!user.status || !user.data)
+            return structuredReturn(false, user.code || 500, user.message || 'Internal error')
+
+        const sensitive = ['password'] as const satisfies readonly (keyof Prisma.UserModel)[]
+        const safeUser = omit(user.data, sensitive)
+
+        return structuredReturn(true, 200, 'User with related profiles retrieved successfully', safeUser)
+    } catch (err) {
+        logger.error('service/user', 'Error finding user with related profiles', err)
+        return structuredReturn(false, 500, 'Error finding user with related profiles')
     }
 }
 
@@ -182,7 +200,7 @@ export const generateUsername = async () => {
         if (!hexGenerateResult.status || !hexGenerateResult.data)
             return structuredReturn(false, 500, 'Failed to generate username')
 
-        const userName = `miao_${hexGenerateResult.data}`
+        const userName = `${hexGenerateResult.data}`
         const checkIfExist = await readUser('username', userName)
 
         if (checkIfExist.status && checkIfExist.data) continue

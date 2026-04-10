@@ -1,13 +1,23 @@
 import z from 'zod'
 
-export const listProfileRouteSchema = z
-    .object({
-        uuid: z.string(),
-        player_name: z.string(),
-        role: z.enum(['user', 'admin']),
-        is_primary: z.boolean(),
-        created_at: z.date()
-    })
-    .array()
+const profileItemSchema = z.object({
+    uuid: z.string(),
+    player_name: z.string(),
+    role: z.string(),
+    is_primary: z.boolean(),
+    created_at: z.string(),
+    status: z.string(),
+    avatar: z.string().url()
+})
 
-export type ListProfileResponseData = z.infer<typeof listProfileRouteSchema>
+export const profileListResponseSchema = z.object({
+    profiles: z.array(profileItemSchema)
+})
+
+export type ProfileListResponse = z.infer<typeof profileListResponseSchema>
+
+export const profileDetailResponseSchema = z.object({
+    profileItemSchema
+})
+
+export type ProfileDetailResponse = z.infer<typeof profileDetailResponseSchema>

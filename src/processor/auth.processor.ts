@@ -1,15 +1,17 @@
+import { User } from '@generated/prisma/client'
 import { processSessionGeneration } from '@processor/session.processor'
 import { UserRegistrationData } from '@schema/auth.schema'
 import { verifyPasswd } from '@service/auth.service'
 import { sendEmail, sendOTPEmail, verifyOTP } from '@service/mailer.service'
 import { checkPasswd } from '@service/passwd.service'
 import { findPlayer } from '@service/player.service'
-import { updateSession } from '@service/session.service'
+import { SessionData, updateSession } from '@service/session.service'
 import { findTicket, updateTicketData } from '@service/ticket.service'
-import { createUser, findUser, generateUsername } from '@service/user.service'
+import { createUser, findUser, findUserWithProfiles, generateUsername } from '@service/user.service'
 import emailTemplates from '@template/mailTemplates'
-import { structuredReturn } from '@util/common.util'
+import { objectToSnakeCase, structuredReturn } from '@util/common.util'
 import { logger } from '@util/logger.util'
+import { getPlayerAvatarUrl } from '@util/mcavatar.util'
 import { omit } from 'lodash'
 
 //==========================================================================================
@@ -147,5 +149,75 @@ export const processProfileSelect = async (profileId: string, ticket: string, se
     } catch (error) {
         logger.error('processor/bind', 'Error processing profile select', error)
         return structuredReturn(false, 500, 'Error processing profile select')
+    }
+}
+
+export const processReadCurrent = async (session: SessionData) => {
+    logger.debug('processor/auth', 'Processing read current user', { session })
+    try {
+        const excluded: (keyof User)[] = ['updatedAt', 'deletedAt']
+        const userId = session.user_id
+        const sessionProfileUUID = session.profile?.profile_uuid
+
+        // 1. 一次查询用户 + 相关 profile（primary + session profile）
+        const readResult = await findUserWithProfiles(userId, sessionProfileUUID)
+        if (!readResult.status || !readResult.data)
+            return structuredReturn(
+                false,
+                readResult.code || 500,
+                readResult.message || 'Error retrieving user information'
+            )
+
+        const { players = [], ...userInfo } = readResult.data as { players?: Array<Record<string, unknown>> }
+        const safeUserData = omit(userInfo, excluded)
+
+        const safeProfiles = players.map((profile) => {
+            const sanitizedProfile = omit(profile, ['updatedAt', 'deletedAt']) as Record<string, unknown> & {
+                uuid?: string
+                isPrimary?: boolean
+            }
+
+            return {
+                ...sanitizedProfile,
+                avatar:
+                    typeof sanitizedProfile.uuid === 'string'
+                        ? getPlayerAvatarUrl(sanitizedProfile.uuid as string)
+                        : null
+            }
+        })
+        const primaryProfile = safeProfiles.find((profile) => profile.isPrimary)
+
+        if (!primaryProfile) {
+            logger.warn('processor/auth', `Primary profile not found for user ${userId}`)
+        }
+
+        // 2. 组装 session.profile
+        let sessionData = {
+            is_primary: session.is_primary,
+            profile: {}
+        }
+
+        if (sessionProfileUUID) {
+            const selectedProfile = safeProfiles.find((profile) => profile.uuid === sessionProfileUUID)
+            if (selectedProfile) {
+                sessionData.profile = selectedProfile
+            } else {
+                logger.warn('processor/auth', `Session profile ${sessionProfileUUID} not found for user ${userId}`)
+            }
+        }
+
+        // 3. 构造最终返回的数据结构
+        const finalData = {
+            ...safeUserData,
+            session: sessionData,
+            primary_profile: primaryProfile || null
+        }
+
+        const toSnakeCase = objectToSnakeCase(finalData)
+
+        return structuredReturn(true, 200, 'Current user information retrieved successfully', toSnakeCase)
+    } catch (error) {
+        logger.error('processor/auth', 'Error processing read current user', error)
+        return structuredReturn(false, 500, 'Error processing read current user')
     }
 }

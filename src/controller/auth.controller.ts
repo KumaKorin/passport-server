@@ -1,5 +1,4 @@
-import { User } from '@generated/prisma/browser'
-import { processUserLogin, processUserRegister } from '@processor/auth.processor'
+import { processReadCurrent, processUserLogin, processUserRegister } from '@processor/auth.processor'
 import { processProfileSelect } from '@processor/auth.processor'
 import { ProfileSelectRequest, UserLogin, UserLogout, UserRegistration } from '@schema/auth.schema'
 import { AuditService } from '@service/audit.service'
@@ -7,12 +6,10 @@ import { checkPasswd } from '@service/passwd.service'
 import { findPlayerByUser } from '@service/player.service'
 import { revokeAllSession, revokeSessionToken } from '@service/session.service'
 import { findTicket } from '@service/ticket.service'
-import { findUser } from '@service/user.service'
 import { isEmail, objectToSnakeCase, structuredResponse } from '@util/common.util'
 import { setSecureCookie, SetSecureCookieConfig } from '@util/cookie.util'
 import { logger } from '@util/logger.util'
 import { FastifyReply, FastifyRequest } from 'fastify'
-import { omit } from 'lodash'
 
 export const registrationRequestsHandler = async (
     req: FastifyRequest<{ Body: UserRegistration }>,
@@ -111,8 +108,9 @@ export const loginRequestHandler = async (req: FastifyRequest<{ Body: UserLogin 
 
         setSecureCookie(reply, cookieOptions)
         const safeReturn = { user: result.data!.user, session: safeSession }
+        const toSnakeCase = objectToSnakeCase(safeReturn)
 
-        return reply.status(200).send(structuredResponse(true, 200, 'message.auth.login.success', safeReturn))
+        return reply.status(200).send(structuredResponse(true, 200, 'message.auth.login.success', toSnakeCase))
     } catch (error) {
         logger.error('controller/auth', 'Error processing user login request', error)
         return reply.status(500).send(structuredResponse(false, 500, 'error.internal_server_error'))
@@ -236,19 +234,13 @@ export const fetchCurrentUserHandler = async (req: FastifyRequest, reply: Fastif
         const userId = req.session?.data.user_id
         if (!userId) return reply.status(400).send(structuredResponse(false, 400, 'message.auth.profile.unauthorized'))
 
-        const readResult = await findUser('id', userId)
-        if (readResult.code === 404)
-            return reply.status(400).send(structuredResponse(false, 400, 'message.auth.profile.no_profiles_found'))
+        const processResult = await processReadCurrent(req.session.data)
+        if (!processResult.status || !processResult.data)
+            return reply.status(500).send(structuredResponse(false, 500, 'message.auth.current_user_fetch_failed'))
 
-        if (!readResult.status)
-            return reply.status(500).send(structuredResponse(false, 500, 'message.auth.profile.fetch_failed'))
-
-        const excluded: (keyof User)[] = ['updatedAt', 'deletedAt']
-        const safeData = omit(readResult.data, excluded)
-
-        const toSnakeCase = objectToSnakeCase(safeData)
-
-        return reply.status(200).send(structuredResponse(true, 200, 'message.auth.current_user_fetched', toSnakeCase))
+        return reply
+            .status(200)
+            .send(structuredResponse(true, 200, 'message.auth.current_user_fetched', processResult.data))
     } catch (error) {
         logger.error('controller/auth', 'Error processing fetch current user request', error)
         return reply.status(500).send(structuredResponse(false, 500, 'error.internal_server_error'))
