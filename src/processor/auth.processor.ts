@@ -1,13 +1,20 @@
 import { User } from '@generated/prisma/client'
 import { processSessionGeneration } from '@processor/session.processor'
 import { UserRegistrationData } from '@schema/auth.schema'
-import { verifyPasswd } from '@service/auth.service'
-import { sendEmail, sendOTPEmail, verifyOTP } from '@service/mailer.service'
+import { updateUserPasswd, verifyPasswd } from '@service/auth.service'
+import { sendEmail, sendNotificationEmail, sendOTPEmail, verifyOTP } from '@service/mailer.service'
 import { checkPasswd } from '@service/passwd.service'
 import { findPlayer } from '@service/player.service'
 import { SessionData, updateSession } from '@service/session.service'
 import { findTicket, updateTicketData } from '@service/ticket.service'
-import { createUser, findUser, findUserWithProfiles, generateUsername } from '@service/user.service'
+import {
+    createUser,
+    findUser,
+    findUserEmail,
+    findUserWithProfiles,
+    generateUsername,
+    updateUserSettings
+} from '@service/user.service'
 import emailTemplates from '@template/mailTemplates'
 import { objectToSnakeCase, omitDeepKeys, structuredReturn } from '@util/common.util'
 import { logger } from '@util/logger.util'
@@ -218,5 +225,124 @@ export const processReadCurrent = async (session: SessionData) => {
     } catch (error) {
         logger.error('processor/auth', 'Error processing read current user', error)
         return structuredReturn(false, 500, 'Error processing read current user')
+    }
+}
+
+export const processUserEmailChange = async (userId: string, newEmail: string, OTP?: string) => {
+    logger.debug('processor/auth', 'Processing user email change', { userId, newEmail })
+
+    try {
+        if (!OTP) {
+            const sendResult = await sendOTPEmail(newEmail, 'email_change', 10, 4)
+            if (!sendResult.status)
+                return structuredReturn(false, sendResult.code || 500, sendResult.message || 'Error sending OTP email')
+            return structuredReturn(true, 200, 'OTP sent successfully', { OTP: 'sent' })
+        }
+
+        const checkOTPResult = await verifyOTP(newEmail, 'email_change', OTP)
+        if (!checkOTPResult.status)
+            return structuredReturn(false, checkOTPResult.code || 500, checkOTPResult.message || 'Invalid OTP')
+
+        const findUserEmailResult = await findUserEmail(userId)
+        if (!findUserEmailResult.status || !findUserEmailResult.data) {
+            logger.warn('processor/auth', 'Failed to find user email for notification', { userId })
+        } else {
+            const notificationResult = await sendNotificationEmail(findUserEmailResult.data, 'email_changed')
+            if (!notificationResult.status)
+                logger.warn('processor/auth', 'Failed to send email change notification email', notificationResult)
+        }
+
+        const updateResult = await updateUserSettings(userId, { email: newEmail })
+        if (!updateResult.status)
+            return structuredReturn(false, updateResult.code || 500, updateResult.message || 'Error updating email')
+
+        return structuredReturn(true, 200, 'Email updated successfully')
+    } catch (error) {
+        logger.error('processor/auth', 'Error processing user email change', error)
+        return structuredReturn(false, 500, 'Error processing user email change')
+    }
+}
+
+export const processUserUpdate = async (
+    userId: string,
+    updateData: Partial<{ email: string; password: string; display_name: string }>,
+    credentials?: Partial<{ OTP: string; password: string }>
+) => {
+    logger.debug('processor/auth', 'Processing user update', {
+        userId,
+        updateData: omitDeepKeys(updateData, ['password'])
+    })
+    try {
+        const fieldsToUpdate = [
+            typeof updateData.password === 'string' ? 'password' : null,
+            typeof updateData.email === 'string' ? 'email' : null,
+            typeof updateData.display_name === 'string' ? 'displayName' : null
+        ].filter((field): field is 'password' | 'email' | 'displayName' => field !== null)
+
+        if (fieldsToUpdate.length === 0) {
+            return structuredReturn(false, 400, 'No valid fields to update')
+        }
+
+        if (fieldsToUpdate.length > 1) {
+            return structuredReturn(false, 400, 'Only one field can be updated at a time')
+        }
+
+        const fieldThatNeedsPassword = ['email', 'password']
+        const isUpdateNeedCurrentPasswd = fieldsToUpdate.some((field) => fieldThatNeedsPassword.includes(field))
+
+        if (isUpdateNeedCurrentPasswd) {
+            if (!credentials?.password)
+                return structuredReturn(false, 400, 'Current password is required to update email or password')
+
+            const verifyPasswdResult = await verifyPasswd('id', userId, credentials.password)
+            if (!verifyPasswdResult.status || !verifyPasswdResult.data?.compare)
+                return structuredReturn(false, 400, 'Invalid current password')
+        }
+
+        if (updateData.password) {
+            const checkPasswdResult = await checkPasswd(updateData.password)
+            if (!checkPasswdResult.status)
+                return structuredReturn(
+                    false,
+                    checkPasswdResult.code || 500,
+                    checkPasswdResult.message || 'Invalid password'
+                )
+
+            const userPasswdUpdateResult = await updateUserPasswd('id', userId, updateData.password)
+            if (!userPasswdUpdateResult.status)
+                return structuredReturn(
+                    false,
+                    userPasswdUpdateResult.code || 500,
+                    userPasswdUpdateResult.message || 'Error updating password'
+                )
+        }
+
+        if (updateData.email) {
+            const processResult = await processUserEmailChange(userId, updateData.email, credentials?.OTP)
+            if (!processResult.status)
+                return structuredReturn(
+                    false,
+                    processResult.code || 500,
+                    processResult.message || 'Error updating email'
+                )
+            if (processResult.data?.OTP === 'sent') return processResult
+        }
+
+        if (updateData.display_name) {
+            const userDisplayNameUpdateResult = await updateUserSettings(userId, {
+                displayName: updateData.display_name
+            })
+            if (!userDisplayNameUpdateResult.status)
+                return structuredReturn(
+                    false,
+                    userDisplayNameUpdateResult.code || 500,
+                    userDisplayNameUpdateResult.message || 'Error updating display name'
+                )
+        }
+
+        return structuredReturn(true, 200, 'User updated successfully')
+    } catch (error) {
+        logger.error('processor/auth', 'Error processing user update', error)
+        return structuredReturn(false, 500, 'Error processing user update')
     }
 }
