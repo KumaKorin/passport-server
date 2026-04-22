@@ -170,6 +170,7 @@ export const findUserList = async (offset: number = 0, limit: number = 10) => {
     logger.debug('service/user', 'Finding user list', { offset, limit })
 
     try {
+        if (limit > 100) return structuredReturn(false, 400, 'Limit cannot exceed 100')
         const userList = await readUserList(offset, limit)
         return userList
     } catch (err) {
@@ -197,7 +198,7 @@ export const findUserEmail = async (uId: string) => {
 
 export const generateUsername = async () => {
     for (let attempt = 0; attempt < 32; attempt++) {
-        const hexGenerateResult = await generateHex(8)
+        const hexGenerateResult = generateHex(8)
         if (!hexGenerateResult.status || !hexGenerateResult.data)
             return structuredReturn(false, 500, 'Failed to generate username')
 
