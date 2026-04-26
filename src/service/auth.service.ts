@@ -1,4 +1,4 @@
-import { isUserRegistrable, updateUser } from '@repo/user.repo'
+import { isUserRegistrable, updateUser } from '@repo/user.legacy.repo'
 import { checkPasswd, hashPasswd } from '@service/passwd.service'
 import { findUserPasswd } from '@service/user.service'
 import { isEmail, randomDelay, structuredReturn } from '@util/common.util'

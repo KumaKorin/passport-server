@@ -1,0 +1,106 @@
+import { ProfileUpdateInput } from '@generated/prisma/models'
+import { db } from '@repo/index.repo'
+import { repoErrorHandler, structuredReturn } from '@util/common.util'
+import { logger } from '@util/logger.util'
+
+export const insertProfile = async (userId: string, playerId: string, isPrimary: boolean) => {
+    logger.debug('repo/profile', 'Inserting profile', { userId, playerId, isPrimary })
+    try {
+        const profile = await db.profile.create({
+            data: {
+                isPrimary: isPrimary,
+                user: { connect: { id: userId } },
+                player: { connect: { id: playerId } }
+            }
+        })
+
+        logger.debug('repo/profile', 'Profile inserted successfully', { profile })
+        return structuredReturn(true, 200, 'Profile inserted successfully', profile)
+    } catch (error) {
+        return repoErrorHandler(error, 'repo/profile', 'Error inserting profile')
+    }
+}
+
+export const deleteProfile = async (profileId: string) => {
+    logger.debug('repo/profile', 'Deleting profile', { profileId })
+    try {
+        await db.profile.update({
+            where: {
+                id: profileId
+            },
+            data: {
+                playerId: null,
+                deletedAt: new Date()
+            }
+        })
+        logger.debug('repo/profile', 'Profile deleted successfully', { profileId })
+        return structuredReturn(true, 200, 'Profile deleted successfully')
+    } catch (error) {
+        return repoErrorHandler(error, 'repo/profile', 'Error deleting profile')
+    }
+}
+
+interface ProfileUpdatePatch {
+    userId?: string
+    playerId?: string
+    isPrimary?: boolean
+}
+
+export const updateProfile = async (profileId: string, patch: ProfileUpdatePatch) => {
+    logger.debug('repo/profile', 'Updating profile', { profileId, patch })
+
+    const { userId, playerId, isPrimary } = patch
+
+    const dataToUpdate = {
+        ...(isPrimary !== undefined && { isPrimary }),
+        ...(userId != null && { user: { connect: { id: userId } } }),
+        ...(playerId != null && { player: { connect: { id: playerId } } })
+    } satisfies ProfileUpdateInput
+
+    if (Object.keys(dataToUpdate).length === 0) return structuredReturn(false, 400, 'No valid fields to update')
+
+    try {
+        const profile = await db.profile.update({
+            where: { id: profileId },
+            data: { ...dataToUpdate }
+        })
+        logger.debug('repo/profile', 'Profile updated successfully', { profile })
+        return structuredReturn(true, 200, 'Profile updated successfully', profile)
+    } catch (error) {
+        return repoErrorHandler(error, 'repo/profile', 'Error updating profile')
+    }
+}
+
+export const readProfile = async (identifier: 'id' | 'playerId', value: string) => {
+    logger.debug('repo/profile', 'Reading profile', { identifier, value })
+    try {
+        const whereField = identifier === 'id' ? { id: value } : { playerId: value }
+
+        const profile = await db.profile.findUnique({
+            where: {
+                ...whereField
+            }
+        })
+        if (!profile) return structuredReturn(false, 404, 'Profile not found')
+        return structuredReturn(true, 200, 'Profile found successfully', profile)
+    } catch (error) {
+        return repoErrorHandler(error, 'repo/profile', 'Error reading profile')
+    }
+}
+
+export const readProfilesByUserId = async (userId: string) => {
+    logger.debug('repo/profile', 'Reading profiles by userId', { userId })
+    try {
+        const profiles = await db.profile.findMany({
+            where: {
+                userId: userId,
+                deletedAt: null
+            }
+        })
+        if (!profiles || profiles.length === 0) return structuredReturn(false, 404, 'No profiles found for this user')
+
+        return structuredReturn(true, 200, 'Profiles found successfully', profiles)
+    } catch (error) {
+        return repoErrorHandler(error, 'repo/profile', 'Error reading profiles by userId')
+    }
+}

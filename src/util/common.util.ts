@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /* eslint-disable unused-imports/no-unused-vars */
+import { PrismaClientKnownRequestError } from '@prisma/client/runtime/client'
 import { logger } from '@util/logger.util'
 import crypto, { randomInt } from 'crypto'
 
@@ -279,4 +280,27 @@ export function omitDeepKeys<T, K extends readonly PropertyKey[]>(
 export const convertToNumber = (value: any): number | null => {
     const num = Number(value)
     return isNaN(num) ? null : num
+}
+
+export const repoErrorHandler = (
+    error: unknown,
+    context: string,
+    fallbackMessage: string
+): ReturnType<typeof structuredReturn> => {
+    if (error instanceof PrismaClientKnownRequestError) {
+        switch (error.code) {
+            case 'P2025':
+                logger.error(context, 'PrismaError: Resource not found', { code: 404 })
+                return structuredReturn(false, 404, 'Resource not found')
+            case 'P2002':
+                logger.error(context, 'PrismaError: Unique constraint violation', { code: 409 })
+                return structuredReturn(false, 409, 'Unique constraint violation')
+            default:
+                logger.error(context, 'PrismaError: Unknown error', { code: error.code })
+                return structuredReturn(false, 500, `Prisma error with code ${error.code}`)
+        }
+    }
+
+    logger.error(context, `PrismaError: Unknown error: ${fallbackMessage}`, { code: 500, error })
+    return structuredReturn(false, 500, fallbackMessage)
 }

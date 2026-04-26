@@ -1,6 +1,6 @@
 import { Prisma } from '@generated/prisma/client'
 import { UserUpdateInput } from '@generated/prisma/models'
-import { insertUser, readUser, readUserList, readUserWithProfiles, updateUser } from '@repo/user.repo'
+import { insertUser, readUser, readUserList, readUserWithProfiles, updateUser } from '@repo/user.legacy.repo'
 import { UserRegistrationData } from '@schema/auth.schema'
 import { checkPasswd, hashPasswd } from '@service/passwd.service'
 import { generateHex, isEmail, omitDeepKeys, structuredReturn } from '@util/common.util'

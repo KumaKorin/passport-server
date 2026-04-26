@@ -186,3 +186,35 @@ export const transferAppOwnership = async (appId: string, newOwnerUserId: string
 }
 
 // TODO：实现 ROTATE 函数，允许重置 SECRET、 实现 App Scope 功能，可以设置一些 Set 去预定义某些能力，例如 profile:read、audit:read 等等。
+
+export const rotateAppSecret = async (appId: string) => {
+    logger.debug('service/apps', 'rotating app secret', { appId })
+    try {
+        const appResult = await readApp('id', appId)
+        if (!appResult.status || !appResult.data) return structuredReturn(false, appResult.code, appResult.message)
+
+        const secretKeyResult = generateHex(32)
+        if (!secretKeyResult.status || !secretKeyResult.data) {
+            logger.error('repo/apps', 'Error generating new secret key', { error: secretKeyResult })
+            return structuredReturn(false, 500, 'Error generating new secret key')
+        }
+
+        const updateResult = await updateApp(appId, { secret: secretKeyResult.data })
+        if (!updateResult.status) {
+            logger.error('service/apps', 'failed to rotate app secret', { appId })
+            return structuredReturn(false, 500, 'Failed to rotate app secret')
+        }
+
+        const cacheDeleteResult = await cache.removeCache(`app:${appId}:secret`)
+        if (!cacheDeleteResult)
+            logger.error('service/apps', 'failed to delete app secret cache after rotation', { appId })
+
+        return structuredReturn(true, 200, 'App secret rotated successfully', {
+            appId,
+            newSecret: secretKeyResult.data
+        })
+    } catch (error) {
+        logger.error('service/apps', 'error rotating app secret', { appId, error })
+        return structuredReturn(false, 500, 'Internal server error')
+    }
+}

@@ -23,8 +23,8 @@ enum UserStatus {
 enum UserGlobalRole {
   MEMBER
   MODERATOR
-  ADMIN
-  GLOBAL_ADMIN
+  STAFF
+  OWNER
 }
 
 // !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
@@ -45,8 +45,6 @@ model User {
 
   password String
 
-  players Player[]
-
   createdAt   DateTime  @default(now()) @map("created_at")
   updatedAt   DateTime  @updatedAt @map("updated_at")
   lastLoginAt DateTime? @map("last_login_at")
@@ -54,7 +52,8 @@ model User {
 
   auditLogs          AuditLog[]
   userAuthorizedApps UserAuthorizedApp[]
-  ownedApps          Apps[]
+  ownedApps          App[]
+  profiles           Profile[]
 
   @@index([email], name: "idx_user_email")
   @@index([username], name: "idx_user_username")
@@ -64,34 +63,26 @@ model User {
 enum PlayerRole {
   MEMBER
   MODERATOR
-  ADMIN
-  SUPER_ADMIN
+  STAFF
+  OWNER
 }
 
 model Player {
-  uuid       String @id
+  id String @id @default(uuid())
+
+  uuid       String @unique
   playerName String @map("player_name")
 
-  role      PlayerRole @default(MEMBER)
-  isPrimary Boolean    @default(false) @map("is_primary")
+  role PlayerRole @default(MEMBER)
 
   createdAt DateTime  @default(now()) @map("created_at")
   updatedAt DateTime  @updatedAt @map("updated_at")
   deletedAt DateTime? @map("deleted_at")
 
-  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
-  userId    String     @map("user_id")
-  auditLogs AuditLog[]
+  profile Profile?
 
   @@index([playerName], name: "idx_player_name")
-  @@index([userId], name: "idx_player_user_id")
   @@map("players")
-}
-
-enum SessionStatus {
-  ACTIVE
-  EXPIRED
-  REVOKED
 }
 
 model AuditLog {
@@ -107,18 +98,11 @@ model AuditLog {
   userId String? @map("user_id")
   user   User?   @relation(fields: [userId], references: [id])
 
-  playerId String? @map("player_id")
-  player   Player? @relation(fields: [playerId], references: [uuid])
+  profileId String?  @map("profile_id")
+  profile   Profile? @relation(fields: [profileId], references: [id])
 
   @@map("audit_logs")
 }
-
-// model SiteOptions {
-//   key   String @id
-//   value String
-
-//   @@map("site_options")
-// }
 
 enum AppStatus {
   ACTIVE
@@ -127,7 +111,7 @@ enum AppStatus {
   DELETED
 }
 
-model Apps {
+model App {
   status AppStatus @default(ACTIVE)
 
   id     String @id @default(uuid())
@@ -141,6 +125,9 @@ model Apps {
   appIconURL String? @map("icon_url")
   appURL     String? @map("app_url")
 
+  // 现阶段暂不实现
+  // pairwise Boolean @default(false) @map("pairwise")
+
   createdAt DateTime  @default(now()) @map("created_at")
   updatedAt DateTime  @updatedAt @map("updated_at")
   deletedAt DateTime? @map("deleted_at")
@@ -148,49 +135,67 @@ model Apps {
   createdByUserId String? @map("owner_id")
   createdBy       User?   @relation(fields: [createdByUserId], references: [id])
 
-  userAuthorizedApps UserAuthorizedApp[]
+  userAuthorizedApps    UserAuthorizedApp[]
+  profileAuthorizedApps ProfileAuthorizedApp[]
 
   @@index([name], name: "idx_app_name")
   @@map("apps")
 }
 
-model UserAuthorizedApp {
+model Profile {
   id String @id @default(uuid())
 
-  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id])
   userId String @map("user_id")
 
-  app   Apps   @relation(fields: [appId], references: [id], onDelete: Cascade)
-  appId String @map("app_id")
+  player   Player? @relation(fields: [playerId], references: [id])
+  playerId String? @unique @map("player_id")
+
+  isPrimary Boolean @default(false) @map("is_primary")
 
   createdAt DateTime  @default(now()) @map("created_at")
   updatedAt DateTime  @updatedAt @map("updated_at")
   deletedAt DateTime? @map("deleted_at")
 
+  auditLogs             AuditLog[]
+  profileAuthorizedApps ProfileAuthorizedApp[]
+
+  @@map("profiles")
+}
+
+model SiteOptions {
+  key   String @id
+  value String
+
+  @@map("site_options")
+}
+
+model UserAuthorizedApp {
+  user   User   @relation(fields: [userId], references: [id])
+  userId String @map("user_id")
+
+  app   App    @relation(fields: [appId], references: [id])
+  appId String @map("app_id")
+
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@id([userId, appId])
   @@index([userId], name: "idx_user_authorized_app_user_id")
   @@index([appId], name: "idx_user_authorized_app_app_id")
   @@map("user_authorized_apps")
 }
 
-// model Session {
-//   id String @id @default(uuid())
+model ProfileAuthorizedApp {
+  profile   Profile @relation(fields: [profileId], references: [id])
+  profileId String  @map("profile_id")
 
-//   status      SessionStatus @default(ACTIVE)
-//   sessionHash String        @unique @map("session_hash")
+  app   App    @relation(fields: [appId], references: [id])
+  appId String @map("app_id")
 
-//   user   User   @relation(fields: [userId], references: [id])
-//   userId String
+  createdAt DateTime @default(now()) @map("created_at")
 
-//   associatedPlayer     Player? @relation(fields: [associatedPlayerUuid], references: [uuid])
-//   associatedPlayerUuid String? @map("associated_player_uuid")
-
-//   ipAddress String? @map("ip_address")
-//   userAgent String? @map("user_agent")
-
-//   expiresAt DateTime @map("expires_at")
-//   createdAt DateTime @default(now()) @map("created_at")
-//   updatedAt DateTime @updatedAt @map("updated_at")
-
-//   @@index([userId], name: "idx_session_user_id")
-//   @@index([associatedPlayerUuid], name: "idx_session_associated_player_uuid")
-// }
+  @@id([profileId, appId])
+  @@index([profileId], name: "idx_profile_authorized_app_profile_id")
+  @@index([appId], name: "idx_profile_authorized_app_app_id")
+  @@map("profile_authorized_apps")
+}
