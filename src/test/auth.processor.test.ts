@@ -1,7 +1,7 @@
 import { processUserUpdate } from '@processor/auth.processor'
 import { updateUserPasswd, verifyPasswd } from '@service/auth.service'
 import { sendNotificationEmail, verifyOTP } from '@service/mailer.service'
-import { findUser, findUserEmail, updateUserSettings } from '@service/user.service'
+import { findUser, findUserEmail, updateUserSettings } from '@service/user.legacy.service'
 import { isEmail, structuredReturn } from '@util/common.util'
 
 jest.mock('@service/auth.service', () => ({

@@ -4,7 +4,7 @@ import { UserRegistrationData } from '@schema/auth.schema'
 import { updateUserPasswd, verifyPasswd } from '@service/auth.service'
 import { sendEmail, sendNotificationEmail, sendOTPEmail, verifyOTP } from '@service/mailer.service'
 import { checkPasswd } from '@service/passwd.service'
-import { findPlayer } from '@service/player.service'
+import { findPlayer } from '@service/player.legacy.service'
 import { SessionData, updateSession } from '@service/session.service'
 import { findTicket, updateTicketData } from '@service/ticket.service'
 import {
@@ -14,7 +14,7 @@ import {
     findUserWithProfiles,
     generateUsername,
     updateUserSettings
-} from '@service/user.service'
+} from '@service/user.legacy.service'
 import emailTemplates from '@template/mailTemplates'
 import { objectToSnakeCase, omitDeepKeys, structuredReturn } from '@util/common.util'
 import { logger } from '@util/logger.util'

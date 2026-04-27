@@ -1,6 +1,6 @@
 import { Prisma } from '@generated/prisma/browser'
 import { db } from '@repo/index.repo'
-import { generateUsername } from '@service/user.service'
+import { generateUsername } from '@service/user.legacy.service'
 import { isEmail, structuredReturn } from '@util/common.util'
 import { logger } from '@util/logger.util'
 

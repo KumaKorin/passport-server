@@ -4,7 +4,7 @@ import { processPlayerCreateWithExisting, processPlayerCreateWithSession } from 
 import { runInTransaction } from '@repo/index.repo'
 import { PlayerBind } from '@schema/bind.schema'
 import { AuditService } from '@service/audit.service'
-import { createPlayerWithUser } from '@service/player.service'
+import { createPlayerWithUser } from '@service/player.legacy.service'
 import { generateSession, SessionData } from '@service/session.service'
 import { verifyBindToken } from '@service/token.service'
 import { structuredReturn } from '@util/common.util'

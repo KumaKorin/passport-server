@@ -1,10 +1,10 @@
 import { runInTransaction } from '@repo/index.repo'
-import { updatePlayer } from '@repo/player.repo'
+import { updatePlayer } from '@repo/player.legacy.repo'
 import { AuditService } from '@service/audit.service'
 import { verifyPasswd } from '@service/auth.service'
-import { createPlayerWithUser, findPlayerByUser, isPlayerBelongToUser } from '@service/player.service'
+import { createPlayerWithUser, findPlayerByUser, isPlayerBelongToUser } from '@service/player.legacy.service'
 import { SessionData } from '@service/session.service'
-import { findUser } from '@service/user.service'
+import { findUser } from '@service/user.legacy.service'
 import { isEmail, structuredReturn } from '@util/common.util'
 import { logger } from '@util/logger.util'
 

@@ -1,9 +1,8 @@
-import { UserGlobalRole } from '@generated/prisma/enums'
-import { ProfileWhereInput, UserWhereUniqueInput } from '@generated/prisma/models'
+import { ProfileWhereInput, UserUpdateInput, UserWhereUniqueInput } from '@generated/prisma/models'
 import { db } from '@repo/index.repo'
-import { generateUsername } from '@service/user.service'
 import { omitDeepKeys, repoErrorHandler, structuredReturn } from '@util/common.util'
 import { logger } from '@util/logger.util'
+import { generateUsername } from '@util/user.util'
 
 export const insertUser = async (email: string, username: string | undefined, passwdHash: string) => {
     logger.debug('repo/user', 'Inserting user', { email, username })
@@ -53,14 +52,10 @@ export const deleteUser = async (userId: string) => {
     }
 }
 
-interface UpdateUserPatch {
-    email?: string
-    username?: string
-    displayName?: string
-    password?: string
-    globalRole?: UserGlobalRole
-    lastLoginAt?: Date
-}
+type UpdateUserPatch = Pick<
+    UserUpdateInput,
+    'email' | 'username' | 'displayName' | 'password' | 'globalRole' | 'lastLoginAt'
+>
 
 export const updateUser = async (userId: string, patch: UpdateUserPatch) => {
     logger.debug('repo/user', 'Updating user', { userId, patch })
@@ -82,10 +77,11 @@ export const updateUser = async (userId: string, patch: UpdateUserPatch) => {
     }
 }
 
-export const readUser = async (identifier: 'username' | 'id', value: string) => {
+export const readUser = async (identifier: 'username' | 'id' | 'email', value: string) => {
     logger.debug('repo/user', 'Reading user', { identifier, value })
     try {
-        const whereField: UserWhereUniqueInput = identifier === 'username' ? { username: value } : { id: value }
+        const whereField: UserWhereUniqueInput =
+            identifier === 'username' ? { username: value } : identifier === 'email' ? { email: value } : { id: value }
 
         const user = db.user.findUnique({
             where: {
@@ -158,5 +154,21 @@ export const isUserRegisterable = async (email: string, username: string) => {
         })
     } catch (error) {
         return repoErrorHandler(error, 'repo/user', 'Error when checking if user is registerable')
+    }
+}
+
+export const countUserProfiles = async (userId: string) => {
+    logger.debug('repo/user', 'Counting user profiles', { userId })
+    try {
+        const count = await db.profile.count({
+            where: {
+                userId,
+                deletedAt: null
+            }
+        })
+
+        return structuredReturn(true, 200, 'User profiles counted successfully', { count })
+    } catch (error) {
+        return repoErrorHandler(error, 'repo/user', 'Error when counting user profiles')
     }
 }

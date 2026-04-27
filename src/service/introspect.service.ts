@@ -1,5 +1,5 @@
 import { cache } from '@repo/cache.repo'
-import { findPlayer } from '@service/player.service'
+import { findPlayer } from '@service/player.legacy.service'
 import { currentTimestamp, generateHex, structuredReturn } from '@util/common.util'
 import { appConfig } from '@util/getConfig.util'
 import { logger } from '@util/logger.util'

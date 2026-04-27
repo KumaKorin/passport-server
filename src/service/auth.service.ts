@@ -1,6 +1,6 @@
 import { isUserRegistrable, updateUser } from '@repo/user.legacy.repo'
 import { checkPasswd, hashPasswd } from '@service/passwd.service'
-import { findUserPasswd } from '@service/user.service'
+import { findUserPasswd } from '@service/user.legacy.service'
 import { isEmail, randomDelay, structuredReturn } from '@util/common.util'
 import { logger } from '@util/logger.util'
 import bcrypt from 'bcrypt'

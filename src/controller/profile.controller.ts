@@ -1,7 +1,7 @@
 import { Player } from '@generated/prisma/browser'
 import { processPlayerChangePrimary } from '@processor/player.processor'
 import { AuditService } from '@service/audit.service'
-import { findPlayer, findPlayerByUser } from '@service/player.service'
+import { findPlayer, findPlayerByUser } from '@service/player.legacy.service'
 import { objectToSnakeCase, omitDeepKeys, structuredResponse } from '@util/common.util'
 import { logger } from '@util/logger.util'
 import { FastifyReply, FastifyRequest } from 'fastify'

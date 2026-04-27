@@ -1,9 +1,9 @@
 import { Prisma } from '@generated/prisma/client'
 import { UserUpdateInput } from '@generated/prisma/models'
-import { insertUser, readUser, readUserList, readUserWithProfiles, updateUser } from '@repo/user.legacy.repo'
+import { insertUser, readUser, readUserList, readUserWithProfiles, updateUser } from '@repo/user.repo'
 import { UserRegistrationData } from '@schema/auth.schema'
 import { checkPasswd, hashPasswd } from '@service/passwd.service'
-import { generateHex, isEmail, omitDeepKeys, structuredReturn } from '@util/common.util'
+import { isEmail, omitDeepKeys, structuredReturn } from '@util/common.util'
 import { logger } from '@util/logger.util'
 import { pick } from 'lodash'
 
@@ -194,22 +194,6 @@ export const findUserEmail = async (uId: string) => {
         logger.error('service/player', 'Error finding user email by user ID', err)
         return structuredReturn(false, 500, 'Error finding user email by user ID')
     }
-}
-
-export const generateUsername = async () => {
-    for (let attempt = 0; attempt < 32; attempt++) {
-        const hexGenerateResult = generateHex(8)
-        if (!hexGenerateResult.status || !hexGenerateResult.data)
-            return structuredReturn(false, 500, 'Failed to generate username')
-
-        const userName = `${hexGenerateResult.data}`
-        const checkIfExist = await readUser('username', userName)
-
-        if (checkIfExist.status && checkIfExist.data) continue
-
-        return structuredReturn(true, 200, 'Username generated successfully', userName)
-    }
-    return structuredReturn(false, 500, 'Too many collisions generating username')
 }
 
 export const updateUserLastLogin = async (userId: string) => {

@@ -1,5 +1,5 @@
-import { findPlayerEmail } from '@service/player.service'
-import { findUserEmail } from '@service/user.service'
+import { findPlayerEmail } from '@service/player.legacy.service'
+import { findUserEmail } from '@service/user.legacy.service'
 import { structuredReturn } from '@util/common.util'
 
 class MailMaskService {
@@ -11,7 +11,7 @@ class MailMaskService {
             mailMask = `${value}.player@passport.miaomc.cn`
         } else {
             mailMask = `${value}.user@passport.miaomc.cn`
-        }
+            }
 
         return structuredReturn(true, 200, 'Mail mask generated successfully', mailMask)
     }

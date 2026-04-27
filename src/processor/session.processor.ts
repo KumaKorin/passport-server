@@ -1,7 +1,7 @@
 import { AuditService } from '@service/audit.service'
-import { findPlayer } from '@service/player.service'
+import { findPlayer } from '@service/player.legacy.service'
 import { generateSession, SessionData } from '@service/session.service'
-import { findUser } from '@service/user.service'
+import { findUser } from '@service/user.legacy.service'
 import { structuredReturn } from '@util/common.util'
 import { logger } from '@util/logger.util'
 

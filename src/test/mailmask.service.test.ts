@@ -1,6 +1,6 @@
 import { mailMask } from '@service/mailmask.service'
-import { findPlayerEmail } from '@service/player.service'
-import { findUserEmail } from '@service/user.service'
+import { findPlayerEmail } from '@service/player.legacy.service'
+import { findUserEmail } from '@service/user.legacy.service'
 import { structuredReturn } from '@util/common.util'
 
 jest.mock('@service/player.service', () => ({

@@ -1,7 +1,7 @@
 import { isUserRegistrable, updateUser } from '@repo/user.legacy.repo'
 import * as authService from '@service/auth.service'
 import { checkPasswd, hashPasswd } from '@service/passwd.service'
-import { findUserPasswd } from '@service/user.service'
+import { findUserPasswd } from '@service/user.legacy.service'
 import { isEmail, structuredReturn } from '@util/common.util'
 import bcrypt from 'bcrypt'
 

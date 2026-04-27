@@ -1,5 +1,5 @@
 import { cache } from '@repo/cache.repo'
-import { countPlayersByUserId } from '@repo/player.repo'
+import { countPlayersByUserId } from '@repo/player.legacy.repo'
 import { AuditService } from '@service/audit.service'
 import {
     findIntrospectToken,
@@ -8,7 +8,7 @@ import {
     rotateIntrospectToken
 } from '@service/introspect.service'
 import { mailMask } from '@service/mailmask.service'
-import { findPlayer, findPlayerByUser, findPlayerEmail } from '@service/player.service'
+import { findPlayer, findPlayerByUser, findPlayerEmail } from '@service/player.legacy.service'
 import { findSessionData, revokeSessionToken } from '@service/session.service'
 import { generateTicket } from '@service/ticket.service'
 import { currentTimestamp, structuredReturn } from '@util/common.util'
