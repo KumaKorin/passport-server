@@ -1,6 +1,7 @@
 import { ProfileWhereInput, UserUpdateInput, UserWhereUniqueInput } from '@generated/prisma/models'
 import { db } from '@repo/index.repo'
-import { omitDeepKeys, repoErrorHandler, structuredReturn } from '@util/common.util'
+import { omitDeepKeys, structuredReturn } from '@util/common.util'
+import { repoErrorHandler } from '@util/errorHandler'
 import { logger } from '@util/logger.util'
 import { generateUsername } from '@util/user.util'
 
@@ -118,7 +119,7 @@ export const readUserList = async (offset: number, limit: number, showDel: boole
     }
 }
 
-export const listUserProfiles = async (identifier: 'username' | 'id', value: string) => {
+export const readUserProfileList = async (identifier: 'username' | 'id', value: string) => {
     logger.debug('repo/user', 'Reading user with profiles', { identifier, value })
     try {
         const whereField: ProfileWhereInput =

@@ -1,23 +1,22 @@
 import { findPlayerEmail } from '@service/player.legacy.service'
-import { findUserEmail } from '@service/user.legacy.service'
 import { structuredReturn } from '@util/common.util'
 
 class MailMaskService {
-    generateMaskedEmail(identifier: 'playerUUID' | 'userID', value: string) {
+    generateMaskedEmail(identifier: 'profileId' | 'userID', value: string) {
         if (!identifier || !value) return structuredReturn(false, 400, 'Identifier and value are required')
 
         let mailMask: string
-        if (identifier === 'playerUUID') {
-            mailMask = `${value}.player@passport.miaomc.cn`
+        if (identifier === 'profileId') {
+            mailMask = `${value}.profile@passport.miaomc.cn`
         } else {
             mailMask = `${value}.user@passport.miaomc.cn`
-            }
+        }
 
         return structuredReturn(true, 200, 'Mail mask generated successfully', mailMask)
     }
 
     async findRealEmail(maskedEmail: string) {
-        const pattern = /^([a-f0-9-]+)\.(player|user)@passport\.miaomc\.cn$/
+        const pattern = /^([a-f0-9-]+)\.(profile|user)@passport\.miaomc\.cn$/
         const match = maskedEmail.match(pattern)
         if (!match) {
             return structuredReturn(false, 400, 'Invalid masked email format')

@@ -95,10 +95,10 @@ model AuditLog {
   userAgent String? @map("user_agent")
 
   userId String? @map("user_id")
-  user   User?   @relation(fields: [userId], references: [id])
+  user   User?   @relation(fields: [userId], references: [id], onDelete: Restrict)
 
   profileId String?  @map("profile_id")
-  profile   Profile? @relation(fields: [profileId], references: [id])
+  profile   Profile? @relation(fields: [profileId], references: [id], onDelete: Restrict)
 
   @@map("audit_logs")
 }
@@ -121,21 +121,21 @@ model App {
   name        String  @unique
   description String?
 
-  appIconURL String? @map("icon_url")
-  appURL     String? @map("app_url")
+  appIcon String? @map("app_icon")
+  appUrl  String? @map("app_url")
 
-  // 现阶段暂不实现
-  // pairwise Boolean @default(false) @map("pairwise")
+  options Json @default("{\"is_internal\":false,\"pairwise_enabled\": false, \"required_scopes\": [], \"smtp_domains\":[]}")
 
   createdAt DateTime  @default(now()) @map("created_at")
   updatedAt DateTime  @updatedAt @map("updated_at")
   deletedAt DateTime? @map("deleted_at")
 
   createdByUserId String? @map("owner_id")
-  createdBy       User?   @relation(fields: [createdByUserId], references: [id])
+  createdBy       User?   @relation(fields: [createdByUserId], references: [id], onDelete: Restrict)
 
   userAuthorizedApps    UserAuthorizedApp[]
   profileAuthorizedApps ProfileAuthorizedApp[]
+  pairwises             Pairwise[]
 
   @@index([name], name: "idx_app_name")
   @@map("apps")
@@ -144,10 +144,10 @@ model App {
 model Profile {
   id String @id @default(uuid())
 
-  user   User   @relation(fields: [userId], references: [id])
+  user   User   @relation(fields: [userId], references: [id], onDelete: Restrict)
   userId String @map("user_id")
 
-  player   Player? @relation(fields: [playerId], references: [id])
+  player   Player? @relation(fields: [playerId], references: [id], onDelete: Restrict)
   playerId String? @unique @map("player_id")
 
   isPrimary Boolean @default(false) @map("is_primary")
@@ -158,6 +158,7 @@ model Profile {
 
   auditLogs             AuditLog[]
   profileAuthorizedApps ProfileAuthorizedApp[]
+  pairwises             Pairwise[]
 
   @@map("profiles")
 }
@@ -169,11 +170,12 @@ model SiteOptions {
   @@map("site_options")
 }
 
+// 这个表暂且用不到，先保留在数据库里，以后可能会用到
 model UserAuthorizedApp {
-  user   User   @relation(fields: [userId], references: [id])
+  user   User   @relation(fields: [userId], references: [id], onDelete: Restrict)
   userId String @map("user_id")
 
-  app   App    @relation(fields: [appId], references: [id])
+  app   App    @relation(fields: [appId], references: [id], onDelete: Restrict)
   appId String @map("app_id")
 
   createdAt DateTime @default(now()) @map("created_at")
@@ -185,10 +187,10 @@ model UserAuthorizedApp {
 }
 
 model ProfileAuthorizedApp {
-  profile   Profile @relation(fields: [profileId], references: [id])
+  profile   Profile @relation(fields: [profileId], references: [id], onDelete: Restrict)
   profileId String  @map("profile_id")
 
-  app   App    @relation(fields: [appId], references: [id])
+  app   App    @relation(fields: [appId], references: [id], onDelete: Restrict)
   appId String @map("app_id")
 
   createdAt DateTime @default(now()) @map("created_at")
@@ -197,4 +199,23 @@ model ProfileAuthorizedApp {
   @@index([profileId], name: "idx_profile_authorized_app_profile_id")
   @@index([appId], name: "idx_profile_authorized_app_app_id")
   @@map("profile_authorized_apps")
+}
+
+model Pairwise {
+  id String @id @default(uuid())
+
+  profile   Profile @relation(fields: [profileId], references: [id], onDelete: Restrict)
+  profileId String  @map("profile_id")
+
+  app   App    @relation(fields: [appId], references: [id], onDelete: Restrict)
+  appId String @map("app_id")
+
+  mailMask String @unique @map("mail_mask")
+
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+  deletedAt DateTime? @map("deleted_at")
+
+  @@unique([profileId, appId, deletedAt], name: "uniq_profile_app")
+  @@map("pairwises")
 }

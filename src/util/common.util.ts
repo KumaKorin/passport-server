@@ -1,6 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /* eslint-disable unused-imports/no-unused-vars */
-import { PrismaClientKnownRequestError } from '@prisma/client/runtime/client'
 import { logger } from '@util/logger.util'
 import crypto, { randomInt } from 'crypto'
 
@@ -257,13 +256,22 @@ export const objectToSnakeCase = <T>(obj: T): SnakeCaseProps<T> => {
  */
 export function omitDeepKeys<T, K extends readonly PropertyKey[]>(
     value: T,
-    keysToOmit: K
+    keysToOmit: K,
+    seen = new WeakSet<object>() // 新增参数，外部调用不需要传
 ): T extends Record<string, any> ? (K extends readonly (keyof T)[] ? Omit<T, K[number]> : T) : T {
+    // 基础类型 / null 直接返回
     if (value === null || typeof value !== 'object') return value as any
+    // 特殊内置对象不处理
     if (value instanceof Date || value instanceof RegExp || value instanceof Uint8Array) return value as any
 
+    // 循环引用检测
+    if (seen.has(value as object)) {
+        return value as any // 或返回 null，但保留原始引用更安全
+    }
+    seen.add(value as object)
+
     if (Array.isArray(value)) {
-        return value.map((item) => omitDeepKeys(item, keysToOmit)) as any
+        return value.map((item) => omitDeepKeys(item, keysToOmit, seen)) as any
     }
 
     const shouldOmit = new Set(keysToOmit)
@@ -271,7 +279,7 @@ export function omitDeepKeys<T, K extends readonly PropertyKey[]>(
 
     for (const [key, nestedValue] of Object.entries(value as Record<string, unknown>)) {
         if (shouldOmit.has(key)) continue
-        output[key] = omitDeepKeys(nestedValue, keysToOmit)
+        output[key] = omitDeepKeys(nestedValue, keysToOmit, seen)
     }
 
     return output as any
@@ -280,27 +288,4 @@ export function omitDeepKeys<T, K extends readonly PropertyKey[]>(
 export const convertToNumber = (value: any): number | null => {
     const num = Number(value)
     return isNaN(num) ? null : num
-}
-
-export const repoErrorHandler = (
-    error: unknown,
-    context: string,
-    fallbackMessage: string
-): ReturnType<typeof structuredReturn> => {
-    if (error instanceof PrismaClientKnownRequestError) {
-        switch (error.code) {
-            case 'P2025':
-                logger.error(context, 'PrismaError: Resource not found', { code: 404 })
-                return structuredReturn(false, 404, 'Resource not found')
-            case 'P2002':
-                logger.error(context, 'PrismaError: Unique constraint violation', { code: 409 })
-                return structuredReturn(false, 409, 'Unique constraint violation')
-            default:
-                logger.error(context, 'PrismaError: Unknown error', { code: error.code })
-                return structuredReturn(false, 500, `Prisma error with code ${error.code}`)
-        }
-    }
-
-    logger.error(context, `PrismaError: Unknown error: ${fallbackMessage}`, { code: 500, error })
-    return structuredReturn(false, 500, fallbackMessage)
 }

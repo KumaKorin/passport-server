@@ -1,4 +1,4 @@
-import { mailMask } from '@service/mailmask.service'
+import { mailMask } from '@service/mailmask.legacy.service'
 import { findPlayerEmail } from '@service/player.legacy.service'
 import { findUserEmail } from '@service/user.legacy.service'
 import { structuredReturn } from '@util/common.util'

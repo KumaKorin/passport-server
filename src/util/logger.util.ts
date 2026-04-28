@@ -45,26 +45,26 @@ class Loggers {
 
     typeConvertor(arg: ArgType): string {
         const argType = typeof arg as string
+        const isJSONResult = isJSON(arg as string)
 
         // 处理 null 和 undefined
         if (arg === null || arg === undefined) {
             return String(arg)
         }
 
+        // 如果为对象或 JSON，转换为字符串
+        if (isJSONResult.status) {
+            return isJSONResult.data ? JSON.stringify(isJSONResult.data) : String(arg)
+        }
+
         // 如果为 string 类型，尝试解析为 JSON
         if (argType === 'string') {
-            const isJSONResult = isJSON(arg as string)
             return isJSONResult.status ? JSON.stringify(JSON.parse(arg as string)) : (arg as string)
         }
 
         // 如果为数字或布尔值，直接转换为字符串
         if (['number', 'boolean'].includes(argType)) {
             return String(arg)
-        }
-
-        // 如果为对象或 JSON，转换为字符串
-        if (argType === 'object') {
-            return JSON.stringify(arg)
         }
 
         // 其他类型，直接转换为字符串

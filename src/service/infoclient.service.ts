@@ -1,8 +1,16 @@
+import { PlayerRole } from '@generated/prisma/client'
 import { currentTimestamp, structuredReturn } from '@util/common.util'
 import { appConfigs } from '@util/getConfig.util'
 import { logger } from '@util/logger.util'
 import axios from 'axios'
 import crypto from 'crypto'
+
+export const playerRoleMap = {
+    owner: PlayerRole.OWNER,
+    staff: PlayerRole.STAFF,
+    moderator: PlayerRole.MODERATOR,
+    member: PlayerRole.MEMBER
+}
 
 interface RemoteResponse<T = unknown> {
     status: boolean
@@ -35,31 +43,38 @@ class InfoClientService {
         this.salt = INFO_API_SALT
     }
 
-    private async generateAuthHeaders(path: string, payload: string) {
+    private async generateAuthHeaders(method: string, path: string, payload: string) {
         const timestamp = currentTimestamp('milliseconds', 'number')
         const expireAt = timestamp + 300
+        const nonce = crypto.randomBytes(16).toString('hex')
+        const payloadToBase64 = Buffer.from(payload || 'null').toString('base64')
 
         const hash = await crypto
             .createHmac('sha256', this.apiSecret)
-            .update(path + payload + timestamp + expireAt + this.salt)
+            .update(`${method}:${path}//${payloadToBase64}@${timestamp}\n${nonce}\n${expireAt}\n${this.salt}`)
             .digest('hex')
 
         return {
             'x-miaomc-info-key': this.apiKey,
             'x-miaomc-info-token': hash,
             'x-miaomc-info-timestamp': timestamp.toString(),
-            'x-miaomc-info-expire': expireAt.toString()
+            'x-miaomc-info-expire': expireAt.toString(),
+            'x-miaomc-info-nonce': nonce
         }
     }
 
-    private async sendRequest<T>(path: string, payloads: unknown) {
+    private async sendRequest<T>(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, payloads: unknown) {
         logger.debug('util/infoClient', 'Sending request to Info service', { path, payloads })
         try {
-            const authHeaders = await this.generateAuthHeaders(path, JSON.stringify(payloads))
+            const authHeaders = await this.generateAuthHeaders(method, path, JSON.stringify(payloads))
 
-            const result = await axios.post(this.endpoint + path, payloads, {
-                headers: authHeaders
+            const result = await axios({
+                method,
+                url: this.endpoint + path,
+                headers: authHeaders,
+                data: payloads
             })
+
             logger.debug('util/infoClient', 'Received response from Info service', {
                 path,
                 status: result.status,
@@ -80,13 +95,35 @@ class InfoClientService {
 
     async getVerifierToken(tokenUUID: string) {
         const path = `/token/${tokenUUID}`
-        const result = await this.sendRequest<TokenData>(path, {})
+        const result = await this.sendRequest<TokenData>('POST', path, {})
 
         return structuredReturn(
             result.status,
             result.code || 500,
             result.message || 'internal server error',
             result.data
+        )
+    }
+
+    async getPlayerGroup(playerUUID: string) {
+        const path = `/player/${playerUUID}/group`
+        const result = await this.sendRequest<string>('GET', path, {})
+
+        let playerRole: PlayerRole | null = null
+        if (result.data) {
+            const matchedKey = Object.keys(playerRoleMap).find(
+                (key) => key.toLowerCase() === result.data!.toLowerCase()
+            )
+            if (matchedKey) {
+                playerRole = playerRoleMap[matchedKey as keyof typeof playerRoleMap]
+            }
+        }
+
+        return structuredReturn(
+            result.status,
+            result.code ?? 500,
+            result.message ?? 'internal server error',
+            playerRole
         )
     }
 }

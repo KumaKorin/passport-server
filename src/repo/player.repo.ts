@@ -1,22 +1,27 @@
+import { PlayerRole } from '@generated/prisma/enums'
 import { PlayerUpdateInput } from '@generated/prisma/models'
 import { db } from '@repo/index.repo'
-import { repoErrorHandler, structuredReturn } from '@util/common.util'
+import { structuredReturn } from '@util/common.util'
+import { repoErrorHandler } from '@util/errorHandler'
 import { logger } from '@util/logger.util'
 
-export const insertPlayer = async (playerUUID: string, playerName: string) => {
-    logger.debug('repo/player', 'Inserting player', { playerUUID, playerName })
+export const insertPlayer = async (playerUUID: string, playerName: string, role?: PlayerRole) => {
+    logger.debug('repo/player', 'Inserting player', { playerUUID, playerName, role })
+
+    const playerRole = (role && { role: role }) || null
 
     try {
         const player = await db.player.create({
             data: {
                 uuid: playerUUID,
-                playerName: playerName
+                playerName: playerName,
+                ...playerRole
             }
         })
 
         return structuredReturn(true, 200, 'Player inserted successfully', { player })
     } catch (error) {
-        repoErrorHandler(error, 'repo/player', 'Error inserting player')
+        return repoErrorHandler(error, 'repo/player', 'Error inserting player')
     }
 }
 
@@ -39,7 +44,7 @@ export const updatePlayer = async (identifier: 'id' | 'uuid', value: string, pat
 
         return structuredReturn(true, 200, 'Player updated successfully', { player: playerUpdateResult })
     } catch (error) {
-        repoErrorHandler(error, 'repo/player', 'Error updating player')
+        return repoErrorHandler(error, 'repo/player', 'Error updating player')
     }
 }
 
@@ -62,7 +67,7 @@ export const readPlayer = async (identifier: 'id' | 'uuid', value: string) => {
 
         return structuredReturn(true, 200, 'Player found successfully', { player })
     } catch (error) {
-        repoErrorHandler(error, 'repo/player', 'Error reading player')
+        return repoErrorHandler(error, 'repo/player', 'Error reading player')
     }
 }
 
@@ -83,7 +88,7 @@ export const readPlayerByProfile = async (profileId: string) => {
 
         return structuredReturn(true, 200, 'Player found successfully', profile.player)
     } catch (error) {
-        repoErrorHandler(error, 'repo/player', 'Error reading player by profileId')
+        return repoErrorHandler(error, 'repo/player', 'Error reading player by profileId')
     }
 }
 
@@ -110,7 +115,7 @@ export const listPlayers = async (offset: number, limit: number) => {
 
         return structuredReturn(true, 200, 'Players listed successfully', players)
     } catch (error) {
-        repoErrorHandler(error, 'repo/player', 'Error listing players')
+        return repoErrorHandler(error, 'repo/player', 'Error listing players')
     }
 }
 
@@ -126,6 +131,6 @@ export const isPlayerExist = async (identifier: 'id' | 'uuid', value: string) =>
 
         return structuredReturn(true, 200, 'Player existence checked successfully', { exists: player > 0 })
     } catch (error) {
-        repoErrorHandler(error, 'repo/player', 'Error checking if player exists')
+        return repoErrorHandler(error, 'repo/player', 'Error checking if player exists')
     }
 }

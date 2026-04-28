@@ -1,6 +1,7 @@
 import { ProfileUpdateInput } from '@generated/prisma/models'
 import { db } from '@repo/index.repo'
-import { repoErrorHandler, structuredReturn } from '@util/common.util'
+import { omitDeepKeys, structuredReturn } from '@util/common.util'
+import { repoErrorHandler } from '@util/errorHandler'
 import { logger } from '@util/logger.util'
 
 export const insertProfile = async (userId: string, playerId: string, isPrimary: boolean) => {
@@ -40,7 +41,7 @@ export const deleteProfile = async (profileId: string) => {
     }
 }
 
-interface ProfileUpdatePatch {
+export interface ProfileUpdatePatch {
     userId?: string
     playerId?: string
     isPrimary?: boolean
@@ -88,6 +89,25 @@ export const readProfile = async (identifier: 'id' | 'playerId', value: string) 
     }
 }
 
+export const readProfileList = async (offset: number, limit: number) => {
+    logger.debug('repo/profile', 'Reading profile list', { offset, limit })
+    try {
+        const profiles = await db.profile.findMany({
+            where: {
+                deletedAt: null
+            },
+            skip: offset,
+            take: limit,
+            orderBy: {
+                createdAt: 'desc'
+            }
+        })
+        return structuredReturn(true, 200, 'Profile list read successfully', profiles)
+    } catch (error) {
+        return repoErrorHandler(error, 'repo/profile', 'Error reading profile list')
+    }
+}
+
 export const readProfilesByUserId = async (userId: string) => {
     logger.debug('repo/profile', 'Reading profiles by userId', { userId })
     try {
@@ -102,5 +122,30 @@ export const readProfilesByUserId = async (userId: string) => {
         return structuredReturn(true, 200, 'Profiles found successfully', profiles)
     } catch (error) {
         return repoErrorHandler(error, 'repo/profile', 'Error reading profiles by userId')
+    }
+}
+
+export const readProfileWithUser = async (profileId: string) => {
+    logger.debug('repo/profile', 'Reading profile with user', { profileId })
+    try {
+        const profile = await db.profile.findUnique({
+            where: {
+                id: profileId,
+                deletedAt: null
+            },
+            include: {
+                user: true
+            }
+        })
+        if (!profile) return structuredReturn(false, 404, 'Profile not found')
+
+        const safeProfile = {
+            ...profile,
+            user: profile.user ? omitDeepKeys(profile.user, ['password']) : null
+        }
+
+        return structuredReturn(true, 200, 'Profile with user read successfully', safeProfile)
+    } catch (error) {
+        return repoErrorHandler(error, 'repo/profile', 'Error reading profile with user')
     }
 }

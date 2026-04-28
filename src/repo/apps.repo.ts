@@ -1,5 +1,6 @@
 import { db } from '@repo/index.repo'
-import { omitDeepKeys, repoErrorHandler, structuredReturn } from '@util/common.util'
+import { omitDeepKeys, structuredReturn } from '@util/common.util'
+import { repoErrorHandler } from '@util/errorHandler'
 import { logger } from '@util/logger.util'
 
 export interface InsertAppParams {
