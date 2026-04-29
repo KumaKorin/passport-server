@@ -134,7 +134,15 @@ export const readProfileWithUser = async (profileId: string) => {
                 deletedAt: null
             },
             include: {
-                user: true
+                user: {
+                    select: {
+                        id: true,
+                        username: true,
+                        email: true,
+                        displayName: true
+                    },
+                    where: { deletedAt: null }
+                }
             }
         })
         if (!profile) return structuredReturn(false, 404, 'Profile not found')
@@ -147,5 +155,80 @@ export const readProfileWithUser = async (profileId: string) => {
         return structuredReturn(true, 200, 'Profile with user read successfully', safeProfile)
     } catch (error) {
         return repoErrorHandler(error, 'repo/profile', 'Error reading profile with user')
+    }
+}
+
+export const readProfileWithPlayer = async (profileId: string) => {
+    logger.debug('repo/profile', 'Reading profile with player', { profileId })
+    try {
+        const profile = await db.profile.findUnique({
+            where: {
+                id: profileId,
+                deletedAt: null
+            },
+            include: {
+                player: true
+            }
+        })
+        if (!profile) return structuredReturn(false, 404, 'Profile not found')
+        if (!profile.player) return structuredReturn(false, 404, 'Player not found for this profile')
+
+        return structuredReturn(true, 200, 'Profile with player read successfully', profile)
+    } catch (error) {
+        return repoErrorHandler(error, 'repo/profile', 'Error reading profile with player')
+    }
+}
+
+export const readProfileWithUserAndPlayer = async (profileId: string) => {
+    logger.debug('repo/profile', 'Reading profile with user and player', { profileId })
+    try {
+        const profile = await db.profile.findUnique({
+            where: {
+                id: profileId,
+                deletedAt: null
+            },
+            include: {
+                user: {
+                    select: {
+                        id: true,
+                        username: true,
+                        email: true,
+                        displayName: true
+                    },
+                    where: { deletedAt: null }
+                },
+                player: true
+            }
+        })
+        if (!profile) return structuredReturn(false, 404, 'Profile not found')
+        if (!profile.user) return structuredReturn(false, 404, 'User not found for this profile')
+        if (!profile.player) return structuredReturn(false, 404, 'Player not found for this profile')
+
+        const safeProfile = {
+            ...profile,
+            user: omitDeepKeys(profile.user, ['password'])
+        }
+
+        return structuredReturn(true, 200, 'Profile with user and player read successfully', safeProfile)
+    } catch (error) {
+        return repoErrorHandler(error, 'repo/profile', 'Error reading profile with user and player')
+    }
+}
+
+export const readPlayerByPlayerName = async (playerName: string) => {
+    logger.debug('repo/profile', 'Reading player by player name', { playerName })
+
+    try {
+        const player = await db.player.findMany({
+            where: {
+                playerName
+            }
+        })
+        if (!player || player.length === 0)
+            return structuredReturn(false, 404, 'Player not found with this player name')
+
+        return structuredReturn(true, 200, 'Player found', { player })
+    } catch (error) {
+        return repoErrorHandler(error, 'repo/profile', 'Error reading player by player name')
     }
 }

@@ -10,7 +10,7 @@ export const repoErrorHandler = (error: unknown, context: string, fallbackMessag
                 return structuredReturn(false, 404, 'Resource not found')
             case 'P2002':
                 logger.error(context, 'PrismaError: Unique constraint violation', { code: 409 })
-                return structuredReturn(false, 409, 'Unique constraint violation')
+                return structuredReturn(false, 409, `Unique constraint violation: ${error.meta?.target}`)
             default:
                 logger.error(context, 'PrismaError: Unknown error', { code: error.code })
                 return structuredReturn(false, 500, `Prisma error with code ${error.code}`)

@@ -1,4 +1,5 @@
 import { runInTransaction } from '@repo/index.repo'
+import { readPairwiseByProfile } from '@repo/pairwise.repo'
 import {
     deleteProfile,
     insertProfile,
@@ -11,7 +12,10 @@ import {
 import { readUserProfileList } from '@repo/user.repo'
 import { structuredReturn } from '@util/common.util'
 import { serviceErrorHandler } from '@util/errorHandler'
+import { appConfig } from '@util/getConfig.util'
 import { logger } from '@util/logger.util'
+
+const emailMaskDomain = appConfig('MAILMASK_DOMAIN', 'string', 'passport.miaomc.cn')
 
 export const createProfile = async (userId: string, playerUUID: string, isPrimary: boolean) => {
     logger.debug('service/profile', 'Creating profile', { userId, playerUUID, isPrimary })
@@ -152,12 +156,22 @@ export const findProfileEmail = async (profileId: string) => {
     }
 }
 
-export const getProfileMaskedEmail = async (profileId: string) => {
+export const findProfileMaskedEmail = async (profileId: string, appId: string) => {
     logger.debug('service/profile', 'Getting profile masked email', { profileId })
 
     try {
-        const readResult = await readProfile('id', profileId)
-        if (!readResult.status) return structuredReturn(false, 500, readResult.message || 'Failed to read profile')
+        const readResult = await readPairwiseByProfile(profileId, appId)
+        if (!readResult.status || !readResult.data)
+            return structuredReturn(
+                false,
+                readResult.code || 500,
+                readResult.message || 'Failed to read pairwise by profile'
+            )
+
+        const mailMask = readResult.data.mailMask
+        return structuredReturn(true, 200, 'Profile masked email found successfully', {
+            maskedEmail: `${mailMask}@${emailMaskDomain}`
+        })
     } catch (err) {
         return serviceErrorHandler(err, 'service/profile', 'Error getting profile masked email')
     }

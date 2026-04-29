@@ -55,10 +55,7 @@ export const readPlayer = async (identifier: 'id' | 'uuid', value: string) => {
         const whereField = identifier === 'id' ? { id: value } : { uuid: value }
 
         const player = await db.player.findUnique({
-            where: whereField,
-            include: {
-                profile: true
-            }
+            where: whereField
         })
 
         if (!player) {
@@ -68,6 +65,33 @@ export const readPlayer = async (identifier: 'id' | 'uuid', value: string) => {
         return structuredReturn(true, 200, 'Player found successfully', { player })
     } catch (error) {
         return repoErrorHandler(error, 'repo/player', 'Error reading player')
+    }
+}
+
+export const readPlayerWithProfiles = async (identifier: 'id' | 'uuid', value: string) => {
+    logger.debug('repo/player', 'Reading player with profiles', { identifier, value })
+
+    try {
+        const whereField = identifier === 'id' ? { id: value } : { uuid: value }
+
+        const player = await db.player.findUnique({
+            where: whereField,
+            include: {
+                profile: {
+                    where: {
+                        deletedAt: null
+                    }
+                }
+            }
+        })
+
+        if (!player) {
+            return structuredReturn(false, 404, 'Player not found')
+        }
+
+        return structuredReturn(true, 200, 'Player with profiles found successfully', { player })
+    } catch (error) {
+        return repoErrorHandler(error, 'repo/player', 'Error reading player with profiles')
     }
 }
 
