@@ -1,3 +1,4 @@
+import { cache } from '@repo/cache.repo'
 import { runInTransaction } from '@repo/index.repo'
 import { readPairwiseByProfile } from '@repo/pairwise.repo'
 import {
@@ -20,7 +21,11 @@ const emailMaskDomain = appConfig('MAILMASK_DOMAIN', 'string', 'passport.miaomc.
 export const createProfile = async (userId: string, playerUUID: string, isPrimary: boolean) => {
     logger.debug('service/profile', 'Creating profile', { userId, playerUUID, isPrimary })
 
+    const lockKey = `profile:${playerUUID}:lock:creating`
     try {
+        const lockOperation = await cache.lock(lockKey, 30)
+        if (!lockOperation) return structuredReturn(false, 429, 'Profile creation is already in progress. Please wait.')
+
         const insertResult = await insertProfile(userId, playerUUID, isPrimary)
         if (!insertResult.status)
             return structuredReturn(false, 500, insertResult.message || 'Failed to create profile')
@@ -28,6 +33,8 @@ export const createProfile = async (userId: string, playerUUID: string, isPrimar
         return structuredReturn(true, 201, 'Profile created successfully', insertResult)
     } catch (err) {
         return serviceErrorHandler(err, 'service/profile', 'Error creating profile')
+    } finally {
+        await cache.unlock(lockKey)
     }
 }
 

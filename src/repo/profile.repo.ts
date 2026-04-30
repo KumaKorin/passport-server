@@ -108,7 +108,7 @@ export const readProfileList = async (offset: number, limit: number) => {
     }
 }
 
-export const readProfilesByUserId = async (userId: string) => {
+export const readProfileByUser = async (userId: string) => {
     logger.debug('repo/profile', 'Reading profiles by userId', { userId })
     try {
         const profiles = await db.profile.findMany({

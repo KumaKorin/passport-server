@@ -1,8 +1,10 @@
 import { Player } from '@generated/prisma/client'
+import { cache } from '@repo/cache.repo'
 import { runInTransaction } from '@repo/index.repo'
-import { readPlayerByName, readPlayersByUserId } from '@repo/player.legacy.repo'
-import { insertPlayer, readPlayer, updatePlayer } from '@repo/player.repo'
+import { insertPlayer, readPlayer, readPlayerByProfile, updatePlayer } from '@repo/player.repo'
+import { readProfileByUser as readProfileByUser } from '@repo/profile.repo'
 import { infoClient } from '@service/infoclient.service'
+import { minecraftAPIClient } from '@service/minecraft.service'
 import { structuredReturn } from '@util/common.util'
 import { serviceErrorHandler } from '@util/errorHandler'
 import { logger } from '@util/logger.util'
@@ -10,7 +12,11 @@ import { logger } from '@util/logger.util'
 export const createPlayer = async (playerUUID: string, playerName: string) => {
     logger.debug('service/player', 'Creating player', { playerUUID, playerName })
 
+    const lockKey = `player:${playerUUID}:lock:creating`
     try {
+        const lockOperation = await cache.lock(lockKey, 30)
+        if (!lockOperation) return structuredReturn(false, 429, 'Player creation is already in progress. Please wait.')
+
         const getPlayerGroup = await infoClient.getPlayerGroup(playerUUID)
         if (!getPlayerGroup.status) {
             logger.warn('service/player', 'Failed to get player group from Info service', { playerUUID })
@@ -31,6 +37,8 @@ export const createPlayer = async (playerUUID: string, playerName: string) => {
         return structuredReturn(true, 200, 'Player created successfully', { player })
     } catch (err) {
         return serviceErrorHandler(err, 'service/player', 'Error creating player')
+    } finally {
+        await cache.unlock(lockKey)
     }
 }
 
@@ -53,84 +61,185 @@ export const findPlayer = async (identifier: 'id' | 'uuid', value: string) => {
     }
 }
 
-// TODO: 未完成的逻辑，等待后续开发
-export const syncPlayerNameWithMojang = async (userId: string) => {
-    logger.debug('service/player', 'Syncing player name with Mojang', { userId })
+export const syncPlayerNameWithMinecraft = async (
+    userId: string,
+    options?: { forceSync?: boolean; autoSync?: boolean }
+) => {
+    const { forceSync = false, autoSync = false } = options ?? {}
+    logger.debug('service/player', 'Syncing player name with Minecraft', { userId, forceSync, autoSync })
+
+    const syncedKey = `user:${userId}:player_name:synced`
+    const autoSyncedKey = `user:${userId}:player_name:auto-synced`
+    const syncingKey = `user:${userId}:player_name:syncing`
 
     try {
-        const readPlayerResult = await readPlayersByUserId(userId)
-        if (!readPlayerResult.status || !readPlayerResult.data)
-            return structuredReturn(false, 500, readPlayerResult.message || 'Failed to read players by user ID')
+        // 防止重复请求导致的并发问题，NX 保证只有一个请求能拿到锁
+        const lockAcquired = await cache.lock(syncingKey, 60 * 60)
+        if (!lockAcquired) return structuredReturn(false, 429, 'Player name sync is already in progress. Please wait.')
 
-        const players = readPlayerResult.data
-    } catch (err) {
-        return serviceErrorHandler(err, 'service/player', 'Error syncing player name with Mojang')
-    }
-}
-
-export const checkDuplicatePlayerName = async (playerName: string) => {
-    logger.debug('service/player', 'Checking duplicate player name', { playerName })
-    try {
-        const readPlayerResult = await readPlayerByName(playerName)
-        if (!readPlayerResult.status || !readPlayerResult.data)
-            return structuredReturn(
-                false,
-                readPlayerResult.code || 500,
-                readPlayerResult.message || 'Failed to check duplicate player name'
-            )
-
-        const players = readPlayerResult.data
-        if (players.length === 0) return structuredReturn(true, 200, 'Player Name is not found', { duplicate: false })
-
-        if (players.length > 1) {
-            const fixResult = await fixDuplicatePlayerName(players)
-            if (!fixResult.status) {
-                return structuredReturn(
-                    false,
-                    fixResult.code || 500,
-                    fixResult.message || 'Failed to fix duplicate player names'
-                )
-            }
-
-            return structuredReturn(true, 200, 'Player Name is duplicate, fix successful', { duplicate: true })
+        // 自动同步：7天内只执行一次
+        if (autoSync) {
+            const isAutoSynced = await cache.lock(autoSyncedKey, 7 * 24 * 60 * 60)
+            if (isAutoSynced) return structuredReturn(true, 200, 'Auto sync skipped, already synced recently.')
         }
 
-        return structuredReturn(true, 200, 'Player Name is not duplicate', { duplicate: false })
+        // 手动同步：24小时内只能同步一次，除非强制同步
+        if (!autoSync) {
+            const isSynced = await cache.lock(syncedKey, 24 * 60 * 60)
+            if (isSynced && !forceSync)
+                return structuredReturn(true, 429, 'You can only sync once every 24 hours. Please try again tomorrow.')
+        }
+
+        const readPlayerResult = await findPlayersByUser(userId)
+        if (!readPlayerResult.status) {
+            logger.warn('service/player', 'Failed to find players for user', { userId })
+            return readPlayerResult
+        }
+
+        const players = readPlayerResult.data
+        if (!players || players.length === 0) {
+            return structuredReturn(false, 404, 'No players found for user')
+        }
+
+        const checkDiffResult = await checkPlayerDiff(players)
+        if (!checkDiffResult.status || !checkDiffResult.data?.pendingToUpdate) return checkDiffResult
+
+        const fixResult = await fixPlayerNameDuplicate(checkDiffResult.data.pendingToUpdate)
+        if (!fixResult.status) return fixResult
+
+        if (!forceSync) await cache.insertCache(syncedKey, true, 24 * 60 * 60, true)
+        if (autoSync) await cache.insertCache(autoSyncedKey, true, 7 * 24 * 60 * 60, true)
+
+        return structuredReturn(true, 200, 'Player names synced with Minecraft successfully')
     } catch (err) {
-        return serviceErrorHandler(err, 'service/player', 'Error checking duplicate player name')
+        return serviceErrorHandler(err, 'service/player', 'Error syncing player name with Minecraft')
+    } finally {
+        await cache.unlock(syncingKey)
     }
 }
 
-export const fixDuplicatePlayerName = async (players: Player[]) => {
-    logger.debug('service/player', 'Fixing duplicate player name', { players })
+export const findPlayersByUser = async (userId: string) => {
+    logger.debug('service/player', 'Finding players by user ID', { userId })
 
-    if (players.length <= 1) return structuredReturn(false, 400, 'No duplicate player names to fix')
-    let playerPendingToUpdate: { uuid: string; correctName: string }[] = []
-
+    let players: Player[] = []
     try {
-        const checkNameResults = await checkPlayerNameFromMojang({ playerArray: players })
-        if (!checkNameResults.status || !checkNameResults.data)
+        const readProfileResult = await readProfileByUser(userId)
+        if (!readProfileResult.status) {
+            logger.warn('service/player', 'Failed to read profiles for user', { userId })
             return structuredReturn(
                 false,
-                checkNameResults.code || 500,
-                checkNameResults.message || 'Failed to check player names from Mojang'
+                readProfileResult.code || 500,
+                readProfileResult.message || 'Failed to read profiles for user'
             )
+        }
 
-        if (playerPendingToUpdate.length === 0)
-            return structuredReturn(true, 200, 'No duplicate player names found to fix')
+        if (readProfileResult.data?.length === 0 || !readProfileResult.data)
+            return structuredReturn(false, 404, 'No player found for user')
 
+        for (const profile of readProfileResult.data) {
+            const readPlayerResult = await readPlayerByProfile(profile.id)
+            if (!readPlayerResult.status)
+                return structuredReturn(
+                    false,
+                    readPlayerResult.code || 500,
+                    readPlayerResult.message || 'Failed to read player by profile'
+                )
+
+            if (readPlayerResult.data) players.push(readPlayerResult.data)
+        }
+
+        return structuredReturn(true, 200, 'Players found for user', players)
+    } catch (err) {
+        return serviceErrorHandler(err, 'service/player', 'Error finding players by user ID')
+    }
+}
+
+type checkPlayerDiffParams = string | Player[]
+
+export const checkPlayerDiff = async (Params: checkPlayerDiffParams) => {
+    logger.debug('service/player', 'Checking for name differences', { Params })
+
+    let isArray: boolean = false
+    if (Array.isArray(Params)) isArray = true
+
+    let pendingToUpdate: { uuid: string; name: string; nameFromMinecraft: string }[] = []
+
+    try {
+        if (isArray) {
+            const players = Params as Player[]
+            for (const player of players) {
+                const playerName = player.playerName
+                const playerUUID = player.uuid
+                const nameFromMinecraft = await minecraftAPIClient.getProfileRetry('uuid', playerUUID, {
+                    maxRetries: 6,
+                    retryDelay: 2000
+                })
+
+                if (nameFromMinecraft.status && nameFromMinecraft.data) {
+                    if (nameFromMinecraft.data.name !== playerName)
+                        pendingToUpdate.push({
+                            uuid: playerUUID,
+                            name: playerName,
+                            nameFromMinecraft: nameFromMinecraft.data.name
+                        })
+                } else {
+                    logger.warn('service/player', 'Failed to fetch player name from Minecraft API', { playerUUID })
+                }
+            }
+        } else {
+            const playerUUID = Params as string
+            const readResult = await readPlayer('uuid', playerUUID)
+            if (!readResult.status || !readResult.data?.player.playerName)
+                return structuredReturn(
+                    false,
+                    readResult.code || 500,
+                    readResult.message || 'Failed to read player data'
+                )
+
+            const playerName = readResult.data?.player?.playerName
+
+            const nameFromMinecraft = await minecraftAPIClient.getProfileRetry('uuid', playerUUID, {
+                maxRetries: 6,
+                retryDelay: 2000
+            })
+
+            if (nameFromMinecraft.status && nameFromMinecraft.data) {
+                if (nameFromMinecraft.data.name !== playerName)
+                    pendingToUpdate.push({
+                        uuid: playerUUID,
+                        name: playerName || '',
+                        nameFromMinecraft: nameFromMinecraft.data.name
+                    })
+            } else {
+                logger.warn('service/player', 'Failed to fetch player name from Minecraft API', { playerUUID })
+            }
+        }
+
+        return structuredReturn(true, 200, 'Player differences checked', { pendingToUpdate })
+    } catch (err) {
+        return serviceErrorHandler(err, 'service/player', 'Error checking player differences')
+    }
+}
+
+export const fixPlayerNameDuplicate = async (
+    pendingToUpdate: { uuid: string; name: string; nameFromMinecraft: string }[]
+) => {
+    logger.debug('service/player', 'Fixing player name duplicates', { pendingToUpdate })
+
+    try {
         await runInTransaction(async () => {
-            for (const player of playerPendingToUpdate) {
-                const updateResult = await updatePlayer('uuid', player.uuid, { playerName: player.correctName })
-                if (!updateResult.status)
-                    throw new Error(updateResult.message || `Failed to update player with id ${player.uuid}`)
+            for (const player of pendingToUpdate) {
+                const updateResult = await updatePlayer('uuid', player.uuid, { playerName: player.nameFromMinecraft })
+                if (!updateResult.status) {
+                    logger.warn('service/player', 'Failed to update player name in database', {
+                        playerUUID: player.uuid
+                    })
+                    throw new Error(`Failed to update player name for UUID ${player.uuid}`)
+                }
             }
         })
-
-        return structuredReturn(true, 200, 'Duplicate player names fixed successfully', {
-            updatedPlayers: playerPendingToUpdate
-        })
+        return structuredReturn(true, 200, 'Player name duplicates fixed successfully')
     } catch (err) {
-        return serviceErrorHandler(err, 'service/player', 'Error fixing duplicate player name')
+        return serviceErrorHandler(err, 'service/player', 'Error fixing player name duplicates')
     }
 }

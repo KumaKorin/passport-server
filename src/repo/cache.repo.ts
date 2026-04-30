@@ -214,6 +214,26 @@ class Cache {
             logger.error('repo/redis', 'Failed to flush db', err)
         }
     }
+
+    async lock(key: string, expSeconds: number): Promise<boolean> {
+        try {
+            const result = await cacheInstance.set(key, 'locked', 'EX', expSeconds, 'NX')
+            return result === 'OK'
+        } catch (err) {
+            logger.error('repo/redis', `Failed to set lock: ${key}`, err)
+            return false
+        }
+    }
+
+    async unlock(key: string): Promise<boolean> {
+        try {
+            await cacheInstance.del(key)
+            return true
+        } catch (err) {
+            logger.error('repo/redis', `Failed to release lock: ${key}`, err)
+            return false
+        }
+    }
 }
 
 const cache = new Cache()
