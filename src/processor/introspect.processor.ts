@@ -9,7 +9,7 @@ import {
 } from '@service/introspect.service'
 import { mailMask } from '@service/mailmask.legacy.service'
 import { findPlayer, findPlayerByUser, findPlayerEmail } from '@service/player.legacy.service'
-import { findSessionData, revokeSessionToken } from '@service/session.service'
+import { findSessionData, revokeSessionToken } from '@service/session.legacy.service'
 import { generateTicket } from '@service/ticket.service'
 import { currentTimestamp, structuredReturn } from '@util/common.util'
 import { logger } from '@util/logger.util'

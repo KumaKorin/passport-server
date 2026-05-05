@@ -3,7 +3,7 @@
 import { processClientExchange } from '@processor/client.processor'
 import { IntrospectExchange } from '@schema/client.schema'
 import { AuditService } from '@service/audit.service'
-import { findSessionData } from '@service/session.service'
+import { findSessionData } from '@service/session.legacy.service'
 import { findTicket, revokeTicket } from '@service/ticket.service'
 import { structuredResponse } from '@util/common.util'
 import { appConfig } from '@util/getConfig.util'

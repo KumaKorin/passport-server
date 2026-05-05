@@ -1,4 +1,4 @@
-import { findSessionData, revokeSessionToken, rotateSessionToken } from '@service/session.service'
+import { findSessionData, revokeSessionToken, rotateSessionToken } from '@service/session.legacy.service'
 import { currentTimestamp } from '@util/common.util'
 import { clearSecureCookie, readSecureCookie, setSecureCookie, SetSecureCookieConfig } from '@util/cookie.util'
 import { logger } from '@util/logger.util'

@@ -5,7 +5,7 @@ import { updateUserPasswd, verifyPasswd } from '@service/auth.service'
 import { sendEmail, sendNotificationEmail, sendOTPEmail, verifyOTP } from '@service/mailer.service'
 import { checkPasswd } from '@service/passwd.service'
 import { findPlayer } from '@service/player.legacy.service'
-import { SessionData, updateSession } from '@service/session.service'
+import { SessionData, updateSession } from '@service/session.legacy.service'
 import { findTicket, updateTicketData } from '@service/ticket.service'
 import {
     createUser,

@@ -4,7 +4,7 @@ import { ProfileSelectRequest, UserLogin, UserLogout, UserRegistration, UserSett
 import { AuditService } from '@service/audit.service'
 import { checkPasswd } from '@service/passwd.service'
 import { findPlayerByUser } from '@service/player.legacy.service'
-import { revokeAllSession, revokeSessionToken } from '@service/session.service'
+import { revokeAllSession, revokeSessionToken } from '@service/session.legacy.service'
 import { findTicket } from '@service/ticket.service'
 import { isUserEmailRegistered, updateUserLastLogin } from '@service/user.legacy.service'
 import { isEmail, objectToSnakeCase, structuredResponse } from '@util/common.util'
