@@ -146,6 +146,27 @@ class Cache {
         }
     }
 
+    async increment(key: string, expireSeconds?: number): Promise<number> {
+        try {
+            if (expireSeconds) {
+                // 原子操作：用 pipeline 同时做 INCR 和 EXPIRE
+                const pipeline = cacheInstance.pipeline()
+                pipeline.incr(key)
+                pipeline.expire(key, expireSeconds)
+                const results = await pipeline.exec()
+                // results 格式：[[err, result_of_incr], [err, result_of_expire]]
+                if (results && results[0] && !results[0][0]) {
+                    return results[0][1] as number
+                }
+                return 0
+            }
+            return await cacheInstance.incr(key)
+        } catch (err) {
+            logger.error('repo/redis', `Failed to increment cache key: ${key}`, err)
+            return 0
+        }
+    }
+
     async insertCachePermanently(key: string, value: string | number | Buffer | object): Promise<boolean> {
         try {
             const stringValue = this._serialize(value)
