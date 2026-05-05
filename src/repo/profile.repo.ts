@@ -30,7 +30,7 @@ export const deleteProfile = async (profileId: string) => {
                 id: profileId
             },
             data: {
-                playerId: null,
+                playerId: `Deleted-${Date.now()}`,
                 deletedAt: new Date()
             }
         })
@@ -230,5 +230,67 @@ export const readPlayerByPlayerName = async (playerName: string) => {
         return structuredReturn(true, 200, 'Player found', { player })
     } catch (error) {
         return repoErrorHandler(error, 'repo/profile', 'Error reading player by player name')
+    }
+}
+
+type ProfileBatchDeleteParams =
+    | [userId: string, deleteType: 'delAll']
+    | [userId: string, deleteType: 'delMany', profileIds: [string, ...string[]]]
+
+export const batchDeleteProfilesByUser = async (...[userId, deleteType, profileIds]: ProfileBatchDeleteParams) => {
+    logger.debug('repo/profile', 'Batch deleting profiles by user', { userId, deleteType, profileIds })
+
+    if (deleteType === 'delMany' && (!profileIds || profileIds.length === 0))
+        return structuredReturn(false, 400, 'Profile IDs must be provided for delMany type')
+
+    const whereField = deleteType === 'delMany' ? { id: { in: profileIds } } : {}
+
+    try {
+        const deleteResult = await db.profile.updateMany({
+            where: {
+                userId: userId,
+                ...whereField,
+                deletedAt: null
+            },
+            data: {
+                playerId: 'Deleted',
+                deletedAt: new Date()
+            }
+        })
+
+        logger.debug('repo/profile', 'Profiles batch deleted successfully', { deleteResult })
+        return structuredReturn(true, 200, 'Profiles batch deleted successfully')
+    } catch (error) {
+        return repoErrorHandler(error, 'repo/profile', 'Error batch deleting profiles by user')
+    }
+}
+
+type ProfileAuthorizedAppBatchDeleteParams =
+    | [userId: string, deleteType: 'delAll']
+    | [userId: string, deleteType: 'delMany', appIds: [string, ...string[]]]
+
+export const batchDeleteProfileAuthorizedAppsByUser = async (
+    ...[userId, deleteType, appIds]: ProfileAuthorizedAppBatchDeleteParams
+) => {
+    logger.debug('repo/profile', 'Batch deleting authorized apps by user', { userId, deleteType, appIds })
+
+    if (deleteType === 'delMany' && (!appIds || appIds.length === 0))
+        return structuredReturn(false, 400, 'App IDs must be provided for delMany type')
+
+    const whereField = deleteType === 'delMany' ? { appId: { in: appIds } } : {}
+
+    try {
+        const deleteResult = await db.userAuthorizedApp.deleteMany({
+            where: {
+                userId,
+                ...whereField,
+                deletedAt: null
+            }
+        })
+
+        logger.debug('repo/profile', 'Authorized apps batch deleted successfully', { deleteResult })
+        return structuredReturn(true, 200, 'Authorized apps batch deleted successfully')
+    } catch (error) {
+        return repoErrorHandler(error, 'repo/profile', 'Error batch deleting authorized apps by user')
     }
 }

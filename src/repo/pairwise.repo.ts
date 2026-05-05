@@ -75,3 +75,22 @@ export const readMailMaskedPairwise = async (mailMask: string) => {
         return repoErrorHandler(error, 'repo/pairwise', 'Error reading pairwise by mail mask')
     }
 }
+
+export const batchDeletePairwiseByProfile = async (profileIds: string[]) => {
+    logger.debug('repo/pairwise', 'Batch deleting pairwise by profileIds', { profileIds })
+    try {
+        const deleteResult = await db.pairwise.updateMany({
+            where: {
+                profileId: { in: profileIds },
+                deletedAt: null
+            },
+            data: {
+                deletedAt: new Date()
+            }
+        })
+
+        return structuredReturn(true, 200, 'Pairwise batch deleted successfully', deleteResult)
+    } catch (error) {
+        return repoErrorHandler(error, 'repo/pairwise', 'Error batch deleting pairwise by profileIds')
+    }
+}
