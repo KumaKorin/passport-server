@@ -1,3 +1,4 @@
+import { Profile } from '@generated/prisma/browser'
 import { cache } from '@repo/cache.repo'
 import { runInTransaction } from '@repo/index.repo'
 import { readPairwiseByProfile } from '@repo/pairwise.repo'
@@ -7,10 +8,12 @@ import {
     ProfileUpdatePatch,
     readProfile,
     readProfileList,
+    readProfileWithPlayer,
     readProfileWithUser,
     updateProfile
 } from '@repo/profile.repo'
 import { readUserProfileList } from '@repo/user.repo'
+import { AuditService } from '@service/audit.service'
 import { structuredReturn } from '@util/common.util'
 import { serviceErrorHandler } from '@util/errorHandler'
 import { appConfig } from '@util/getConfig.util'
@@ -55,13 +58,19 @@ export const removeProfile = async (profileId: string) => {
 export const editProfile = async (profileId: string, patch: ProfileUpdatePatch) => {
     logger.debug('service/profile', 'Editing profile', { profileId, patch })
 
+    const lockKey = `profile:${profileId}:lock:editing`
     try {
+        const lockOperation = await cache.lock(lockKey, 30)
+        if (!lockOperation) return structuredReturn(false, 429, 'Profile editing is already in progress. Please wait.')
+
         const updateResult = await updateProfile(profileId, patch)
         if (!updateResult.status) return structuredReturn(false, 500, updateResult.message || 'Failed to edit profile')
 
         return structuredReturn(true, 200, 'Profile edited successfully', updateResult.data)
     } catch (err) {
         return serviceErrorHandler(err, 'service/profile', 'Error editing profile')
+    } finally {
+        await cache.unlock(lockKey)
     }
 }
 
@@ -76,6 +85,26 @@ export const findProfile = async (profileId: string) => {
         return structuredReturn(true, 200, 'Profile found successfully', readResult.data)
     } catch (err) {
         return serviceErrorHandler(err, 'service/profile', 'Error finding profile')
+    }
+}
+
+export const findProfileWithPlayer = async (profileId: string) => {
+    logger.debug('service/profile', 'Finding profile with player', { profileId })
+    try {
+        const readResult = await readProfileWithPlayer(profileId)
+        if (!readResult.status || !readResult.data)
+            return structuredReturn(
+                false,
+                readResult.code || 500,
+                readResult.message || 'Failed to find profile with player'
+            )
+
+        // 统一在 profile 侧检查数据一致性，所有调用方自动受益
+        await checkProfileHasPlayer({ profileData: readResult.data })
+
+        return structuredReturn(true, 200, 'Profile with player found successfully', readResult.data)
+    } catch (err) {
+        return serviceErrorHandler(err, 'service/profile', 'Error finding profile with player')
     }
 }
 
@@ -109,7 +138,12 @@ export const findProfileList = async (offset: number, limit: number) => {
 
 export const transferPrimaryProfile = async (userId: string, pendingToSetPrimaryProfileId: string) => {
     logger.debug('service/profile', 'Transferring primary profile', { userId, pendingToSetPrimaryProfileId })
+    const lockKey = `user:${userId}:profile:lock:transferPrimary`
     try {
+        const lockOperation = await cache.lock(lockKey, 30)
+        if (!lockOperation)
+            return structuredReturn(false, 429, 'Primary profile transfer is already in progress. Please wait.')
+
         const readProfileResult = await findUserProfileList('id', userId)
         if (!readProfileResult.status || !readProfileResult.data)
             return structuredReturn(
@@ -142,6 +176,8 @@ export const transferPrimaryProfile = async (userId: string, pendingToSetPrimary
         return structuredReturn(true, 200, 'Primary profile transferred successfully')
     } catch (err) {
         return serviceErrorHandler(err, 'service/profile', 'Error transferring primary profile')
+    } finally {
+        await cache.unlock(lockKey)
     }
 }
 
@@ -181,5 +217,81 @@ export const findProfileMaskedEmail = async (profileId: string, appId: string) =
         })
     } catch (err) {
         return serviceErrorHandler(err, 'service/profile', 'Error getting profile masked email')
+    }
+}
+
+export const findPrimaryProfileByUser = async (userId: string) => {
+    logger.debug('service/profile', 'Finding primary profile by user', { userId })
+    try {
+        const readResult = await readUserProfileList('id', userId)
+        if (!readResult.status)
+            return structuredReturn(false, readResult.code || 500, readResult.message || 'Failed to read user profiles')
+
+        const primaryProfile = readResult.data?.filter((profile) => profile.isPrimary)
+        if (!primaryProfile) return structuredReturn(false, 404, 'Primary profile not found for user')
+
+        if (primaryProfile.length !== 1) {
+            // 审计信息 system.process.error，记录数据不一致的错误，方便后续排查
+            AuditService.recordAudit({
+                action: 'system.process.error',
+                details: {
+                    type: 'dataInconsistency',
+                    scope: 'service/profile.findPrimaryProfileByUser',
+                    errorMessage: 'Data inconsistency: Multiple primary profiles found for user',
+                    context: { userId }
+                },
+                userId
+            })
+
+            logger.critical('service/profile', 'Data inconsistency: Multiple primary profiles found for user', {
+                userId
+            })
+            return structuredReturn(
+                false,
+                500,
+                'Data inconsistency: Multiple primary profiles found for user, please contact support'
+            )
+        }
+
+        return structuredReturn(true, 200, 'Primary profile found successfully', primaryProfile[0])
+    } catch (err) {
+        return serviceErrorHandler(err, 'service/profile', 'Error finding primary profile by user')
+    }
+}
+
+type CheckProfileHasPlayerParams = { profileData: Profile } | { profileArray: Profile[] }
+export const checkProfileHasPlayer = async (props: CheckProfileHasPlayerParams) => {
+    const profiles = 'profileArray' in props ? props.profileArray : [props.profileData]
+
+    for (const profile of profiles) {
+        if (!profile.playerId) {
+            AuditService.recordAudit({
+                action: 'system.process.error',
+                details: {
+                    type: 'dataInconsistency',
+                    scope: 'service/profile.checkProfileHasPlayer',
+                    errorMessage: 'Data inconsistency: profile found without associated playerId',
+                    context: { profileId: profile.id }
+                },
+                profileId: profile.id
+            })
+        }
+    }
+}
+
+export const findProfileListByUser = async (userId: string) => {
+    logger.debug('service/profile', 'Finding profile list by user', { userId })
+
+    try {
+        const readResult = await readUserProfileList('id', userId)
+        if (!readResult.status)
+            return structuredReturn(false, readResult.code || 500, readResult.message || 'Failed to read user profiles')
+
+        // 统一在 profile 侧检查数据一致性，所有调用方自动受益
+        await checkProfileHasPlayer({ profileArray: readResult.data || [] })
+
+        return structuredReturn(true, 200, 'Profile list by user found successfully', readResult.data || [])
+    } catch (err) {
+        return serviceErrorHandler(err, 'service/profile', 'Error finding profile list by user')
     }
 }

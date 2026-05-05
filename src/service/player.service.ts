@@ -3,6 +3,7 @@ import { cache } from '@repo/cache.repo'
 import { runInTransaction } from '@repo/index.repo'
 import { insertPlayer, readPlayer, readPlayerByProfile, updatePlayer } from '@repo/player.repo'
 import { readProfileByUser as readProfileByUser } from '@repo/profile.repo'
+import { AuditService } from '@service/audit.service'
 import { infoClient } from '@service/infoclient.service'
 import { minecraftAPIClient } from '@service/minecraft.service'
 import { structuredReturn } from '@util/common.util'
@@ -27,12 +28,22 @@ export const createPlayer = async (playerUUID: string, playerName: string) => {
 
         const insertPlayerResult = await insertPlayer(playerUUID, playerName, playerRole)
         if (!insertPlayerResult.status) {
+            AuditService.recordAudit({
+                action: 'system.player.create.failed',
+                details: {
+                    playerId: playerUUID,
+                    errorReason: insertPlayerResult.message || 'Failed to insert player into database'
+                }
+            })
             logger.warn('service/player', 'Failed to insert player into database', { playerUUID, playerName })
             return structuredReturn(false, 500, 'Failed to insert player into database')
         }
 
         const player = insertPlayerResult.data?.player
         if (!player) return structuredReturn(false, 500, 'Failed to retrieve player data after insertion')
+
+        // 审计操作 system.player.create
+        AuditService.recordAudit({ action: 'system.player.create.success', details: { playerId: player.id } })
 
         return structuredReturn(true, 200, 'Player created successfully', { player })
     } catch (err) {
@@ -85,6 +96,14 @@ export const syncPlayerNameWithMinecraft = async (
 
         // 手动同步：24小时内只能同步一次，除非强制同步
         if (!autoSync) {
+            AuditService.recordAudit({
+                action: 'user.profile.player.syncManually.failed',
+                details: {
+                    userId,
+                    errorReason: 'Too many sync attempts'
+                },
+                userId
+            })
             const isSynced = await cache.lock(syncedKey, 24 * 60 * 60)
             if (isSynced && !forceSync)
                 return structuredReturn(true, 429, 'You can only sync once every 24 hours. Please try again tomorrow.')
@@ -110,8 +129,23 @@ export const syncPlayerNameWithMinecraft = async (
         if (!forceSync) await cache.insertCache(syncedKey, true, 24 * 60 * 60, true)
         if (autoSync) await cache.insertCache(autoSyncedKey, true, 7 * 24 * 60 * 60, true)
 
+        // 审计操作 user.profile.player.syncManually
+        AuditService.recordAudit({
+            action: 'user.profile.player.syncManually.success',
+            details: { userId },
+            userId
+        })
+
         return structuredReturn(true, 200, 'Player names synced with Minecraft successfully')
     } catch (err) {
+        AuditService.recordAudit({
+            action: 'user.profile.player.syncManually.failed',
+            details: {
+                userId,
+                errorReason: err instanceof Error ? err.message : 'Unknown error'
+            },
+            userId
+        })
         return serviceErrorHandler(err, 'service/player', 'Error syncing player name with Minecraft')
     } finally {
         await cache.unlock(syncingKey)
@@ -154,9 +188,8 @@ export const findPlayersByUser = async (userId: string) => {
     }
 }
 
-type checkPlayerDiffParams = string | Player[]
-
-export const checkPlayerDiff = async (Params: checkPlayerDiffParams) => {
+type CheckPlayerDiffParams = string | Player[]
+export const checkPlayerDiff = async (Params: CheckPlayerDiffParams) => {
     logger.debug('service/player', 'Checking for name differences', { Params })
 
     let isArray: boolean = false
@@ -225,10 +258,12 @@ export const fixPlayerNameDuplicate = async (
     pendingToUpdate: { uuid: string; name: string; nameFromMinecraft: string }[]
 ) => {
     logger.debug('service/player', 'Fixing player name duplicates', { pendingToUpdate })
+    let currentPlayerUUID: string = pendingToUpdate[0]?.uuid || 'unknown'
 
     try {
         await runInTransaction(async () => {
             for (const player of pendingToUpdate) {
+                currentPlayerUUID = player.uuid
                 const updateResult = await updatePlayer('uuid', player.uuid, { playerName: player.nameFromMinecraft })
                 if (!updateResult.status) {
                     logger.warn('service/player', 'Failed to update player name in database', {
@@ -236,10 +271,26 @@ export const fixPlayerNameDuplicate = async (
                     })
                     throw new Error(`Failed to update player name for UUID ${player.uuid}`)
                 }
+
+                // 审计操作 system.player.update
+                AuditService.recordAudit({
+                    action: 'system.player.update.success',
+                    details: {
+                        playerId: player.uuid,
+                        changes: { playerName: { former: player.name, current: player.nameFromMinecraft } }
+                    }
+                })
             }
         })
         return structuredReturn(true, 200, 'Player name duplicates fixed successfully')
     } catch (err) {
+        AuditService.recordAudit({
+            action: 'system.player.update.failed',
+            details: {
+                playerId: currentPlayerUUID,
+                errorReason: err instanceof Error ? err.message : 'Unknown error'
+            }
+        })
         return serviceErrorHandler(err, 'service/player', 'Error fixing player name duplicates')
     }
 }

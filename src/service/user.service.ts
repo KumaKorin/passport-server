@@ -1,249 +1,179 @@
-import { Prisma } from '@generated/prisma/client'
-import { UserUpdateInput } from '@generated/prisma/models'
-import { insertUser, readUser, readUserList, readUserWithProfiles, updateUser } from '@repo/user.repo'
+import { Prisma } from '@generated/prisma/browser'
+import { cache } from '@repo/cache.repo'
+import { runInTransaction } from '@repo/index.repo'
+import { batchDeletePairwiseByProfile } from '@repo/pairwise.repo'
+import { batchDeleteProfileAuthorizedAppsByUser, batchDeleteProfilesByUser } from '@repo/profile.repo'
+import { batchDeleteUserAuthorizedApps, deleteUser, insertUser, readUser, readUserProfileList } from '@repo/user.repo'
 import { UserRegistrationData } from '@schema/auth.schema'
+import { AuditService } from '@service/audit.service'
 import { checkPasswd, hashPasswd } from '@service/passwd.service'
-import { isEmail, omitDeepKeys, structuredReturn } from '@util/common.util'
+import { omitDeepKeys, structuredReturn } from '@util/common.util'
+import { serviceErrorHandler } from '@util/errorHandler'
 import { logger } from '@util/logger.util'
-import { pick } from 'lodash'
+import { generateUsername } from '@util/user.util'
 
 export const createUser = async (userData: UserRegistrationData) => {
-    logger.debug('service/user', 'Starting register user', userData)
-    try {
-        if (!userData.username) {
-            const generateResult = await generateUsername()
-            if (!generateResult.status || !generateResult.data)
-                return structuredReturn(false, generateResult.code, generateResult.message)
+    logger.debug('service/user', 'Creating user', { email: userData.email, username: userData.username })
 
-            userData.username = generateResult.data
+    const { password, email } = userData
+    const lockKey = `user:${userData.email}:lock:creating`
+    let username = userData.username
+
+    if (!userData.email || !userData.password) {
+        return structuredReturn(false, 400, 'Email and password are required')
+    }
+
+    try {
+        const lockOperation = await cache.lock(lockKey, 30)
+        if (!lockOperation) return structuredReturn(false, 429, 'User creation is already in progress. Please wait.')
+
+        const passwdCheckResult = await checkPasswd(password)
+        if (!passwdCheckResult.status) {
+            // 审计操作 user.account.register.failed
+            AuditService.recordAudit({
+                action: 'user.account.register.failed',
+                details: {
+                    identifier: email,
+                    errorReason: passwdCheckResult.message || 'Password does not meet requirements'
+                }
+            })
+            return structuredReturn(false, 400, passwdCheckResult.message || 'Password does not meet requirements')
         }
 
-        const { email, username, password } = userData
+        if (!username) {
+            const usernameResult = await generateUsername()
+            if (!usernameResult.status || !usernameResult.data) {
+                // 审计操作 user.account.register.failed
+                AuditService.recordAudit({
+                    action: 'user.account.register.failed',
+                    details: {
+                        identifier: email,
+                        errorReason: usernameResult.message || 'Failed to generate username'
+                    }
+                })
 
-        const passwdCheck = await checkPasswd(password)
-        if (!passwdCheck.status) return structuredReturn(false, passwdCheck.code, passwdCheck.message)
+                return structuredReturn(false, 500, usernameResult.message || 'Failed to generate username')
+            }
+            username = usernameResult.data as string
+        }
 
-        const hashedPasswd = await hashPasswd(password)
-        if (!hashedPasswd.status || !hashedPasswd.data)
-            return structuredReturn(false, hashedPasswd.code, hashedPasswd.message)
+        const passwdHashResult = await hashPasswd(password)
+        if (!passwdHashResult.status || !passwdHashResult.data)
+            return structuredReturn(false, 500, passwdHashResult.message || 'Failed to hash password')
 
-        const result = await insertUser(email, username, hashedPasswd.data)
+        const hashedPasswd = passwdHashResult.data as string
+        const insertResult = await insertUser(email, username, hashedPasswd)
+        if (!insertResult.status) return structuredReturn(false, 500, insertResult.message || 'Failed to create user')
 
-        if (!result.status || !result.data) return structuredReturn(false, result.code, result.message)
+        const safeUsrData = omitDeepKeys(insertResult.data, ['password'])
 
-        return structuredReturn(true, 200, 'User register successfully', result.data)
+        // 审计操作 user.account.register.success
+        AuditService.recordAudit({
+            action: 'user.account.register.success',
+            details: { userId: safeUsrData!.id }
+        })
+        return structuredReturn(true, 201, 'User created successfully', safeUsrData)
     } catch (err) {
-        logger.error('service/user', 'Error register user', err)
-        return structuredReturn(false, 500, 'Error register user')
+        return serviceErrorHandler(err, 'service/user', 'Error creating user')
+    } finally {
+        await cache.unlock(lockKey)
+    }
+}
+
+export const removeUser = async (userId: string, reason: string) => {
+    logger.debug('service/user', 'Removing user', { userId })
+
+    const lockKey = `user:${userId}:lock:deleting`
+
+    try {
+        const lockOperation = await cache.lock(lockKey, 60 * 60)
+        if (!lockOperation) return structuredReturn(false, 429, 'User deletion is already in progress. Please wait.')
+
+        const isUserExistResult = await readUser('id', userId)
+        if (!isUserExistResult.status)
+            return structuredReturn(false, isUserExistResult.code || 500, isUserExistResult.message || 'User not found')
+
+        const readUserProfileResult = await readUserProfileList('id', userId)
+        if (!readUserProfileResult.status)
+            return structuredReturn(
+                false,
+                readUserProfileResult.code || 500,
+                readUserProfileResult.message || 'Failed to read user profiles'
+            )
+
+        const profileIds: string[] = []
+
+        if ((readUserProfileResult.data || []).length > 0) {
+            readUserProfileResult.data?.map((profile) => profileIds.push(profile.id))
+        }
+
+        await runInTransaction(async () => {
+            // 第一步：标记删除 Profile 关联 App 的 Pairwise 记录
+            const pairwiseDeleteResult = await batchDeletePairwiseByProfile(profileIds)
+            if (!pairwiseDeleteResult.status)
+                throw new Error(pairwiseDeleteResult.message || 'Failed to delete pairwise records for user profiles')
+
+            // 第二步：硬删除 Profile 授权的 App 关联记录（ProfileAuthorizedApp）
+            const profileAuthAppDelResult = await batchDeleteProfileAuthorizedAppsByUser(userId, 'delAll')
+            if (!profileAuthAppDelResult.status)
+                throw new Error(profileAuthAppDelResult.message || 'Failed to delete authorized apps for user profiles')
+
+            // 第三步：标记删除 Profile 记录
+            const profileDelResult = await batchDeleteProfilesByUser(userId, 'delAll')
+            if (!profileDelResult.status) throw new Error(profileDelResult.message || 'Failed to delete user profiles')
+
+            // 第四步：标记删除 User 授权的 App 关联记录（UserAuthorizedApp）
+            const userAuthAppDelResult = await batchDeleteUserAuthorizedApps(userId, 'delAll')
+            if (!userAuthAppDelResult.status)
+                throw new Error(userAuthAppDelResult.message || 'Failed to delete authorized apps for user')
+
+            // 第五步：标记删除 User 记录
+            const userDelResult = await deleteUser(userId)
+            if (!userDelResult.status) throw new Error(userDelResult.message || 'Failed to delete user')
+        })
+
+        // 审计操作 user.account.delete
+        AuditService.recordAudit({
+            action: 'user.account.delete.success',
+            details: { userId, reason },
+            userId
+        })
+
+        // TODO：不要忘记在用户删除后撤销其所有会话，确保安全
+
+        return structuredReturn(true, 200, 'User removed successfully')
+    } catch (err) {
+        // 审计操作 user.account.delete.failed
+        AuditService.recordAudit({
+            action: 'user.account.delete.failed',
+            details: {
+                userId,
+                errorReason: err instanceof Error ? err.message : 'Unknown error'
+            },
+            userId
+        })
+        return serviceErrorHandler(err, 'service/user', 'Error removing user')
+    } finally {
+        await cache.unlock(lockKey)
     }
 }
 
 export const findUser = async (identifier: 'email' | 'username' | 'id', value: string) => {
     logger.debug('service/user', 'Finding user', { identifier, value })
-    if (identifier === 'email' && !isEmail(value).status) return structuredReturn(false, 400, 'Invalid email format')
 
     try {
-        const user = await readUser(identifier, value)
-        if (!user.status || !user.data)
-            return structuredReturn(false, user.code || 500, user.message || 'Internal error')
-        const userData = user.data
+        const findResult = await readUser(identifier, value)
+        if (!findResult.status)
+            return structuredReturn(false, findResult.code || 500, findResult.message || 'Failed to find user')
 
         // =================================================================
         // 如果你在Model里面加了新的敏感字段，请在这里补充，以防止泄露
-        const sensitive = ['password'] as const satisfies readonly (keyof Prisma.UserModel)[]
+        const keysToOmit = ['password'] as const satisfies readonly (keyof Prisma.UserModel)[]
         // =================================================================
 
-        const safeUser = omitDeepKeys(userData, sensitive)
-        type SafeUserType = Omit<typeof userData, (typeof sensitive)[number]>
-
-        return structuredReturn(true, 200, 'User retrieved successfully', safeUser as SafeUserType)
+        const safeUsrData = omitDeepKeys(findResult.data, keysToOmit)
+        return structuredReturn(true, 200, 'User found successfully', safeUsrData)
     } catch (err) {
-        logger.error('service/user', 'Error finding user', err)
-        return structuredReturn(false, 500, 'Error finding user')
-    }
-}
-
-export const findUserWithProfiles = async (userId: string, sessionProfileUUID?: string) => {
-    logger.debug('service/user', 'Finding user with related profiles', { userId, sessionProfileUUID })
-
-    try {
-        const user = await readUserWithProfiles(userId, sessionProfileUUID)
-        if (!user.status || !user.data)
-            return structuredReturn(false, user.code || 500, user.message || 'Internal error')
-
-        const sensitive = ['password'] as const satisfies readonly (keyof Prisma.UserModel)[]
-        const safeUser = omitDeepKeys(user.data, sensitive)
-
-        return structuredReturn(true, 200, 'User with related profiles retrieved successfully', safeUser)
-    } catch (err) {
-        logger.error('service/user', 'Error finding user with related profiles', err)
-        return structuredReturn(false, 500, 'Error finding user with related profiles')
-    }
-}
-
-//==========================================================================================
-// User Service Conditional Finders
-//==========================================================================================
-type UserKeys = keyof Prisma.UserModel
-
-interface SelectMode {
-    select: readonly UserKeys[]
-    include?: never
-    exclude?: never
-}
-
-interface FilterMode {
-    select?: never
-    include?: readonly UserKeys[]
-    exclude?: readonly UserKeys[]
-}
-
-type UserConditions = SelectMode | FilterMode
-
-type ComputeUserShape<T extends UserConditions> =
-    // 如果传入 select
-    T extends { select: readonly (infer K)[] }
-        ? Pick<Prisma.UserModel, K & UserKeys>
-        : // 如果传入 exclude (include 作为补充条件)
-          T extends { exclude: readonly (infer E)[]; include?: readonly (infer I)[] }
-          ? // 逻辑：Omit 掉 (Exclude 中存在 且 Include 中不存在的字段)
-            Omit<Prisma.UserModel, Exclude<E & UserKeys, I & UserKeys>>
-          : // 如果只传了 exclude 没传 include
-            T extends { exclude: readonly (infer E)[] }
-            ? Omit<Prisma.UserModel, E & UserKeys>
-            : // 如果什么都没传，或者只传了 include (include 单独存在通常无意义，除非是为了抵消 exclude，这里默认返回全量)
-              Prisma.UserModel
-
-export const findUserConditional = async <T extends UserConditions>(
-    identifier: 'email' | 'username' | 'id',
-    value: string,
-    conditions: T
-) => {
-    logger.debug('service/user', 'Finding user with conditions', { identifier, value, conditions })
-    if (identifier === 'email' && !isEmail(value).status) return structuredReturn(false, 400, 'Invalid email format')
-
-    try {
-        const user = await readUser(identifier, value)
-        if (!user.status || !user.data)
-            return structuredReturn(false, user.code || 500, user.message || 'Internal error')
-
-        const userData = user.data
-
-        if (conditions.select && conditions.select.length > 0) {
-            const safeUser = pick(userData, conditions.select as unknown as UserKeys[])
-            return structuredReturn(true, 200, 'User retrieved successfully', safeUser as ComputeUserShape<T>)
-        }
-
-        const excludeList = (conditions.exclude || []) as UserKeys[]
-        const includeList = (conditions.include || []) as UserKeys[]
-
-        const toExclude = excludeList.filter((field) => !includeList.includes(field))
-
-        const safeUser = omitDeepKeys(userData, toExclude)
-
-        return structuredReturn(true, 200, 'User retrieved successfully', safeUser as ComputeUserShape<T>)
-    } catch (err) {
-        logger.error('service/user', 'Error finding user with conditions', err)
-        return structuredReturn(false, 500, 'Error finding user with conditions')
-    }
-}
-// ==========================================================================================
-
-export const findUserPasswd = async (identifier: 'email' | 'username' | 'id', value: string) => {
-    logger.debug('service/user', 'Finding user password', { identifier, value })
-    if (identifier === 'email' && !isEmail(value).status) return structuredReturn(false, 400, 'Invalid email format')
-
-    try {
-        const user = await readUser(identifier, value)
-        if (!user.status || !user.data)
-            return structuredReturn(false, user.code || 500, user.message || 'Internal error')
-        if (!user.data.password) return structuredReturn(false, 404, 'User password not found')
-
-        return structuredReturn(true, 200, 'User password retrieved successfully', user.data.password)
-    } catch (err) {
-        logger.error('service/user', 'Error finding user password', err)
-        return structuredReturn(false, 500, 'Error finding user password')
-    }
-}
-
-export const findUserList = async (offset: number = 0, limit: number = 10) => {
-    logger.debug('service/user', 'Finding user list', { offset, limit })
-
-    try {
-        if (limit > 100) return structuredReturn(false, 400, 'Limit cannot exceed 100')
-        const userList = await readUserList(offset, limit)
-        return userList
-    } catch (err) {
-        logger.error('service/user', 'Error finding user list', err)
-        return structuredReturn(false, 500, 'Error finding user list')
-    }
-}
-
-export const findUserEmail = async (uId: string) => {
-    logger.debug('service/user', 'Finding user email by user ID', { uId })
-    try {
-        const player = await readUser('id', uId)
-        if (!player.status || !player.data)
-            return structuredReturn(false, player.code || 500, player.message || 'Internal error')
-        const userData = player.data
-
-        if (!userData.email) return structuredReturn(false, 404, 'User email not found')
-
-        return structuredReturn(true, 200, 'User email retrieved successfully', userData.email)
-    } catch (err) {
-        logger.error('service/player', 'Error finding user email by user ID', err)
-        return structuredReturn(false, 500, 'Error finding user email by user ID')
-    }
-}
-
-export const updateUserLastLogin = async (userId: string) => {
-    logger.debug('service/user', 'Updating user last login', { userId })
-    try {
-        const updatedUser = await updateUser('id', userId, { lastLoginAt: new Date() })
-
-        if (!updatedUser) return structuredReturn(false, 500, 'Failed to update user last login')
-
-        return structuredReturn(true, 200, 'User last login updated successfully', updatedUser)
-    } catch (err) {
-        logger.error('service/user', 'Error updating user last login', err)
-        return structuredReturn(false, 500, 'Error updating user last login')
-    }
-}
-
-export const updateUserSettings = async (userId: string, settings: Partial<UserUpdateInput>) => {
-    logger.debug('service/user', 'Updating user settings', { userId, settings })
-
-    const allowedFields: (keyof UserUpdateInput)[] = ['email', 'displayName', 'password']
-
-    if (Object.keys(settings).some((key) => !allowedFields.includes(key as keyof UserUpdateInput))) {
-        return structuredReturn(false, 400, 'Invalid fields in settings update')
-    }
-
-    try {
-        const updatedUser = await updateUser('id', userId, settings)
-
-        if (!updatedUser) return structuredReturn(false, 500, 'Failed to update user settings')
-
-        return structuredReturn(true, 200, 'User settings updated successfully', updatedUser)
-    } catch (err) {
-        logger.error('service/user', 'Error updating user settings', err)
-        return structuredReturn(false, 500, 'Error updating user settings')
-    }
-}
-
-export const isUserEmailRegistered = async (email: string) => {
-    logger.debug('service/user', 'Checking if user email is registered', { email })
-    if (!isEmail(email).status) return structuredReturn(false, 400, 'Invalid email format')
-
-    try {
-        const user = await readUser('email', email)
-
-        if (!user.status && user.code !== 404) return structuredReturn(false, 500, 'Internal error')
-        if (!user.data) return structuredReturn(true, 200, 'Email is not registered', { registered: false })
-
-        return structuredReturn(true, 200, 'Email is registered', { registered: true })
-    } catch (err) {
-        logger.error('service/user', 'Error checking if user email is registered', err)
-        return structuredReturn(false, 500, 'Error checking if user email is registered')
+        return serviceErrorHandler(err, 'service/user', 'Error finding user')
     }
 }
