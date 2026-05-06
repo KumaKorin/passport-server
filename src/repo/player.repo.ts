@@ -59,7 +59,7 @@ export const readPlayer = async (identifier: 'id' | 'uuid', value: string) => {
         })
 
         if (!player) {
-            return structuredReturn(false, 404, 'Player not found')
+            return structuredReturn(true, 404, 'Player not found')
         }
 
         return structuredReturn(true, 200, 'Player found successfully', { player })
@@ -86,7 +86,7 @@ export const readPlayerWithProfiles = async (identifier: 'id' | 'uuid', value: s
         })
 
         if (!player) {
-            return structuredReturn(false, 404, 'Player not found')
+            return structuredReturn(true, 404, 'Player not found')
         }
 
         return structuredReturn(true, 200, 'Player with profiles found successfully', { player })
@@ -108,7 +108,7 @@ export const readPlayerByProfile = async (profileId: string) => {
             }
         })
 
-        if (!profile?.player) return structuredReturn(false, 404, 'Player not found for this profileId')
+        if (!profile?.player) return structuredReturn(true, 404, 'Player not found for this profileId')
 
         return structuredReturn(true, 200, 'Player found successfully', profile.player)
     } catch (error) {

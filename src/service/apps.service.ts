@@ -2,6 +2,7 @@ import { AppActions } from '@passport-types/app.type'
 import { insertApp, InsertAppParams, readApp, readAppList, updateApp } from '@repo/apps.repo'
 import { cache } from '@repo/cache.repo'
 import { generateHex, structuredReturn } from '@util/common.util'
+import { serviceErrorHandler } from '@util/errorHandler'
 import { logger } from '@util/logger.util'
 import { createHmac, timingSafeEqual } from 'crypto'
 
@@ -19,8 +20,7 @@ export const findAppSecret = async (appId: string) => {
 
         return structuredReturn(true, 200, 'App secret retrieved successfully', dbResult.data.secret)
     } catch (error) {
-        logger.error('service/apps', 'error getting app secret', { appId, error })
-        return structuredReturn(false, 500, 'Internal server error')
+        return serviceErrorHandler(error, 'service/apps', 'Error retrieving app secret')
     }
 }
 

@@ -82,7 +82,8 @@ export const readProfile = async (identifier: 'id' | 'playerId', value: string) 
                 ...whereField
             }
         })
-        if (!profile) return structuredReturn(false, 404, 'Profile not found')
+        if (!profile) return structuredReturn(true, 404, 'Profile not found', null)
+
         return structuredReturn(true, 200, 'Profile found successfully', profile)
     } catch (error) {
         return repoErrorHandler(error, 'repo/profile', 'Error reading profile')
@@ -145,7 +146,7 @@ export const readProfileWithUser = async (profileId: string) => {
                 }
             }
         })
-        if (!profile) return structuredReturn(false, 404, 'Profile not found')
+        if (!profile) return structuredReturn(true, 404, 'Profile not found', null)
 
         const safeProfile = {
             ...profile,
@@ -170,8 +171,12 @@ export const readProfileWithPlayer = async (profileId: string) => {
                 player: true
             }
         })
-        if (!profile) return structuredReturn(false, 404, 'Profile not found')
-        if (!profile.player) return structuredReturn(false, 404, 'Player not found for this profile')
+
+        if (!profile) return structuredReturn(true, 404, 'Profile not found', null)
+
+        if (!profile.player) {
+            return structuredReturn(true, 404, 'Player not found for this profile', null)
+        }
 
         return structuredReturn(true, 200, 'Profile with player read successfully', profile)
     } catch (error) {
@@ -200,9 +205,9 @@ export const readProfileWithUserAndPlayer = async (profileId: string) => {
                 player: true
             }
         })
-        if (!profile) return structuredReturn(false, 404, 'Profile not found')
-        if (!profile.user) return structuredReturn(false, 404, 'User not found for this profile')
-        if (!profile.player) return structuredReturn(false, 404, 'Player not found for this profile')
+        if (!profile) return structuredReturn(true, 404, 'Profile not found', null)
+        if (!profile.user) return structuredReturn(true, 404, 'User not found for this profile', null)
+        if (!profile.player) return structuredReturn(true, 404, 'Player not found for this profile', null)
 
         const safeProfile = {
             ...profile,
@@ -225,7 +230,7 @@ export const readPlayerByPlayerName = async (playerName: string) => {
             }
         })
         if (!player || player.length === 0)
-            return structuredReturn(false, 404, 'Player not found with this player name')
+            return structuredReturn(true, 404, 'Player not found with this player name' + playerName, null)
 
         return structuredReturn(true, 200, 'Player found', { player })
     } catch (error) {

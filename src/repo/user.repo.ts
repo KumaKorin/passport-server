@@ -98,6 +98,8 @@ export const readUser = async (identifier: 'username' | 'id' | 'email', value: s
             }
         })
 
+        if (!user) return structuredReturn(true, 404, 'User not found', null)
+
         const safeUser = omitDeepKeys(user, ['password'])
 
         return structuredReturn(true, 200, 'User read successfully', safeUser)
@@ -118,8 +120,9 @@ export const readUserList = async (offset: number, limit: number, showDel: boole
             take: limit
         })
 
-        const safeUsers = users.map((user) => omitDeepKeys(user, ['password']))
+        if (users.length < 1) return structuredReturn(true, 200, 'Empty user list', [])
 
+        const safeUsers = users.map((user) => omitDeepKeys(user, ['password']))
         return structuredReturn(true, 200, 'User list retrieved successfully', safeUsers)
     } catch (error) {
         return repoErrorHandler(error, 'repo/user', 'Error when reading user list')
@@ -141,7 +144,7 @@ export const readUserProfileList = async (identifier: 'username' | 'id', value: 
                 player: true
             }
         })
-
+        if (profiles.length < 1) return structuredReturn(true, 200, 'Empty user profile list', [])
         return structuredReturn(true, 200, 'User profiles retrieved successfully', profiles)
     } catch (error) {
         return repoErrorHandler(error, 'repo/user', 'Error when reading user profiles')

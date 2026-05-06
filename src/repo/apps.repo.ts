@@ -1,7 +1,19 @@
+import { InputJsonValue } from '@generated/prisma/internal/prismaNamespace'
+import { AppModel } from '@generated/prisma/models/App'
+import { AppScope } from '@passport-types/app.type'
 import { db } from '@repo/index.repo'
 import { omitDeepKeys, structuredReturn } from '@util/common.util'
 import { repoErrorHandler } from '@util/errorHandler'
 import { logger } from '@util/logger.util'
+
+export interface AppOptions {
+    is_internal?: boolean
+    pairwise_enabled?: boolean
+    required_scopes?: AppScope[]
+    smtp_domains?: string[]
+}
+
+type AppWithTypedOptions = Omit<AppModel, 'options'> & { options: AppOptions }
 
 export interface InsertAppParams {
     appName: string
@@ -10,6 +22,7 @@ export interface InsertAppParams {
     secret: string
     createdByUserId?: string
     appURL?: string
+    appOptions?: AppOptions
 }
 
 export const insertApp = async (params: InsertAppParams) => {
@@ -20,14 +33,15 @@ export const insertApp = async (params: InsertAppParams) => {
             data: {
                 name: params.appName,
                 description: params.appDescription,
-                appIconURL: params.appIconURL,
+                appIcon: params.appIconURL,
                 createdByUserId: params.createdByUserId || 'system',
-                appURL: params.appURL,
-                secret: params.secret
+                appUrl: params.appURL,
+                secret: params.secret,
+                options: (params.appOptions ?? {}) as InputJsonValue
             }
         })
 
-        return structuredReturn(true, 200, 'App inserted successfully', app)
+        return structuredReturn(true, 200, 'App inserted successfully', app as AppWithTypedOptions)
     } catch (error) {
         return repoErrorHandler(error, 'repo/apps', 'Error inserting app')
     }
@@ -46,7 +60,7 @@ export const readApp = async (identifier: 'id' | 'name', value: string) => {
         })
         if (!app) return structuredReturn(false, 404, 'App not found')
 
-        return structuredReturn(true, 200, 'App found successfully', app)
+        return structuredReturn(true, 200, 'App found successfully', app as AppWithTypedOptions)
     } catch (error) {
         return repoErrorHandler(error, 'repo/apps', 'Error reading app')
     }
@@ -66,7 +80,7 @@ export const readAppList = async (offset: number = 0, limit: number = 10) => {
 
         const safeApps = omitDeepKeys(apps, ['secret'])
 
-        return structuredReturn(true, 200, 'Successfully read app list', safeApps)
+        return structuredReturn(true, 200, 'Successfully read app list', safeApps as AppWithTypedOptions[])
     } catch (error) {
         return repoErrorHandler(error, 'repo/apps', 'Error reading app list')
     }
@@ -79,6 +93,7 @@ export interface UpdateAppParams {
     secret?: string
     createdByUserId?: string
     appURL?: string | null
+    appOptions?: AppOptions
 }
 
 export const updateApp = async (id: string, patch: UpdateAppParams) => {
@@ -86,21 +101,27 @@ export const updateApp = async (id: string, patch: UpdateAppParams) => {
 
     if (Object.keys(patch).length === 0) return structuredReturn(false, 400, 'No parameters provided')
 
+    const fieldMap: Record<string, string> = {
+        appIconURL: 'appIcon',
+        appURL: 'appUrl',
+        appOptions: 'options'
+    }
+
     const dataToUpdate = Object.fromEntries(
-        Object.entries(patch).filter(([, value]) => value !== null && value !== undefined)
-    ) satisfies UpdateAppParams
+        Object.entries(patch)
+            .filter(([, value]) => value !== null && value !== undefined)
+            .map(([key, value]) => [fieldMap[key] ?? key, value])
+    )
 
     try {
         const app = await db.app.update({
             where: {
                 id
             },
-            data: {
-                ...dataToUpdate
-            }
+            data: dataToUpdate
         })
 
-        return structuredReturn(true, 200, 'App updated successfully', app)
+        return structuredReturn(true, 200, 'App updated successfully', app as AppWithTypedOptions)
     } catch (error) {
         return repoErrorHandler(error, 'repo/apps', 'Error updating app')
     }

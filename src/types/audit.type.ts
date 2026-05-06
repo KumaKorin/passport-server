@@ -26,6 +26,7 @@ interface CommonAuditActionTypes {
             app: {
                 authorized: Detail<{ appId: string }>
                 revokeAuthorize: Detail<{ appId: string }>
+                revokeAllIntrospects: Detail<{ userId: string; revoked: { success: number; failed: number } }>
             }
         }
 
@@ -49,6 +50,7 @@ interface CommonAuditActionTypes {
                 failed: Detail<{ userId: string; errorReason: string }>
             }
             logoutAll: Detail<{ userId: string }>
+            revokeAllSessions: Detail<{ userId: string; revoked: { success: number; failed: number } }>
         }
 
         // Profile 相关
@@ -178,6 +180,7 @@ interface CommonAuditActionTypes {
         }
         dangerousRequest: {
             rotateSessionRepeatedly: Detail<{ userId: string }>
+            rotateIntrospectRepeatedly: Detail<{ userId: string }>
         }
     }
 }
