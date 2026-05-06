@@ -1,7 +1,7 @@
 import 'fastify'
 
-import { IntrospectTokenData } from '@service/introspect.service'
-import { SessionData } from '@service/session.legacy.service'
+import { IntrospectTokenData } from '@service/introspect.legacy.service'
+import { SessionData } from '@service/session.service'
 
 declare module 'fastify' {
     interface FastifyRequest {

@@ -60,6 +60,13 @@ const attemptLimitsPerIp = {
                 24: riskyLevel.HIGH,
                 32: riskyLevel.CRITICAL
             }
+        },
+        introspect: {
+            rotate: {
+                3: riskyLevel.MEDIUM,
+                6: riskyLevel.HIGH,
+                12: riskyLevel.CRITICAL
+            }
         }
     }
 }

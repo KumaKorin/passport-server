@@ -1,223 +1,290 @@
 import { cache } from '@repo/cache.repo'
-import { findPlayer } from '@service/player.legacy.service'
+import { AuditService } from '@service/audit.service'
+import { findPairwiseIdentifier } from '@service/pairwise.service'
+import { findProfileWithPlayer } from '@service/profile.service'
 import { currentTimestamp, generateHex, structuredReturn } from '@util/common.util'
+import { serviceErrorHandler } from '@util/errorHandler'
 import { appConfig } from '@util/getConfig.util'
 import { logger } from '@util/logger.util'
 
 const INTROSPECT_EXPIRE_SECONDS = (appConfig('INTROSPECT_EXPIRE_DAYS', 'number', 7) as number) * 24 * 3600
 const INTROSPECT_ROTATE_SECONDS = (appConfig('INTROSPECT_ROTATE_DAYS', 'number', 3) as number) * 24 * 3600
 
-export interface IntrospectTokenData {
-    user_id: string
-    profile: {
-        profile_uuid: string
-        profile_name: string
-        profile_scope: string[]
-    }
-
-    is_primary: boolean
-    is_rotate: boolean
-    rotated_at: number | null
-    create_at: number
-    expire_at: number
-    client_name: string
-    need_rotate: boolean
-    session_token: string
+const IntrospectCacheKey = {
+    introspectToken: (token: string) => `introspect:${token}`,
+    userIntrospectsMapping: (userId: string) => `user:${userId}:introspects`
 }
 
-export const generateIntrospectToken = async (
-    player: { uuid: string; playerName: string; isPrimary: boolean; scope: string[] },
-    clientName: string,
-    sessionToken: string
-) => {
-    logger.debug('service/introspect', 'Generating introspect token')
+export interface IntrospectTokenData {
+    appId: string
+
+    profileId: string
+    profileName: string
+    profileRole: string
+    maskedEmail?: string
+
+    createdAt: number
+    expiredAt: number
+    isRotate: boolean
+    rotatedAt: number | null
+
+    // 仅内部使用，不对外暴露
+    internalData?: {
+        userId: string
+    }
+}
+
+export const createIntrospect = async (appId: string, profileId: string) => {
+    logger.debug('service/introspect', 'Creating introspect token', { appId, profileId })
+
+    const lockKey = `app:${appId}:profile:${profileId}:introspect:lock:creating`
 
     try {
-        const current = currentTimestamp()
+        const LockOperation = await cache.lock(lockKey, 60)
+        if (!LockOperation)
+            return structuredReturn(false, 429, 'Too many introspect creation attempts, please try again later')
 
-        const userIdResult = await findPlayer('uuid', player.uuid)
-        if (!userIdResult.status || !userIdResult.data) return structuredReturn(false, 404, 'Player not found')
+        const current = currentTimestamp()
+        const findProfileResult = await findProfileWithPlayer(profileId)
+        if (!findProfileResult.status || !findProfileResult.data)
+            return structuredReturn(false, findProfileResult.code, findProfileResult.message)
+
+        const profile = findProfileResult.data
+        if (!profile.player) {
+            // 理论上不应该出现 Profile 没有关联 Player 的情况，数据一致性检查已在 profile 侧统一处理，这里作为兜底保护
+            AuditService.recordAudit({
+                action: 'system.process.error',
+                details: {
+                    type: 'dataInconsistency',
+                    scope: 'service/introspect.createIntrospect',
+                    errorMessage: 'Profile is not associated with any player',
+                    context: { appId, profileId }
+                },
+                profileId
+            })
+            return structuredReturn(false, 500, 'Profile is not associated with any player')
+        }
+        const findPairwiseResult = await findPairwiseIdentifier(profileId, appId)
+        if (!findPairwiseResult.status)
+            return structuredReturn(false, findPairwiseResult.code, findPairwiseResult.message)
+        const pairwisedId = findPairwiseResult.data?.id
+        const maskedEmail = findPairwiseResult.data?.mailMask || undefined
 
         const structuredData: IntrospectTokenData = {
-            user_id: userIdResult.data.userId,
-            profile: {
-                profile_uuid: player.uuid,
-                profile_name: player.playerName,
-                profile_scope: player.scope
-            },
-            is_primary: player.isPrimary,
-            is_rotate: false,
-            rotated_at: null,
-            create_at: current,
-            expire_at: current + INTROSPECT_EXPIRE_SECONDS,
-            client_name: clientName,
-            need_rotate: false,
-            session_token: sessionToken
+            appId,
+
+            profileId: pairwisedId ? pairwisedId : profile.id,
+            profileName: profile.player.playerName,
+            profileRole: profile.player.role,
+            maskedEmail,
+
+            createdAt: current,
+            expiredAt: current + INTROSPECT_EXPIRE_SECONDS,
+            isRotate: false,
+            rotatedAt: null,
+
+            internalData: {
+                userId: profile.userId
+            }
         }
 
         for (let attempt = 0; attempt < 32; attempt++) {
             const { status, data: token } = generateHex(64)
-            if (!status) return structuredReturn(false, 500, 'Error generating introspect token')
+            if (!status || !token) return structuredReturn(false, 500, 'Error generating introspect token')
 
-            const structuredKey = `introspect:${token}`
+            const structuredKey = IntrospectCacheKey.introspectToken(token)
 
             const insertResult = await cache.insertCache(
                 structuredKey,
                 structuredData,
-                structuredData.expire_at - current,
+                structuredData.expiredAt - current,
                 true
             )
+            if (!insertResult) continue
 
-            if (insertResult && token) {
-                // 操作 Session 与 Introspect 的映射关系
-                await cache.setAdd(`session:introspect_mapping:${sessionToken}`, token)
+            const userIntrospectsMappingKey = IntrospectCacheKey.userIntrospectsMapping(profile.userId)
+            await cache.setAdd(userIntrospectsMappingKey, token)
 
-                return structuredReturn(true, 200, 'Introspect token generated successfully', token)
-            }
+            return structuredReturn(true, 200, 'Introspect token created successfully', { introspectToken: token })
         }
 
-        return structuredReturn(false, 500, 'Too many collisions')
-    } catch (err) {
-        logger.error('service/introspect', 'Error generating introspect token', err)
-        return structuredReturn(false, 500, 'Error generating introspect token')
+        AuditService.recordAudit({
+            action: 'system.process.error',
+            details: {
+                type: 'dataInconsistency',
+                scope: 'service/introspect.createIntrospect',
+                errorMessage: 'Failed to create unique introspect token after multiple attempts',
+                context: { appId, profileId }
+            },
+            profileId
+        })
+
+        return structuredReturn(false, 500, 'Failed to create unique introspect token, please try again')
+    } catch (error) {
+        return serviceErrorHandler(error, 'service/introspect', 'Error creating introspect token')
+    } finally {
+        await cache.unlock(lockKey)
     }
 }
 
-export const findIntrospectToken = async (token: string) => {
-    logger.debug('service/introspect', 'Reading introspect token', { token: token.slice(0, 8) + '....' })
+export const findIntrospect = async (introspectToken: string) => {
+    logger.debug('service/introspect', 'Finding introspect token', { introspectToken })
 
     try {
-        const tokenData = await cache.readCache<IntrospectTokenData>(`introspect:${token}`)
-        if (!tokenData) return structuredReturn(false, 404, 'Introspect token not found')
+        const current = currentTimestamp()
+        const introspectCacheKey = IntrospectCacheKey.introspectToken(introspectToken)
+        const findResult = await cache.readCache<IntrospectTokenData>(introspectCacheKey)
+        if (!findResult) return structuredReturn(false, 404, 'Introspect token not found')
+
+        if (findResult.expiredAt < current) return structuredReturn(false, 401, 'Introspect token has expired')
+
+        return structuredReturn(true, 200, 'Introspect token found successfully', findResult)
+    } catch (error) {
+        return serviceErrorHandler(error, 'service/introspect', 'Error finding introspect token')
+    }
+}
+
+export const revokeIntrospect = async (introspectToken: string) => {
+    logger.debug('service/introspect', 'Revoking introspect token', { introspectToken })
+
+    try {
+        const introspectCacheKey = IntrospectCacheKey.introspectToken(introspectToken)
+        const findResult = await cache.readCache<IntrospectTokenData>(introspectCacheKey)
+        if (!findResult) return structuredReturn(false, 404, 'Introspect token not found')
+
+        const deleteResult = await cache.removeCache(introspectCacheKey)
+        if (!deleteResult) return structuredReturn(false, 500, 'Failed to revoke introspect token')
+
+        const userIntrospectsMappingKey = IntrospectCacheKey.userIntrospectsMapping(findResult.profileId)
+        await cache.setRemove(userIntrospectsMappingKey, introspectToken)
+
+        return structuredReturn(true, 200, 'Introspect token revoked successfully')
+    } catch (error) {
+        return serviceErrorHandler(error, 'service/introspect', 'Error revoking introspect token')
+    }
+}
+
+export const revokeAllIntrospectsForUser = async (userId: string) => {
+    logger.debug('service/introspect', 'Revoking all introspect tokens for user', { userId })
+
+    try {
+        const userIntrospectsMappingKey = IntrospectCacheKey.userIntrospectsMapping(userId)
+        const introspectTokens = await cache.setMembers(userIntrospectsMappingKey)
+        if (!introspectTokens || introspectTokens.length === 0)
+            return structuredReturn(true, 200, 'No introspect tokens to revoke for user')
+
+        const revokePromises = introspectTokens.map((token) =>
+            cache.removeCache(IntrospectCacheKey.introspectToken(token))
+        )
+
+        const revokeResults = await Promise.all(revokePromises)
+        const revokedCount = revokeResults.filter(Boolean).length
+
+        await cache.removeCache(userIntrospectsMappingKey)
+
+        // 审计操作 user.oauth.app.revokeAllIntrospects
+        AuditService.recordAudit({
+            action: 'user.oauth.app.revokeAllIntrospects',
+            details: {
+                userId,
+                revoked: { success: revokedCount, failed: introspectTokens.length - revokedCount }
+            },
+            userId
+        })
+
+        return structuredReturn(true, 200, 'All introspect tokens revoked for user', {
+            revoked: revokedCount,
+            failed: introspectTokens.length - revokedCount
+        })
+    } catch (error) {
+        return serviceErrorHandler(error, 'service/introspect', 'Error revoking all introspect tokens for user')
+    }
+}
+
+export const rotateIntrospect = async (introspectToken: string) => {
+    logger.debug('service/introspect', 'Rotating introspect token', { introspectToken })
+
+    const lockKey = `introspect:${introspectToken}:lock:rotating`
+
+    try {
+        const LockOperation = await cache.lock(lockKey, 60)
+        if (!LockOperation)
+            return structuredReturn(false, 429, 'Too many introspect rotation attempts, please try again later')
 
         const current = currentTimestamp()
-        if (current > tokenData.expire_at) return structuredReturn(false, 410, 'Introspect token has expired')
+        const oldCacheKey = IntrospectCacheKey.introspectToken(introspectToken)
+        const findResult = await cache.readCache<IntrospectTokenData>(oldCacheKey)
+        if (!findResult) return structuredReturn(false, 404, 'Introspect token not found')
 
-        let need_rotate = false
-        if (tokenData.expire_at - current < INTROSPECT_ROTATE_SECONDS) need_rotate = true
+        if (findResult.expiredAt < current) return structuredReturn(false, 401, 'Introspect token has expired')
 
-        return structuredReturn(true, 200, 'Introspect token read successfully', { ...tokenData, need_rotate })
-    } catch (err) {
-        logger.error('service/introspect', 'Error reading introspect token', err)
-        return structuredReturn(false, 500, 'Error reading introspect token')
-    }
-}
+        if (findResult.createdAt + INTROSPECT_ROTATE_SECONDS > current) {
+            return structuredReturn(false, 400, 'Introspect token does not meet rotation requirements')
+        }
 
-export const rotateIntrospectToken = async (token: string) => {
-    logger.debug('service/introspect', 'Rotating introspect token', { token: token.slice(0, 8) + '....' })
+        if (findResult.isRotate) {
+            // 审计操作
+            AuditService.recordAudit({
+                action: 'system.dangerousRequest.rotateIntrospectRepeatedly',
+                details: { userId: findResult.internalData?.userId || findResult.profileId },
+                userId: findResult.internalData?.userId || findResult.profileId
+            })
 
-    try {
-        const tokenDataResult = await findIntrospectToken(token)
-        if (!tokenDataResult.status || !tokenDataResult.data) {
             return structuredReturn(
                 false,
-                tokenDataResult.code || 500,
-                tokenDataResult.message || 'Error rotating token'
+                400,
+                'Introspect token has already been rotated once and cannot be rotated again'
             )
         }
 
-        const tokenData = tokenDataResult.data
+        // 轮换逻辑开始
 
-        if (tokenData.is_rotate)
-            // Todo: 向用户发送警告邮件，提示其 Token 已被多次使用，当前浏览器环境可能存在安全风险
-            return structuredReturn(false, 400, 'Token has already been rotated')
+        // 第一步：生成一个新 token
+        let newToken: string | undefined
+        for (let attempt = 0; attempt < 32; attempt++) {
+            const { status, data: token } = generateHex(64)
+            if (!status || !token) return structuredReturn(false, 500, 'Error generating new introspect token')
 
-        const current = currentTimestamp()
-
-        // Rotate when the remaining lifetime is below the configured rotation window
-        if (current - tokenData.create_at > INTROSPECT_EXPIRE_SECONDS - INTROSPECT_ROTATE_SECONDS) {
-            const updateTokenData = await cache.updateCache(
-                `introspect:${token}`,
-                { ...tokenData, is_rotate: true, rotated_at: current, expire_at: current + 5 * 60 },
-                5 * 60
+            const newCacheKey = IntrospectCacheKey.introspectToken(token)
+            const insertResult = await cache.insertCache(
+                newCacheKey,
+                {
+                    ...findResult,
+                    createdAt: current,
+                    expiredAt: current + INTROSPECT_EXPIRE_SECONDS,
+                    isRotate: false,
+                    rotatedAt: null
+                } satisfies IntrospectTokenData,
+                INTROSPECT_EXPIRE_SECONDS,
+                true
             )
-            if (!updateTokenData) return structuredReturn(false, 500, 'Error rotating introspect token')
-            const profileInfo = tokenData.profile
-            const playerInfo = {
-                uuid: profileInfo.profile_uuid,
-                playerName: profileInfo.profile_name,
-                isPrimary: tokenData.is_primary,
-                scope: profileInfo.profile_scope
-            }
-            const generateNew = await generateIntrospectToken(
-                playerInfo,
-                tokenData.client_name,
-                tokenData.session_token
-            )
-            if (!generateNew.status || !generateNew.data) {
-                return structuredReturn(
-                    false,
-                    generateNew.code || 500,
-                    generateNew.message || 'Error rotating introspect token'
-                )
-            }
-
-            return structuredReturn(true, 200, 'Introspect token rotated successfully', generateNew.data)
-        }
-        return structuredReturn(false, 400, 'Token rotation conditions not met')
-    } catch (err) {
-        logger.error('service/introspect', 'Error rotating introspect token', err)
-        return structuredReturn(false, 500, 'Error rotating introspect token')
-    }
-}
-
-export const revokeIntrospectToken = async (token: string) => {
-    logger.debug('service/introspect', 'Revoking introspect token', { token: token.slice(0, 8) + '....' })
-
-    try {
-        const deleteResult = await cache.removeCache(`introspect:${token}`)
-        if (!deleteResult) {
-            return structuredReturn(false, 404, 'Introspect token not found or already revoked')
-        }
-        return structuredReturn(true, 200, 'Introspect token revoked successfully')
-    } catch (err) {
-        logger.error('service/introspect', 'Error revoking introspect token', err)
-        return structuredReturn(false, 500, 'Error revoking introspect token')
-    }
-}
-
-/*
-更新/迁移 Session 轮换后遗留的 Introspect Token 关系映射
-    1. 读取旧 Session 关联的所有 Introspect Token
-    2. 对每个 Introspect Token 检查其有效性，若仍在有效期内则更新其关联的 Session Token，并将其添加到新 Session 的映射关系中
-    3. 删除旧 Session 的 Introspect Token 映射关系
-    4. 返回迁移结果统计
-*/
-export const updateIntrospectMapping = async (oldToken: string, newToken: string) => {
-    logger.debug('service/introspect', 'Updating introspect token mapping')
-    try {
-        const oldSessionMapping = await cache.setMembers(`session:introspect_mapping:${oldToken}`)
-        if (!oldSessionMapping || oldSessionMapping.length === 0) {
-            // 如果旧 Session 没有任何关联的 Introspect Token，直接返回成功即可，不应阻断轮换
-            return structuredReturn(true, 200, 'No introspect tokens to migrate')
-        }
-
-        let migrated = 0
-        for (const token of oldSessionMapping) {
-            const readResult = await cache.readCache<IntrospectTokenData>(`introspect:${token}`)
-            const expire = await cache.checkKeyExpire(`introspect:${token}`)
-
-            // 仅迁移仍在有效期的 introspect token，防止将脏数据写入新映射
-            if (!readResult || expire === null || expire <= 0) continue
-
-            const updated = await cache.updateCache(
-                `introspect:${token}`,
-                { ...readResult, session_token: newToken },
-                expire
-            )
-            if (updated) {
-                await cache.setAdd(`session:introspect_mapping:${newToken}`, token)
-                migrated++
+            if (insertResult) {
+                newToken = token
+                break
             }
         }
 
-        await cache.removeCache(`session:introspect_mapping:${oldToken}`)
-        return structuredReturn(true, 200, 'Introspect token mapping updated successfully', {
-            migrated,
-            skipped: oldSessionMapping.length - migrated
-        })
-    } catch (err) {
-        logger.error('service/introspect', 'Error updating introspect token mapping', err)
-        return structuredReturn(false, 500, 'Error updating introspect token mapping')
+        if (!newToken) return structuredReturn(false, 500, 'Failed to generate unique new introspect token')
+
+        // 第二步：标记旧的 Introspect 已轮换（但不删除，保持旧 token 仍然有效直到过期，以避免用户体验上的突变）
+        const updatedOldData: IntrospectTokenData = {
+            ...findResult,
+            isRotate: true,
+            rotatedAt: current,
+            expiredAt: current + 5 * 60
+        }
+
+        await cache.updateCache(oldCacheKey, updatedOldData, 5 * 60)
+
+        // 从用户映射中移除旧 token（新 token 已在上面自动加入映射）
+        const userIntrospectsMappingKey = IntrospectCacheKey.userIntrospectsMapping(findResult.profileId)
+        await cache.setRemove(userIntrospectsMappingKey, introspectToken)
+        await cache.setAdd(userIntrospectsMappingKey, newToken)
+
+        return structuredReturn(true, 200, 'Introspect token rotated successfully', { introspectToken: newToken })
+    } catch (error) {
+        return serviceErrorHandler(error, 'service/introspect', 'Error rotating introspect token')
+    } finally {
+        await cache.unlock(lockKey)
     }
 }

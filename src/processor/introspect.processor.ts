@@ -6,7 +6,7 @@ import {
     generateIntrospectToken,
     revokeIntrospectToken,
     rotateIntrospectToken
-} from '@service/introspect.service'
+} from '@service/introspect.legacy.service'
 import { mailMask } from '@service/mailmask.legacy.service'
 import { findPlayer, findPlayerByUser, findPlayerEmail } from '@service/player.legacy.service'
 import { findSessionData, revokeSessionToken } from '@service/session.legacy.service'

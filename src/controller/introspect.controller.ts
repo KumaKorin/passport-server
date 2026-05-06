@@ -1,6 +1,6 @@
 import { processIntrospectTokenReading } from '@processor/introspect.processor'
 import { AuditService } from '@service/audit.service'
-import { rotateIntrospectToken } from '@service/introspect.service'
+import { rotateIntrospectToken } from '@service/introspect.legacy.service'
 import { structuredResponse } from '@util/common.util'
 import { logger } from '@util/logger.util'
 import { FastifyReply, FastifyRequest } from 'fastify'

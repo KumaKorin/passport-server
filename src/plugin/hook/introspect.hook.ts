@@ -1,4 +1,4 @@
-import { findIntrospectToken, revokeIntrospectToken } from '@service/introspect.service'
+import { findIntrospectToken, revokeIntrospectToken } from '@service/introspect.legacy.service'
 import { signatureService } from '@service/signature.service'
 import { currentTimestamp, parseTo, structuredResponse } from '@util/common.util'
 import { logger } from '@util/logger.util'
