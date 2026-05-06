@@ -1,5 +1,6 @@
 import { cache } from '@repo/cache.repo'
 import { AuditService } from '@service/audit.service'
+import { PassportGuard } from '@service/passportguard.service'
 import { findProfileWithPlayer } from '@service/profile.service'
 import { findUser } from '@service/user.service'
 import { currentTimestamp, generateHex, structuredReturn } from '@util/common.util'
@@ -19,8 +20,8 @@ export interface SessionData {
     userId: string
     username: string
     isPrimary: boolean
-    createAt: number
-    expireAt: number
+    createdAt: number
+    expiredAt: number
     isRotate: boolean
     rotatedAt: number | null
     currentProfile?: {
@@ -83,11 +84,11 @@ export const createSession = async (userId: string, isPrimary: boolean, profileI
             userId,
             username: user.username,
             isPrimary,
-            createAt: current,
-            expireAt: current + SESSION_EXPIRE_SECONDS,
+            createdAt: current,
+            expiredAt: current + SESSION_EXPIRE_SECONDS,
             isRotate: false,
             rotatedAt: null,
-            ...currentProfileData
+            ...(currentProfileData && { currentProfile: currentProfileData })
         }
 
         for (let attempts = 0; attempts < 32; attempts++) {
@@ -106,7 +107,7 @@ export const createSession = async (userId: string, isPrimary: boolean, profileI
 
             return structuredReturn(true, 200, 'Session created successfully', {
                 token,
-                expireAt: sessionData.expireAt
+                expiredAt: sessionData.expiredAt
             })
         }
 
@@ -141,11 +142,11 @@ export const findSession = async (sessionToken: string) => {
 
         if (!findResult) return structuredReturn(false, 404, 'Session not found')
 
-        if (findResult.expireAt < current) return structuredReturn(false, 401, 'Session has expired')
+        if (findResult.expiredAt < current) return structuredReturn(false, 401, 'Session has expired')
 
         let isNeedRotate = false
-        // 如果 Session 需要
-        if (findResult.expireAt - current < SESSION_ROTATE_SECONDS) isNeedRotate = true
+        // 如果 Session 剩余有效期不足轮换周期，标记需要轮换
+        if (findResult.expiredAt - current < SESSION_ROTATE_SECONDS) isNeedRotate = true
 
         return structuredReturn(true, 200, 'Session found successfully', { ...findResult, needRotate: isNeedRotate })
     } catch (err) {
@@ -153,83 +154,139 @@ export const findSession = async (sessionToken: string) => {
     }
 }
 
-// TODO 等 Introspect Token 逻辑完成重构后，再完善 Session 的撤销和轮换功能，目前先保留接口定义，避免后续改动时遗漏接口设计
+export const revokeSession = async (sessionToken: string) => {
+    logger.debug('service/session', 'Revoking session', { sessionToken })
 
-// export const revokeSession = async (sessionToken: string) => {
-//     logger.debug('service/session', 'Revoking session', { sessionToken })
+    try {
+        const findResult = await findSession(sessionToken)
+        if (!findResult.status || !findResult.data) {
+            return structuredReturn(
+                false,
+                findResult.code || 500,
+                findResult.message || 'Failed to find session for revocation'
+            )
+        }
 
-//     try {
-//         const findResult = await findSession(sessionToken)
-//         if (!findResult.status || !findResult.data) {
-//             return structuredReturn(
-//                 false,
-//                 findResult.code || 500,
-//                 findResult.message || 'Failed to find session for revocation'
-//             )
-//         }
-//     } catch (err) {
-//         return serviceErrorHandler(err, 'service/session', 'Error revoking session')
-//     }
-// }
+        const userId = findResult.data.userId
+        const revokeResult = await cache.removeCache(SessionCacheKey.sessionToken(sessionToken))
+        if (!revokeResult) return structuredReturn(false, 500, 'Failed to revoke session')
 
-// export const rotateSession = async (sessionToken: string) => {
-//     logger.debug('service/session', 'Rotating session', { sessionToken })
+        // 从用户的 session 映射中移除该 token
+        const sessionMappingCacheKey = SessionCacheKey.userSessionMapping(userId)
+        await cache.setRemove(sessionMappingCacheKey, sessionToken)
 
-//     const lockKey = `session:${sessionToken}:lock:rotating`
-//     try {
-//         const lockOperation = await cache.lock(lockKey, 30)
-//         if (!lockOperation) return structuredReturn(false, 429, 'Session rotation is already in progress. Please wait.')
+        return structuredReturn(true, 200, 'Session revoked successfully')
+    } catch (err) {
+        return serviceErrorHandler(err, 'service/session', 'Error revoking session')
+    }
+}
 
-//         const findResult = await findSession(sessionToken)
-//         if (!findResult.status || !findResult.data) {
-//             return structuredReturn(
-//                 false,
-//                 findResult.code || 500,
-//                 findResult.message || 'Failed to find session for rotation'
-//             )
-//         }
+export const revokeAllSessionsForUser = async (userId: string) => {
+    logger.debug('service/session', 'Revoking all sessions for user', { userId })
 
-//         const sessionData = findResult.data
+    try {
+        const userSessionMappingKey = SessionCacheKey.userSessionMapping(userId)
+        const sessionTokens = await cache.setMembers(userSessionMappingKey)
+        if (!sessionTokens || sessionTokens.length === 0)
+            return structuredReturn(true, 200, 'No sessions to revoke for user')
 
-//         if (sessionData.createAt + SESSION_ROTATE_SECONDS > currentTimestamp()) {
-//             return structuredReturn(false, 400, 'Session does not meet rotation requirements')
-//         }
+        const revokePromises = sessionTokens.map((token) => cache.removeCache(SessionCacheKey.sessionToken(token)))
+        const revokeResults = await Promise.all(revokePromises)
+        const revokedCount = revokeResults.filter(Boolean).length
 
-//         if (sessionData.isRotate) {
-//             // 审计操作
-//             AuditService.recordAudit({
-//                 action: 'system.dangerousRequest.rotateSessionRepeatedly',
-//                 details: { userId: sessionData.userId },
-//                 userId: sessionData.userId
-//             })
+        await cache.removeCache(userSessionMappingKey)
 
-//             // 轮换过的 Session 不允许再次轮换，使用 Guard 计数操作
-//             PassportGuard.evaluate('session.rotate')
+        // 审计操作 user.account.revokeAllSessions
+        AuditService.recordAudit({
+            action: 'user.account.revokeAllSessions',
+            details: { userId, revoked: { success: revokedCount, failed: sessionTokens.length - revokedCount } },
+            userId
+        })
 
-//             return structuredReturn(false, 400, 'Session has already been rotated once and cannot be rotated again')
-//         }
+        return structuredReturn(true, 200, 'All sessions for user revoked successfully', {
+            revoked: revokedCount,
+            failed: sessionTokens.length - revokedCount
+        })
+    } catch (err) {
+        return serviceErrorHandler(err, 'service/session', 'Error revoking all sessions for user')
+    }
+}
 
-//         // 轮换逻辑开始
+export const rotateSession = async (sessionToken: string) => {
+    logger.debug('service/session', 'Rotating session', { sessionToken })
 
-//         // 第一步：创建一个新的 Session
-//         const createResult = await createSession(
-//             sessionData.userId,
-//             sessionData.isPrimary,
-//             sessionData.currentProfile?.profileId
-//         )
-//         if (!createResult.status || !createResult.data)
-//             return structuredReturn(
-//                 false,
-//                 createResult.code || 500,
-//                 createResult.message || 'Failed to create new session during rotation'
-//             )
+    const lockKey = `session:${sessionToken}:lock:rotating`
+    try {
+        const lockOperation = await cache.lock(lockKey, 30)
+        if (!lockOperation) return structuredReturn(false, 429, 'Session rotation is already in progress. Please wait.')
 
-//         const newSessionToken = createResult.data.token
+        const findResult = await findSession(sessionToken)
+        if (!findResult.status || !findResult.data) {
+            return structuredReturn(
+                false,
+                findResult.code || 500,
+                findResult.message || 'Failed to find session for rotation'
+            )
+        }
 
-//         // 第二步：将旧 Session 下的 Introspect Token 移动到新的 Session 下
-//     } catch (err) {
-//         return serviceErrorHandler(err, 'service/session', 'Error rotating session')
-//     } finally {
-//         await cache.unlock(lockKey)
-//     }
-// }
+        const sessionData = findResult.data
+
+        if (sessionData.createdAt + SESSION_ROTATE_SECONDS > currentTimestamp()) {
+            return structuredReturn(false, 400, 'Session does not meet rotation requirements')
+        }
+
+        if (sessionData.isRotate) {
+            // 审计操作
+            AuditService.recordAudit({
+                action: 'system.dangerousRequest.rotateSessionRepeatedly',
+                details: { userId: sessionData.userId },
+                userId: sessionData.userId
+            })
+
+            // 轮换过的 Session 不允许再次轮换，使用 Guard 计数操作
+            PassportGuard.evaluate('session.rotate')
+
+            return structuredReturn(false, 400, 'Session has already been rotated once and cannot be rotated again')
+        }
+
+        // 轮换逻辑开始
+
+        // 第一步：创建一个新的 Session
+        const createResult = await createSession(
+            sessionData.userId,
+            sessionData.isPrimary,
+            sessionData.currentProfile?.profileId
+        )
+        if (!createResult.status || !createResult.data)
+            return structuredReturn(
+                false,
+                createResult.code || 500,
+                createResult.message || 'Failed to create new session during rotation'
+            )
+
+        const newSessionToken = createResult.data.token
+
+        // 第二步：标记旧的 Session 已轮换（但不删除，保持旧 Session 仍然有效直到过期，以避免用户体验上的突变）
+        const oldSessionCacheKey = SessionCacheKey.sessionToken(sessionToken)
+        const updatedOldSessionData: SessionData = {
+            ...sessionData,
+            isRotate: true,
+            rotatedAt: currentTimestamp()
+        }
+        const updateOldSessionResult = await cache.insertCache(oldSessionCacheKey, updatedOldSessionData, 60 * 5, false) // 旧 Session 继续保持 5 分钟的过期时间，给用户足够的时间完成新 Session 的切换
+        if (!updateOldSessionResult) return structuredReturn(false, 500, 'Failed to update old session during rotation')
+
+        // 从用户映射中移除旧 token（新 token 已在 createSession 中自动加入映射）
+        const sessionMappingCacheKey = SessionCacheKey.userSessionMapping(sessionData.userId)
+        await cache.setRemove(sessionMappingCacheKey, sessionToken)
+
+        return structuredReturn(true, 200, 'Session rotated successfully', {
+            token: newSessionToken,
+            expiredAt: createResult.data.expiredAt
+        })
+    } catch (err) {
+        return serviceErrorHandler(err, 'service/session', 'Error rotating session')
+    } finally {
+        await cache.unlock(lockKey)
+    }
+}
