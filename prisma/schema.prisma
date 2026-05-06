@@ -212,7 +212,7 @@ model Pairwise {
   app   App    @relation(fields: [appId], references: [id], onDelete: Restrict)
   appId String @map("app_id")
 
-  mailMask String @unique @map("mail_mask")
+  mailMask String? @unique @map("mail_mask")
 
   createdAt DateTime  @default(now()) @map("created_at")
   updatedAt DateTime  @updatedAt @map("updated_at")

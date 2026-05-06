@@ -3,14 +3,14 @@ import { structuredReturn } from '@util/common.util'
 import { repoErrorHandler } from '@util/errorHandler'
 import { logger } from '@util/logger.util'
 
-export const insertPairwise = async (profileId: string, appId: string, mailMask: string) => {
+export const insertPairwise = async (profileId: string, appId: string, mailMask?: string) => {
     logger.debug('repo/pairwise', 'Inserting pairwise', { profileId, appId, mailMask })
     try {
         const insertResult = await db.pairwise.create({
             data: {
                 profile: { connect: { id: profileId } },
                 app: { connect: { id: appId } },
-                mailMask
+                mailMask: mailMask ?? null
             }
         })
 
@@ -31,7 +31,7 @@ export const readPairwiseByProfile = async (profileId: string, appId: string) =>
             }
         })
 
-        if (!pairwise) return structuredReturn(false, 404, 'Pairwise not found for the given profile and app')
+        if (!pairwise) return structuredReturn(true, 404, 'Pairwise not found for the given profile and app')
 
         return structuredReturn(true, 200, 'Pairwise found', pairwise)
     } catch (error) {
@@ -68,7 +68,7 @@ export const readMailMaskedPairwise = async (mailMask: string) => {
             }
         })
 
-        if (!pairwise) return structuredReturn(false, 404, 'Pairwise not found for the given mail mask')
+        if (!pairwise) return structuredReturn(true, 404, 'Pairwise not found for the given mail mask')
 
         return structuredReturn(true, 200, 'Pairwise found', pairwise)
     } catch (error) {
