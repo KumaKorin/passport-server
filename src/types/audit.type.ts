@@ -192,11 +192,11 @@ interface AdminAuditActionTypes {
                 // 仅管理员可执行的操作，operatorId 是必需的
                 suspend: {
                     success: DetailWithOperator<{ userId: string; reason: string }>
-                    failed: DetailWithOperator<{ userId: string; reason: string }>
+                    failed: DetailWithOperator<{ userId: string; reason: string; errorReason: string }>
                 }
                 unsuspend: {
                     success: DetailWithOperator<{ userId: string }>
-                    failed: DetailWithOperator<{ userId: string; reason: string }>
+                    failed: DetailWithOperator<{ userId: string; reason: string; errorReason: string }>
                 }
 
                 // 以下操作与 user.account 对齐，附加 operatorId

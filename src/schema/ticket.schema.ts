@@ -7,9 +7,10 @@ export const generateTicketRequestSchema = z.object({
 export type GenerateTicketRequest = z.infer<typeof generateTicketRequestSchema>
 
 export const ticketSchema = z.object({
-    client_name: z.string(),
-    redirect_url: z.url().optional(),
+    appId: z.string(),
     user_id: z.string().optional(),
+
+    redirect_url: z.url().optional(),
     profile_id: z.string().optional(),
     expire_at: z.number().int().positive()
 })

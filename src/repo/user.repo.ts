@@ -59,7 +59,7 @@ export const deleteUser = async (userId: string) => {
 
 type UpdateUserPatch = Pick<
     UserUpdateInput,
-    'email' | 'username' | 'displayName' | 'password' | 'globalRole' | 'lastLoginAt'
+    'email' | 'username' | 'displayName' | 'password' | 'globalRole' | 'lastLoginAt' | 'status'
 >
 
 export const updateUser = async (userId: string, patch: UpdateUserPatch) => {
@@ -190,8 +190,7 @@ export const readUserAuthorizedApps = async (userId: string) => {
     try {
         const apps = await db.userAuthorizedApp.findMany({
             where: {
-                userId,
-                deletedAt: null
+                userId
             }
         })
         return structuredReturn(true, 200, 'User authorized apps retrieved successfully', apps)
@@ -206,8 +205,7 @@ export const isUserAuthorizedForApp = async (userId: string, appId: string) => {
         const count = await db.userAuthorizedApp.count({
             where: {
                 userId,
-                appId,
-                deletedAt: null
+                appId
             }
         })
 

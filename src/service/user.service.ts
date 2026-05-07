@@ -3,10 +3,19 @@ import { cache } from '@repo/cache.repo'
 import { runInTransaction } from '@repo/index.repo'
 import { batchDeletePairwiseByProfile } from '@repo/pairwise.repo'
 import { batchDeleteProfileAuthorizedAppsByUser, batchDeleteProfilesByUser } from '@repo/profile.repo'
-import { batchDeleteUserAuthorizedApps, deleteUser, insertUser, readUser, readUserProfileList } from '@repo/user.repo'
+import {
+    batchDeleteUserAuthorizedApps,
+    deleteUser,
+    insertUser,
+    readUser,
+    readUserProfileList,
+    updateUser
+} from '@repo/user.repo'
 import { UserRegistrationData } from '@schema/auth.schema'
 import { AuditService } from '@service/audit.service'
+import { ContextService } from '@service/context.service'
 import { checkPasswd, hashPasswd } from '@service/passwd.service'
+import { revokeAllSessionsForUser } from '@service/session.service'
 import { omitDeepKeys, structuredReturn } from '@util/common.util'
 import { serviceErrorHandler } from '@util/errorHandler'
 import { logger } from '@util/logger.util'
@@ -139,7 +148,8 @@ export const removeUser = async (userId: string, reason: string) => {
             userId
         })
 
-        // TODO：不要忘记在用户删除后撤销其所有会话，确保安全
+        // 撤销用户所有会话，确保安全
+        await revokeAllSessionsForUser(userId)
 
         return structuredReturn(true, 200, 'User removed successfully')
     } catch (err) {
@@ -153,6 +163,57 @@ export const removeUser = async (userId: string, reason: string) => {
             userId
         })
         return serviceErrorHandler(err, 'service/user', 'Error removing user')
+    } finally {
+        await cache.unlock(lockKey)
+    }
+}
+
+export const editUser = async (
+    userId: string,
+    updateData: Partial<{ email: string; username: string; password: string }>
+) => {
+    logger.debug('service/user', 'Editing user', {
+        userId,
+        updateData: { ...updateData, password: updateData.password ? '******' : undefined }
+    })
+
+    const lockKey = `user:${userId}:lock:editing`
+
+    try {
+        const lockOperation = await cache.lock(lockKey, 30)
+        if (!lockOperation) return structuredReturn(false, 429, 'User update is already in progress. Please wait.')
+
+        const isUserExistResult = await readUser('id', userId)
+        if (!isUserExistResult.status)
+            return structuredReturn(false, isUserExistResult.code || 500, isUserExistResult.message || 'User not found')
+
+        let hashedPasswd: string | undefined
+        if (updateData.password) {
+            const passwdCheckResult = await checkPasswd(updateData.password)
+            if (!passwdCheckResult.status) {
+                return structuredReturn(false, 400, passwdCheckResult.message || 'Password does not meet requirements')
+            }
+
+            const passwdHashResult = await hashPasswd(updateData.password)
+            if (!passwdHashResult.status || !passwdHashResult.data)
+                return structuredReturn(false, 500, passwdHashResult.message || 'Failed to hash password')
+
+            hashedPasswd = passwdHashResult.data as string
+        }
+
+        const finalUpdateData: Partial<{ email: string; username: string; password: string }> = {
+            ...(updateData.email && { email: updateData.email }),
+            ...(updateData.username && { username: updateData.username }),
+            ...(hashedPasswd && { password: hashedPasswd })
+        }
+
+        const updateResult = await updateUser(userId, finalUpdateData)
+        if (!updateResult.status) return structuredReturn(false, 500, updateResult.message || 'Failed to update user')
+
+        const safeUsrData = omitDeepKeys(updateResult.data, ['password'])
+        return structuredReturn(true, 200, 'User updated successfully', safeUsrData)
+    } catch (err) {
+        return serviceErrorHandler(err, 'service/user', 'Error editing user')
     } finally {
         await cache.unlock(lockKey)
     }
@@ -175,5 +236,72 @@ export const findUser = async (identifier: 'email' | 'username' | 'id', value: s
         return structuredReturn(true, 200, 'User found successfully', safeUsrData)
     } catch (err) {
         return serviceErrorHandler(err, 'service/user', 'Error finding user')
+    }
+}
+
+export const findUserPasswd = async (identifier: 'email' | 'username' | 'id', value: string) => {
+    logger.debug('service/user', 'Finding user password', { identifier, value })
+
+    try {
+        const findResult = await readUser(identifier, value)
+        if (!findResult.status)
+            return structuredReturn(false, findResult.code || 500, findResult.message || 'Failed to find user')
+        if (!findResult.data) return structuredReturn(false, 404, 'User not found')
+
+        return structuredReturn(true, 200, 'User password retrieved successfully', findResult.data.password)
+    } catch (err) {
+        return serviceErrorHandler(err, 'service/user', 'Error finding user password')
+    }
+}
+
+export const suspendUser = async (userId: string, reason: string) => {
+    logger.debug('service/user', 'Suspending user', { userId, reason })
+
+    const lockKey = `user:${userId}:lock:suspending`
+    try {
+        const lockOperation = await cache.lock(lockKey, 60 * 60)
+        if (!lockOperation) return structuredReturn(false, 429, 'User suspension is already in progress. Please wait.')
+
+        const updateResult = await updateUser(userId, { status: 'SUSPENDED' })
+        if (!updateResult.status || !updateResult.data) {
+            AuditService.recordAudit({
+                action: 'admin.user.account.suspend.failed',
+                details: {
+                    operatorId: ContextService.getGlobalContext()?.operatorId || 'unknown',
+                    userId,
+                    reason,
+                    errorReason: updateResult.message || 'Failed to update user status'
+                },
+                userId
+            })
+            return structuredReturn(false, updateResult.code || 500, updateResult.message || 'Failed to suspend user')
+        }
+
+        // 审计操作 admin.account.suspend
+        AuditService.recordAudit({
+            action: 'admin.user.account.suspend.success',
+            details: {
+                operatorId: ContextService.getGlobalContext()?.operatorId || 'unknown',
+                userId,
+                reason
+            },
+            userId
+        })
+        return structuredReturn(true, 200, 'User suspended successfully', updateResult.data)
+    } catch (err) {
+        // 审计操作 admin.account.ban.failed
+        AuditService.recordAudit({
+            action: 'admin.user.account.suspend.failed',
+            details: {
+                operatorId: ContextService.getGlobalContext()?.operatorId || 'unknown',
+                userId,
+                reason,
+                errorReason: err instanceof Error ? err.message : 'Unknown error'
+            },
+            userId
+        })
+        return serviceErrorHandler(err, 'service/user', 'Error suspending user')
+    } finally {
+        await cache.unlock(lockKey)
     }
 }

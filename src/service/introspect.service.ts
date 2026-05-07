@@ -19,6 +19,7 @@ export interface IntrospectTokenData {
     appId: string
 
     profileId: string
+    pairwised: boolean
     profileName: string
     profileRole: string
     maskedEmail?: string
@@ -74,6 +75,7 @@ export const createIntrospect = async (appId: string, profileId: string) => {
             appId,
 
             profileId: pairwisedId ? pairwisedId : profile.id,
+            pairwised: !!pairwisedId,
             profileName: profile.player.playerName,
             profileRole: profile.player.role,
             maskedEmail,
@@ -155,8 +157,11 @@ export const revokeIntrospect = async (introspectToken: string) => {
         const deleteResult = await cache.removeCache(introspectCacheKey)
         if (!deleteResult) return structuredReturn(false, 500, 'Failed to revoke introspect token')
 
-        const userIntrospectsMappingKey = IntrospectCacheKey.userIntrospectsMapping(findResult.profileId)
-        await cache.setRemove(userIntrospectsMappingKey, introspectToken)
+        const userId = findResult.internalData?.userId
+        if (userId) {
+            const userIntrospectsMappingKey = IntrospectCacheKey.userIntrospectsMapping(userId)
+            await cache.setRemove(userIntrospectsMappingKey, introspectToken)
+        }
 
         return structuredReturn(true, 200, 'Introspect token revoked successfully')
     } catch (error) {
@@ -277,9 +282,12 @@ export const rotateIntrospect = async (introspectToken: string) => {
         await cache.updateCache(oldCacheKey, updatedOldData, 5 * 60)
 
         // 从用户映射中移除旧 token（新 token 已在上面自动加入映射）
-        const userIntrospectsMappingKey = IntrospectCacheKey.userIntrospectsMapping(findResult.profileId)
-        await cache.setRemove(userIntrospectsMappingKey, introspectToken)
-        await cache.setAdd(userIntrospectsMappingKey, newToken)
+        const userId = findResult.internalData?.userId
+        if (userId) {
+            const userIntrospectsMappingKey = IntrospectCacheKey.userIntrospectsMapping(userId)
+            await cache.setRemove(userIntrospectsMappingKey, introspectToken)
+            await cache.setAdd(userIntrospectsMappingKey, newToken)
+        }
 
         return structuredReturn(true, 200, 'Introspect token rotated successfully', { introspectToken: newToken })
     } catch (error) {

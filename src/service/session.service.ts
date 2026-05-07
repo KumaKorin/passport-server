@@ -1,5 +1,6 @@
 import { cache } from '@repo/cache.repo'
 import { AuditService } from '@service/audit.service'
+import { revokeAllIntrospectsForUser } from '@service/introspect.service'
 import { PassportGuard } from '@service/passportguard.service'
 import { findProfileWithPlayer } from '@service/profile.service'
 import { findUser } from '@service/user.service'
@@ -103,7 +104,12 @@ export const createSession = async (userId: string, isPrimary: boolean, profileI
             if (!insertResult) continue
 
             const sessionMappingCacheKey = SessionCacheKey.userSessionMapping(userId)
-            await cache.setAdd(sessionMappingCacheKey, token, SESSION_EXPIRE_SECONDS)
+            const setAddResult = await cache.setAdd(sessionMappingCacheKey, token, SESSION_EXPIRE_SECONDS)
+            if (!setAddResult) {
+                // setAdd 失败时回滚已插入的 session token
+                await cache.removeCache(sessionCacheKey)
+                continue
+            }
 
             return structuredReturn(true, 200, 'Session created successfully', {
                 token,
@@ -195,6 +201,9 @@ export const revokeAllSessionsForUser = async (userId: string) => {
         const revokedCount = revokeResults.filter(Boolean).length
 
         await cache.removeCache(userSessionMappingKey)
+
+        // 同步撤销该用户所有 introspect token
+        await revokeAllIntrospectsForUser(userId)
 
         // 审计操作 user.account.revokeAllSessions
         AuditService.recordAudit({

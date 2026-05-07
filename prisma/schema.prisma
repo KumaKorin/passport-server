@@ -143,8 +143,18 @@ model App {
   @@map("apps")
 }
 
+enum ProfileStatus {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+  BANNED
+}
+
 model Profile {
   id String @id @default(uuid())
+
+  status       ProfileStatus @default(ACTIVE)
+  statusReason String?       @map("status_reason")
 
   user   User   @relation(fields: [userId], references: [id], onDelete: Restrict)
   userId String @map("user_id")

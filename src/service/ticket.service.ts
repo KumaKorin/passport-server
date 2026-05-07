@@ -12,8 +12,8 @@ export const generateTicket = async (data: TicketData) => {
 
             const structuredTicketKey = `ticket:${ticket}`
 
-            // 这里提供的 expire 可能导致 expire 和 缓存 里的 ttl 不一致问题，不过无伤大雅，只是注释一下。
-            const insertResult = await cache.insertCache(structuredTicketKey, data as object, 300, true)
+            const ttl = Math.max(data.expire_at - currentTimestamp(), 1)
+            const insertResult = await cache.insertCache(structuredTicketKey, data as object, ttl, true)
             if (insertResult) {
                 return structuredReturn(true, 200, 'Ticket generated successfully', ticket)
             }

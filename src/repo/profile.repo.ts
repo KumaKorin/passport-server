@@ -1,3 +1,4 @@
+import { ProfileStatus } from '@generated/prisma/enums'
 import { ProfileUpdateInput } from '@generated/prisma/models'
 import { db } from '@repo/index.repo'
 import { omitDeepKeys, structuredReturn } from '@util/common.util'
@@ -31,6 +32,7 @@ export const deleteProfile = async (profileId: string) => {
             },
             data: {
                 playerId: `Deleted-${Date.now()}`,
+                status: 'INACTIVE',
                 deletedAt: new Date()
             }
         })
@@ -45,6 +47,7 @@ export interface ProfileUpdatePatch {
     userId?: string
     playerId?: string
     isPrimary?: boolean
+    status?: ProfileStatus
 }
 
 export const updateProfile = async (profileId: string, patch: ProfileUpdatePatch) => {
@@ -220,24 +223,6 @@ export const readProfileWithUserAndPlayer = async (profileId: string) => {
     }
 }
 
-export const readPlayerByPlayerName = async (playerName: string) => {
-    logger.debug('repo/profile', 'Reading player by player name', { playerName })
-
-    try {
-        const player = await db.player.findMany({
-            where: {
-                playerName
-            }
-        })
-        if (!player || player.length === 0)
-            return structuredReturn(true, 404, 'Player not found with this player name' + playerName, null)
-
-        return structuredReturn(true, 200, 'Player found', { player })
-    } catch (error) {
-        return repoErrorHandler(error, 'repo/profile', 'Error reading player by player name')
-    }
-}
-
 type ProfileBatchDeleteParams =
     | [userId: string, deleteType: 'delAll']
     | [userId: string, deleteType: 'delMany', profileIds: [string, ...string[]]]
@@ -258,7 +243,8 @@ export const batchDeleteProfilesByUser = async (...[userId, deleteType, profileI
                 deletedAt: null
             },
             data: {
-                playerId: 'Deleted',
+                playerId: `Deleted-${Date.now()}`,
+                status: 'INACTIVE',
                 deletedAt: new Date()
             }
         })
@@ -285,7 +271,7 @@ export const batchDeleteProfileAuthorizedAppsByUser = async (
     const whereField = deleteType === 'delMany' ? { appId: { in: appIds } } : {}
 
     try {
-        const deleteResult = await db.userAuthorizedApp.deleteMany({
+        const deleteResult = await db.profileAuthorizedApp.deleteMany({
             where: {
                 userId,
                 ...whereField,
