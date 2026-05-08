@@ -177,6 +177,12 @@ interface CommonAuditActionTypes {
                     }
                 }
             }
+            session: {
+                generate: {
+                    success: Detail<{ userId: string; profileId?: string }>
+                    failed: Detail<{ identifier: string; errorReason: string }>
+                }
+            }
         }
         dangerousRequest: {
             rotateSessionRepeatedly: Detail<{ userId: string }>

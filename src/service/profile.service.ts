@@ -82,6 +82,8 @@ export const findProfile = async (profileId: string) => {
         if (!readResult.status || !readResult.data)
             return structuredReturn(false, readResult.code || 500, readResult.message || 'Failed to find profile')
 
+        await checkProfileHasPlayer({ profileData: readResult.data })
+
         return structuredReturn(true, 200, 'Profile found successfully', readResult.data)
     } catch (err) {
         return serviceErrorHandler(err, 'service/profile', 'Error finding profile')
@@ -293,5 +295,24 @@ export const findProfileListByUser = async (userId: string) => {
         return structuredReturn(true, 200, 'Profile list by user found successfully', readResult.data || [])
     } catch (err) {
         return serviceErrorHandler(err, 'service/profile', 'Error finding profile list by user')
+    }
+}
+
+export const isProfileExist = async (profileId: string) => {
+    logger.debug('service/profile', 'Checking if profile exists', { profileId })
+
+    try {
+        const readResult = await readProfile('id', profileId)
+        if (!readResult.status)
+            return structuredReturn(false, readResult.code || 500, readResult.message || 'Failed to find profile')
+
+        if (!readResult.data) return structuredReturn(false, 404, 'Profile not found')
+
+        // 统一在 profile 侧检查数据一致性，所有调用方自动受益
+        await checkProfileHasPlayer({ profileData: readResult.data })
+
+        return structuredReturn(true, 200, 'Profile exists', { exists: true })
+    } catch (err) {
+        return serviceErrorHandler(err, 'service/profile', 'Error checking if profile exists')
     }
 }
