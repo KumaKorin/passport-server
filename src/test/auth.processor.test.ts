@@ -1,4 +1,4 @@
-import { processUserUpdate } from '@processor/auth.processor'
+import { processUserUpdate } from '@processor/auth.legacy.processor'
 import { updateUserPasswd, verifyPasswd } from '@service/auth.service'
 import { sendNotificationEmail, verifyOTP } from '@service/mailer.service'
 import { findUser, findUserEmail, updateUserSettings } from '@service/user.legacy.service'

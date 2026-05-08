@@ -1,4 +1,4 @@
-import { processSessionGeneration } from '@processor/session.processor'
+import { processSessionGeneration } from '@processor/session.legacy.processor'
 import { isPlayerBound } from '@repo/player.legacy.repo'
 import { VerifierActions } from '@schema/api/verifier/route.schema'
 import { infoClient } from '@service/infoclient.service'

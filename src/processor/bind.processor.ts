@@ -1,5 +1,5 @@
 import { User } from '@generated/prisma/browser'
-import { processUserRegister } from '@processor/auth.processor'
+import { processUserRegister } from '@processor/auth.legacy.processor'
 import { processPlayerCreateWithExisting, processPlayerCreateWithSession } from '@processor/player.processor'
 import { runInTransaction } from '@repo/index.repo'
 import { PlayerBind } from '@schema/bind.schema'

@@ -1,5 +1,10 @@
-import { processReadCurrent, processUserLogin, processUserRegister, processUserUpdate } from '@processor/auth.processor'
-import { processProfileSelect } from '@processor/auth.processor'
+import {
+    processReadCurrent,
+    processUserLogin,
+    processUserRegister,
+    processUserUpdate
+} from '@processor/auth.legacy.processor'
+import { processProfileSelect } from '@processor/auth.legacy.processor'
 import { ProfileSelectRequest, UserLogin, UserLogout, UserRegistration, UserSettings } from '@schema/auth.schema'
 import { AuditService } from '@service/audit.service'
 import { checkPasswd } from '@service/passwd.service'
