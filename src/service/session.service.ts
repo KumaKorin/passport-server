@@ -253,7 +253,7 @@ export const rotateSession = async (sessionToken: string) => {
             })
 
             // 轮换过的 Session 不允许再次轮换，使用 Guard 计数操作
-            PassportGuard.evaluate('session.rotate')
+            void PassportGuard.count('session.rotate')
 
             return structuredReturn(false, 400, 'Session has already been rotated once and cannot be rotated again')
         }

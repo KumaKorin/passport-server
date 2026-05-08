@@ -217,6 +217,47 @@ class Cache {
 
     // --- End Redis Set Operations ---
 
+    // --- Redis Sorted Set Operations ---
+
+    async sortedSetAdd(key: string, score: number, member: string): Promise<boolean> {
+        try {
+            await cacheInstance.zadd(key, score, member)
+            return true
+        } catch (err) {
+            logger.error('repo/redis', `Failed to add member to sorted set: ${key}`, err)
+            return false
+        }
+    }
+
+    async sortedSetRangeByScore(
+        key: string,
+        min: string | number,
+        max: string | number,
+        withScores: boolean = false
+    ): Promise<string[]> {
+        try {
+            if (withScores) {
+                return await cacheInstance.zrangebyscore(key, min, max, 'WITHSCORES')
+            }
+
+            return await cacheInstance.zrangebyscore(key, min, max)
+        } catch (err) {
+            logger.error('repo/redis', `Failed to read sorted set by score: ${key}`, err)
+            return []
+        }
+    }
+
+    async sortedSetRemoveByScore(key: string, min: string | number, max: string | number): Promise<number> {
+        try {
+            return await cacheInstance.zremrangebyscore(key, min, max)
+        } catch (err) {
+            logger.error('repo/redis', `Failed to remove sorted set members by score: ${key}`, err)
+            return 0
+        }
+    }
+
+    // --- End Redis Sorted Set Operations ---
+
     async removeCache(key: string): Promise<boolean> {
         try {
             await cacheInstance.del(key)
