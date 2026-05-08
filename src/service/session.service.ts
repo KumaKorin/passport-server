@@ -93,7 +93,7 @@ export const createSession = async (userId: string, isPrimary: boolean, profileI
         }
 
         for (let attempts = 0; attempts < 32; attempts++) {
-            const { status, data: token } = generateHex(64)
+            const { status, data: token } = generateHex(128)
             if (!status || !token) return structuredReturn(false, 500, 'Failed to generate session token')
 
             const sessionCacheKey = SessionCacheKey.sessionToken(token)

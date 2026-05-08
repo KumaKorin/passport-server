@@ -91,7 +91,7 @@ export const createIntrospect = async (appId: string, profileId: string) => {
         }
 
         for (let attempt = 0; attempt < 32; attempt++) {
-            const { status, data: token } = generateHex(64)
+            const { status, data: token } = generateHex(128)
             if (!status || !token) return structuredReturn(false, 500, 'Error generating introspect token')
 
             const structuredKey = IntrospectCacheKey.introspectToken(token)
@@ -247,7 +247,7 @@ export const rotateIntrospect = async (introspectToken: string) => {
         // 第一步：生成一个新 token
         let newToken: string | undefined
         for (let attempt = 0; attempt < 32; attempt++) {
-            const { status, data: token } = generateHex(64)
+            const { status, data: token } = generateHex(128)
             if (!status || !token) return structuredReturn(false, 500, 'Error generating new introspect token')
 
             const newCacheKey = IntrospectCacheKey.introspectToken(token)

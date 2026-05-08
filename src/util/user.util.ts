@@ -3,7 +3,7 @@ import { generateHex, structuredReturn } from '@util/common.util'
 
 export const generateUsername = async () => {
     for (let attempt = 0; attempt < 32; attempt++) {
-        const hexGenerateResult = generateHex(8)
+        const hexGenerateResult = generateHex(16)
         if (!hexGenerateResult.status || !hexGenerateResult.data)
             return structuredReturn(false, 500, 'Failed to generate username')
 

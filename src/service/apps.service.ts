@@ -83,7 +83,7 @@ export const createApp = async (
 ) => {
     logger.debug('service/apps', 'creating app', { appName, createdByUserId })
     try {
-        const secretKeyResult = generateHex(32)
+        const secretKeyResult = generateHex(64)
         if (!secretKeyResult.status || !secretKeyResult.data) {
             logger.error('repo/apps', 'Error generating secret key', { error: secretKeyResult })
             return structuredReturn(false, 500, 'Error generating secret key')
@@ -193,7 +193,7 @@ export const rotateAppSecret = async (appId: string) => {
         const appResult = await readApp('id', appId)
         if (!appResult.status || !appResult.data) return structuredReturn(false, appResult.code, appResult.message)
 
-        const secretKeyResult = generateHex(32)
+        const secretKeyResult = generateHex(64)
         if (!secretKeyResult.status || !secretKeyResult.data) {
             logger.error('repo/apps', 'Error generating new secret key', { error: secretKeyResult })
             return structuredReturn(false, 500, 'Error generating new secret key')

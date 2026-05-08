@@ -50,7 +50,7 @@ export const createPairwiseIdentifier = async (profileId: string, appId: string,
         if (needMask) {
             // 生成一个唯一的 mailMask，重试多次以避免潜在的冲突（虽然概率很低，但为了数据完整性需要处理这种情况）
             for (let attempt = 0; attempt < 32; attempt++) {
-                const generateResult = generateHex(6)
+                const generateResult = generateHex(12)
                 if (!generateResult.status || !generateResult.data)
                     return structuredReturn(false, 500, 'Error generating mail mask for pairwise identifier')
 

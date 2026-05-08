@@ -119,7 +119,11 @@ export const structuredReturn = <T = null>(status: boolean, code: number, messag
 // 此处得 async 是没有必要的 TODO: 将此函数改为同步函数，直接返回字符串或抛出错误即可，调用方根据需要进行 try-catch 处理
 export const generateHex = (length: number = 32) => {
     try {
-        const token = crypto.randomBytes(length).toString('hex')
+        if (!Number.isInteger(length) || length <= 0) return { status: false }
+        const token = crypto
+            .randomBytes(Math.ceil(length / 2))
+            .toString('hex')
+            .slice(0, length)
         return { status: true, data: token }
     } catch (error) {
         return { status: false }
