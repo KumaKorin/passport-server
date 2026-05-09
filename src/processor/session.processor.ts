@@ -48,7 +48,7 @@ export const processSessionGeneration = async (identifier: 'email' | 'username' 
             if (!evaluateResult.allowed)
                 return structuredReturn(false, 429, 'Too many session generation attempts. Please try again later.')
 
-            const generateResult = await createSession(userId, isPrimary, findResult.data.id)
+            const generateResult = await createSession('id', userId, isPrimary, findResult.data.id)
             if (!generateResult.status || !generateResult.data) {
                 void PassportGuard.count('session.generate.failed')
                 AuditService.recordAudit({
@@ -92,7 +92,7 @@ export const processSessionGeneration = async (identifier: 'email' | 'username' 
             if (!evaluateResult.allowed)
                 return structuredReturn(false, 429, 'Too many session generation attempts. Please try again later.')
 
-            const generateResult = await createSession(userId, isPrimary)
+            const generateResult = await createSession('id', userId, isPrimary)
             if (!generateResult.status || !generateResult.data) {
                 PassportGuard.count('session.generate.failed')
                 AuditService.recordAudit({

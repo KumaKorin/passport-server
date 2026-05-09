@@ -161,6 +161,11 @@ export const processUserLogin = async (identifier: 'email' | 'username', value: 
                     errorReason: sessionResult.message || 'Failed to create session'
                 }
             })
+            return structuredReturn(
+                false,
+                sessionResult.code || 500,
+                sessionResult.message || 'Failed to create session'
+            )
         }
 
         return structuredReturn(true, 200, 'User logged in successfully', sessionResult.data)
