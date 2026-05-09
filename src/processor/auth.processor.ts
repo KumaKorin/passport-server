@@ -128,7 +128,7 @@ export const processUserLogin = async (identifier: 'email' | 'username', value: 
 
     try {
         const passwdVerifyResult = await verifyPasswd(identifier, value, passwd)
-        if (!passwdVerifyResult.status) {
+        if (!passwdVerifyResult.status || !passwdVerifyResult.data?.compare) {
             AuditService.recordAudit({
                 action: 'user.account.login.failed',
                 details: {
@@ -152,7 +152,7 @@ export const processUserLogin = async (identifier: 'email' | 'username', value: 
         if (!guardDecision.allowed)
             return structuredReturn(false, 429, 'Too many login attempts. Please try again later.')
 
-        const sessionResult = await createSession(identifier, true)
+        const sessionResult = await createSession(identifier, value, true)
         if (!sessionResult.status || !sessionResult.data) {
             AuditService.recordAudit({
                 action: 'user.account.login.failed',

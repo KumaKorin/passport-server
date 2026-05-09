@@ -36,17 +36,18 @@ export interface SessionData {
     }
 }
 
-export const createSession = async (userId: string, isPrimary: boolean, profileId?: string) => {
-    logger.debug('service/session', 'Creating session', { userId, isPrimary, profileId })
+export const createSession = async (
+    identifier: 'id' | 'username' | 'email',
+    value: string,
+    isPrimary: boolean,
+    profileId?: string
+) => {
+    logger.debug('service/session', 'Creating session', { identifier, value, isPrimary, profileId })
 
-    const lockKey = `user:${userId}:session:lock:creating`
+    let lockKey: string | null = null
+
     try {
-        const LockOperation = await cache.lock(lockKey, 60)
-        if (!LockOperation)
-            return structuredReturn(false, 429, 'Too many session creation attempts, please try again later')
-
-        const current = currentTimestamp()
-        const findUserResult = await findUser('id', userId)
+        const findUserResult = await findUser(identifier, value)
         if (!findUserResult.status || !findUserResult.data) {
             return structuredReturn(
                 false,
@@ -54,6 +55,14 @@ export const createSession = async (userId: string, isPrimary: boolean, profileI
                 findUserResult.message || 'Failed to find user for session creation'
             )
         }
+        const userId = findUserResult.data.id
+        lockKey = `user:${userId}:session:lock:creating`
+
+        const LockOperation = await cache.lock(lockKey, 60)
+        if (!LockOperation)
+            return structuredReturn(false, 429, 'Too many session creation attempts, please try again later')
+
+        const current = currentTimestamp()
 
         const user = findUserResult.data
         let currentProfileData: SessionData['currentProfile'] | undefined = undefined
@@ -82,7 +91,7 @@ export const createSession = async (userId: string, isPrimary: boolean, profileI
         }
 
         const sessionData: SessionData = {
-            userId,
+            userId: user.id,
             username: user.username,
             isPrimary,
             createdAt: current,
@@ -134,7 +143,9 @@ export const createSession = async (userId: string, isPrimary: boolean, profileI
     } catch (err) {
         return serviceErrorHandler(err, 'service/session', 'Error creating session')
     } finally {
-        await cache.unlock(lockKey)
+        if (lockKey) {
+            await cache.unlock(lockKey)
+        }
     }
 }
 
@@ -262,6 +273,7 @@ export const rotateSession = async (sessionToken: string) => {
 
         // 第一步：创建一个新的 Session
         const createResult = await createSession(
+            'id',
             sessionData.userId,
             sessionData.isPrimary,
             sessionData.currentProfile?.profileId

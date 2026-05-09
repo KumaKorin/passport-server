@@ -1,3 +1,4 @@
+// 当前 processor 仅作为参考，后续将会彻底删除该 processor，相关逻辑迁移到 session.processor.ts 中，并且重构相关 service 以适配新的 processor 设计
 import { AuditService } from '@service/audit.service'
 import { findPlayer } from '@service/player.legacy.service'
 import { generateSession, SessionData } from '@service/session.legacy.service'
