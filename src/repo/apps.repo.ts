@@ -8,9 +8,12 @@ import { logger } from '@util/logger.util'
 
 export interface AppOptions {
     is_internal?: boolean
-    pairwise_enabled?: boolean
     required_scopes?: AppScope[]
     smtp_domains?: string[]
+    pairwise?: {
+        enabled: boolean
+        mail_mask: boolean
+    }
 }
 
 type AppWithTypedOptions = Omit<AppModel, 'options'> & { options: AppOptions }

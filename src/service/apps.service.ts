@@ -1,5 +1,5 @@
 import { AppActions } from '@passport-types/app.type'
-import { insertApp, InsertAppParams, readApp, readAppList, updateApp } from '@repo/apps.repo'
+import { insertApp, InsertAppParams, isProfileAuthorized, readApp, readAppList, updateApp } from '@repo/apps.repo'
 import { cache } from '@repo/cache.repo'
 import { generateHex, structuredReturn } from '@util/common.util'
 import { serviceErrorHandler } from '@util/errorHandler'
@@ -69,8 +69,7 @@ export const verifyAppSignature = async (data: AppSignatureData, signature: stri
 
         return structuredReturn(true, 200, 'Signature verified successfully')
     } catch (error) {
-        logger.error('service/apps', 'error verifying app signature', { appId: data.appId, error })
-        return structuredReturn(false, 500, 'Internal server error')
+        return serviceErrorHandler(error, 'service/apps', 'Error verifying app signature')
     }
 }
 
@@ -82,7 +81,16 @@ export const createApp = async (
     createdByUserId?: string
 ) => {
     logger.debug('service/apps', 'creating app', { appName, createdByUserId })
+    const lockKey = `app:${appName}:lock:creating`
     try {
+        const lockResult = await cache.lock(lockKey, 30)
+        if (!lockResult)
+            return structuredReturn(
+                false,
+                429,
+                'Another app with the same name is being created. Please try again later.'
+            )
+
         const secretKeyResult = generateHex(64)
         if (!secretKeyResult.status || !secretKeyResult.data) {
             logger.error('repo/apps', 'Error generating secret key', { error: secretKeyResult })
@@ -106,8 +114,9 @@ export const createApp = async (
             secret: secretKeyResult.data
         })
     } catch (error) {
-        logger.error('service/apps', 'error creating app', { appName, createdByUserId, error })
-        return structuredReturn(false, 500, 'Internal server error')
+        return serviceErrorHandler(error, 'service/apps', 'Error creating app')
+    } finally {
+        await cache.unlock(lockKey)
     }
 }
 
@@ -119,8 +128,7 @@ export const findApp = async (identifier: 'id' | 'name', value: string) => {
 
         return structuredReturn(true, 200, 'App retrieved successfully', result.data)
     } catch (error) {
-        logger.error('service/apps', 'error reading app', { identifier, value, error })
-        return structuredReturn(false, 500, 'Internal server error')
+        return serviceErrorHandler(error, 'service/apps', 'Error reading app')
     }
 }
 
@@ -134,8 +142,7 @@ export const findAppList = async (offset: number = 0, limit: number = 10) => {
 
         return structuredReturn(true, 200, 'App list retrieved successfully', result.data)
     } catch (error) {
-        logger.error('service/apps', 'error reading app list', { offset, limit, error })
-        return structuredReturn(false, 500, 'Internal server error')
+        return serviceErrorHandler(error, 'service/apps', 'Error reading app list')
     }
 }
 
@@ -161,8 +168,7 @@ export const updateAppBasicInfo = async (appId: string, updateData: Partial<Upda
 
         return structuredReturn(true, 200, 'App basic info updated successfully')
     } catch (error) {
-        logger.error('service/apps', 'error updating app basic info', { appId, error })
-        return structuredReturn(false, 500, 'Internal server error')
+        return serviceErrorHandler(error, 'service/apps', 'Error updating app basic info')
     }
 }
 
@@ -180,8 +186,7 @@ export const transferAppOwnership = async (appId: string, newOwnerUserId: string
 
         return structuredReturn(true, 200, 'App ownership transferred successfully')
     } catch (error) {
-        logger.error('service/apps', 'error transferring app ownership', { appId, newOwnerUserId, error })
-        return structuredReturn(false, 500, 'Internal server error')
+        return serviceErrorHandler(error, 'service/apps', 'Error transferring app ownership')
     }
 }
 
@@ -214,7 +219,17 @@ export const rotateAppSecret = async (appId: string) => {
             newSecret: secretKeyResult.data
         })
     } catch (error) {
-        logger.error('service/apps', 'error rotating app secret', { appId, error })
-        return structuredReturn(false, 500, 'Internal server error')
+        return serviceErrorHandler(error, 'service/apps', 'Error rotating app secret')
+    }
+}
+
+export const isProfileAuthorizedThisApp = async (profileId: string, appId: string) => {
+    logger.debug('service/apps', 'checking if profile is authorized for app', { profileId, appId })
+
+    try {
+        const profileAuthorizedResult = await isProfileAuthorized(profileId, appId)
+        return profileAuthorizedResult
+    } catch (error) {
+        return serviceErrorHandler(error, 'service/apps', 'Error checking profile authorization for app')
     }
 }

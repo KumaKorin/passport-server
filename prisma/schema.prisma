@@ -126,7 +126,7 @@ model App {
   appIcon String? @map("app_icon")
   appUrl  String? @map("app_url")
 
-  options Json @default("{\"is_internal\":false,\"pairwise_enabled\": false, \"required_scopes\": [], \"smtp_domains\":[]}")
+  options Json @default("{\"is_internal\":false,\"pairwise\": {\"enabled\": true, \"mail_mask\": true}, \"required_scopes\": [], \"smtp_domains\":[]}")
 
   createdAt DateTime  @default(now()) @map("created_at")
   updatedAt DateTime  @updatedAt @map("updated_at")

@@ -19,7 +19,7 @@ const cacheKeys = {
     mailMaskPairwise: (mailMask: string) => `pairwise:mailMask:${mailMask}`
 }
 
-export const createPairwiseIdentifier = async (profileId: string, appId: string, needMask: boolean) => {
+export const createPairwiseIdentifier = async (profileId: string, appId: string) => {
     logger.debug('service/pairwise', 'Creating pairwise identifier', { appId, profileId })
 
     const lockKey = `app:${appId}:profile:${profileId}:pairwise:lock:creating`
@@ -36,6 +36,11 @@ export const createPairwiseIdentifier = async (profileId: string, appId: string,
         const checkIfExistResult = await readPairwiseByProfile(profileId, appId)
         if (checkIfExistResult.status && checkIfExistResult.code !== 404)
             return structuredReturn(false, checkIfExistResult.code, checkIfExistResult.message)
+        const readAppResult = await readApp('id', appId)
+        if (!readAppResult.status || !readAppResult.data)
+            return structuredReturn(false, readAppResult.code || 400, readAppResult.message || 'App not found')
+
+        const needMask = readAppResult.data.options.pairwise?.mail_mask || true
 
         if (!needMask) {
             const pairwiseResult = await insertPairwise(profileId, appId)
@@ -101,7 +106,7 @@ export const findPairwiseIdentifier = async (profileId: string, appId: string) =
         // 如果没有 就从数据库寻找
         const findResult = await readPairwiseByProfile(profileId, appId)
         if (!findResult.status) return structuredReturn(false, findResult.code, findResult.message)
-
+        // 如果 App 开启了 Pairwise 但是没有找到，说明可能 之前没有开启 Pairwise 所以尝试生成一个新的 Pairwise Identifier
         cache.insertCache(cacheKey, findResult.data as Pairwise, 30 * 60)
 
         return structuredReturn(true, 200, 'Pairwise identifier found successfully', findResult.data)
@@ -169,5 +174,45 @@ export const findRealEmailByMailMask = async (mailMask: string) => {
         return structuredReturn(true, 200, 'Real email found successfully', result)
     } catch (error) {
         return serviceErrorHandler(error, 'service/pairwise', 'Error finding real email by mail mask')
+    }
+}
+
+/**
+ * 确保某 Profile 在某 App 下有可用的 Pairwise Identifier
+ * - 如果 App 未开启 Pairwise，返回 undefined
+ * - 如果已存在，返回现有的
+ * - 如果不存在，自动创建一个新的
+ */
+export const ensurePairwiseIdentifier = async (profileId: string, appId: string) => {
+    logger.debug('service/pairwise', 'Ensuring pairwise identifier exists', { appId, profileId })
+
+    try {
+        const cacheKey = cacheKeys.pairwiseIdentifier(profileId, appId)
+        const cacheResult = await cache.readCache<Pairwise>(cacheKey)
+        if (cacheResult) return structuredReturn(true, 200, 'Pairwise identifier found in cache', cacheResult)
+
+        const readAppResult = await readApp('id', appId)
+        if (!readAppResult.status || !readAppResult.data)
+            return structuredReturn(false, readAppResult.code || 400, readAppResult.message || 'App not found')
+
+        if (!readAppResult.data.options.pairwise?.enabled)
+            return structuredReturn(true, 200, 'Pairwise not enabled for this app', undefined)
+
+        // Pairwise 已开启，尝试查找或创建
+        const findResult = await findPairwiseIdentifier(profileId, appId)
+        if (findResult.status && findResult.data) return findResult
+
+        // 未找到记录，自动创建
+        const createResult = await createPairwiseIdentifier(profileId, appId)
+        if (!createResult.status || !createResult.data)
+            return structuredReturn(
+                false,
+                createResult.code || 500,
+                createResult.message || 'Failed to create pairwise identifier for profile'
+            )
+
+        return createResult
+    } catch (error) {
+        return serviceErrorHandler(error, 'service/pairwise', 'Error ensuring pairwise identifier')
     }
 }

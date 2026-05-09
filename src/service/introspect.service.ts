@@ -1,6 +1,6 @@
 import { cache } from '@repo/cache.repo'
 import { AuditService } from '@service/audit.service'
-import { findPairwiseIdentifier } from '@service/pairwise.service'
+import { ensurePairwiseIdentifier } from '@service/pairwise.service'
 import { findProfileWithPlayer } from '@service/profile.service'
 import { currentTimestamp, generateHex, structuredReturn } from '@util/common.util'
 import { serviceErrorHandler } from '@util/errorHandler'
@@ -17,6 +17,7 @@ const IntrospectCacheKey = {
 
 export interface IntrospectTokenData {
     appId: string
+    userId: string
 
     profileId: string
     pairwised: boolean
@@ -65,14 +66,15 @@ export const createIntrospect = async (appId: string, profileId: string) => {
             })
             return structuredReturn(false, 500, 'Profile is not associated with any player')
         }
-        const findPairwiseResult = await findPairwiseIdentifier(profileId, appId)
-        if (!findPairwiseResult.status)
-            return structuredReturn(false, findPairwiseResult.code, findPairwiseResult.message)
-        const pairwisedId = findPairwiseResult.data?.id
-        const maskedEmail = findPairwiseResult.data?.mailMask || undefined
+        const pairwiseResult = await ensurePairwiseIdentifier(profileId, appId)
+        if (!pairwiseResult.status)
+            return structuredReturn(false, pairwiseResult.code || 500, pairwiseResult.message || 'Pairwise error')
+        const pairwisedId = pairwiseResult.data?.id
+        const maskedEmail = pairwiseResult.data?.mailMask || undefined
 
         const structuredData: IntrospectTokenData = {
             appId,
+            userId: profile.userId,
 
             profileId: pairwisedId ? pairwisedId : profile.id,
             pairwised: !!pairwisedId,
@@ -107,7 +109,10 @@ export const createIntrospect = async (appId: string, profileId: string) => {
             const userIntrospectsMappingKey = IntrospectCacheKey.userIntrospectsMapping(profile.userId)
             await cache.setAdd(userIntrospectsMappingKey, token)
 
-            return structuredReturn(true, 200, 'Introspect token created successfully', { introspectToken: token })
+            return structuredReturn(true, 200, 'Introspect token created successfully', {
+                token,
+                tokenData: structuredData
+            })
         }
 
         AuditService.recordAudit({

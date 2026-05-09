@@ -1,6 +1,6 @@
 // 正逐步废弃 client processor，后续将转移到 app processor。
 
-import { processIntrospectTokenGenerationBySession } from '@processor/introspect.processor'
+import { processIntrospectTokenGenerationBySession } from '@processor/introspect.legacy.processor'
 import { findTicket, updateTicketData } from '@service/ticket.service'
 
 export const processClientExchange = async (

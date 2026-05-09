@@ -1,3 +1,4 @@
+// 当前 processor 仅作为参考，后续将会彻底删除该 processor，相关逻辑迁移到 auth.processor.ts 中，并且重构相关 service 以适配新的 processor 设计
 import { User } from '@generated/prisma/client'
 import { processSessionGeneration } from '@processor/session.legacy.processor'
 import { UserRegistrationData } from '@schema/auth.schema'
@@ -311,7 +312,7 @@ export const processUserUpdate = async (
                     checkPasswdResult.message || 'Invalid password'
                 )
 
-            const userPasswdUpdateResult = await updateUserPasswd('id', userId, updateData.password)
+            const userPasswdUpdateResult = await updateUserPasswd(userId, updateData.password)
             if (!userPasswdUpdateResult.status)
                 return structuredReturn(
                     false,

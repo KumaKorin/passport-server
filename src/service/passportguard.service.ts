@@ -113,6 +113,11 @@ const actionPolicies = {
                 3: riskyLevel.MEDIUM,
                 6: riskyLevel.HIGH,
                 12: riskyLevel.CRITICAL
+            },
+            generate: {
+                attempt: {
+                    0: riskyLevel.NONE
+                }
             }
         }
     }

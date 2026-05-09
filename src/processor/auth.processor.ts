@@ -1,11 +1,15 @@
+import { processIntrospectGeneration } from '@processor/introspect.processor'
 import { cache } from '@repo/cache.repo'
 import { UserRegistrationData } from '@schema/auth.schema'
+import { TicketData } from '@schema/ticket.schema'
+import { isProfileAuthorizedThisApp } from '@service/apps.service'
 import { AuditService } from '@service/audit.service'
 import { verifyPasswd } from '@service/auth.service'
 import { isEmailCanSend, sendEmail, sendOTPEmail, verifyOTP } from '@service/mailer.service'
 import { PassportGuard } from '@service/passportguard.service'
 import { checkPasswd } from '@service/passwd.service'
 import { createSession } from '@service/session.service'
+import { findTicket, updateTicketData } from '@service/ticket.service'
 import { createUser } from '@service/user.service'
 import emailTemplates from '@template/mailTemplates'
 import { objectToSnakeCase, omitDeepKeys, structuredReturn } from '@util/common.util'
@@ -162,5 +166,79 @@ export const processUserLogin = async (identifier: 'email' | 'username', value: 
         return structuredReturn(true, 200, 'User logged in successfully', sessionResult.data)
     } catch (error) {
         return serviceErrorHandler(error, 'processor/auth', 'Error processing user login')
+    }
+}
+
+export const processProfileSelect = async (profileId: string, appId: string, ticket: string) => {
+    logger.debug('processor/auth', 'Processing profile selection', { profileId })
+    try {
+        const ticketData = await findTicket(ticket)
+        if (!ticketData.status || !ticketData.data)
+            return structuredReturn(false, ticketData.code || 400, ticketData.message || 'Invalid ticket')
+
+        // 这里不做 Guard 评估了，毕竟已经登录了，选个配置文件而已，过于严格反而不好
+        const isProfileAllowed = isProfileAuthorizedThisApp(profileId, appId)
+        if (!isProfileAllowed) {
+            AuditService.recordAudit({
+                action: 'client.introspect.generate.failed',
+                details: {
+                    profileId,
+                    appId,
+                    errorReason: 'Profile not authorized for this app'
+                },
+                userId: ticketData.data.userId,
+                profileId: profileId
+            })
+            return structuredReturn(false, 403, 'This profile is not authorized to use this app')
+        }
+
+        const createIntrospectResult = await processIntrospectGeneration(profileId, appId)
+        if (!createIntrospectResult.status || !createIntrospectResult.data)
+            return structuredReturn(
+                false,
+                createIntrospectResult.code || 500,
+                createIntrospectResult.message || 'Failed to generate introspect token'
+            )
+
+        const itData = createIntrospectResult.data.tokenData
+        const it = createIntrospectResult.data.token
+
+        const ticketDataToUpdate = {
+            userId: itData.userId,
+            profileId: itData.profileId,
+            appId: itData.appId,
+            introspectToken: it
+        } as Partial<TicketData>
+
+        // 跟新 Ticket 数据
+        const updateTicketResult = await updateTicketData(ticket, ticketDataToUpdate)
+        if (!updateTicketResult.status)
+            return structuredReturn(
+                false,
+                updateTicketResult.code || 500,
+                updateTicketResult.message || 'Failed to update ticket with introspect token'
+            )
+
+        AuditService.recordAudit({
+            action: 'client.introspect.generate.success',
+            details: {
+                profileId: itData.profileId,
+                appId: itData.appId,
+                introspectToken: it.slice(0, 8) + '....'
+            },
+            userId: itData.userId,
+            profileId: itData.profileId
+        })
+        return structuredReturn(true, 200, 'Profile selected successfully')
+    } catch (error) {
+        AuditService.recordAudit({
+            action: 'client.introspect.generate.failed',
+            details: {
+                profileId,
+                appId,
+                errorReason: error instanceof Error ? error.message : 'Unknown error'
+            }
+        })
+        return serviceErrorHandler(error, 'processor/auth', 'Error processing profile selection')
     }
 }

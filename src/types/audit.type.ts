@@ -131,6 +131,12 @@ interface CommonAuditActionTypes {
                 }
             }
         }
+        introspect: {
+            generate: {
+                success: Detail<{ appId: string; profileId: string; introspectToken: string }>
+                failed: Detail<{ appId: string; profileId: string; errorReason: string }>
+            }
+        }
     }
 
     system: {
