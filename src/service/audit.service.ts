@@ -1,5 +1,6 @@
-import { AuditAction, AuditDetail } from '@passport-types/audit.type'
+import { AuditAction, AuditDetail, SecurityAuditAction, SecurityAuditDetail } from '@passport-types/audit.type'
 import { insertAuditLog, readAuditLogByProfile, readAuditLogByUser, readAuditLogList } from '@repo/audit.repo'
+import { insertSecurityAuditLog } from '@repo/audit.security.repo'
 import { ContextService } from '@service/context.service'
 import { structuredReturn } from '@util/common.util'
 import { logger } from '@util/logger.util'
@@ -69,6 +70,24 @@ class AuditServiceClass {
     async listAudits(offset: number = 0, limit: number = 10) {
         if (limit > 500) return structuredReturn(false, 400, 'Limit cannot exceed 500')
         return await readAuditLogList(offset, limit)
+    }
+
+    recordSecurityLog<A extends SecurityAuditAction>(data: {
+        action: A
+        details: SecurityAuditDetail<A>
+        ipAddress?: string
+        userAgent?: string
+        requestId?: string
+    }): void {
+        const ctx = ContextService.getGlobalContext()
+
+        const ipAddress = data.ipAddress ?? ctx?.ipAddress
+        const userAgent = data.userAgent ?? ctx?.userAgent
+        const requestId = data.requestId ?? ctx?.requestId
+
+        insertSecurityAuditLog(data.action, data.details, ipAddress, userAgent, requestId).catch((err) => {
+            logger.error('service/audit', 'Failed to insert security audit log', { err, data })
+        })
     }
 }
 

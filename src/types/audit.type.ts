@@ -8,6 +8,8 @@
 涉及 管理员 操作的审计日志必须包含 operatorId 字段，如果用户也能相同操作，则应该注意对其用户操作，例如 admin.user.account.delete 的操作，应该引用 user.account.delete 的 Detail 类型，并在 admin.user.account.delete 的 Detail 中增加 operatorId 字段
 */
 
+import { RiskyLevel } from '@service/passportguard.service'
+
 type AuditValue = string | number | boolean | null
 
 type Detail<T> = { _passportIsDetail: true; payload: T }
@@ -259,6 +261,24 @@ interface AdminAuditActionTypes {
 
 interface FullAuditActionTypes extends CommonAuditActionTypes, AdminAuditActionTypes {}
 
+export interface SecurityAuditActionTypes {
+    security: {
+        passportGuard: {
+            request: {
+                blockedByIp: Detail<{ ipAddress: string; userAgent: string; level: RiskyLevel }>
+
+                challenge: {
+                    required: Detail<{ ipAddress: string; userAgent: string; level: RiskyLevel }>
+
+                    passed: Detail<{ ipAddress: string; userAgent: string; level: RiskyLevel }>
+
+                    failed: Detail<{ ipAddress: string; userAgent: string; level: RiskyLevel }>
+                }
+            }
+        }
+    }
+}
+
 type IsLeaf<T> = T extends { _passportIsDetail: true } ? true : false
 
 type Leaves<T, Prefix extends string = ''> = {
@@ -278,3 +298,6 @@ type DetailOf<T, Path extends string> = Path extends `${infer Head}.${infer Tail
       : never
 
 export type AuditDetail<A extends AuditAction> = DetailOf<FullAuditActionTypes, A>
+
+export type SecurityAuditAction = Leaves<SecurityAuditActionTypes>
+export type SecurityAuditDetail<A extends SecurityAuditAction> = DetailOf<SecurityAuditActionTypes, A>

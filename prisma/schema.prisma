@@ -105,6 +105,21 @@ model AuditLog {
   @@map("audit_logs")
 }
 
+model SecurityAuditLog {
+  id     Int    @id @default(autoincrement())
+  action String
+
+  details   Json?
+  timestamp DateTime @default(now())
+
+  ipAddress String? @map("ip_address")
+  userAgent String? @map("user_agent")
+
+  requestId String? @map("request_id")
+
+  @@map("security_audit_logs")
+}
+
 enum AppStatus {
   ACTIVE
   INACTIVE
