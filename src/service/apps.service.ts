@@ -1,7 +1,15 @@
-import { AppActions } from '@passport-types/app.type'
-import { insertApp, InsertAppParams, isProfileAuthorized, readApp, readAppList, updateApp } from '@repo/apps.repo'
+import {
+    deleteApp,
+    insertApp,
+    InsertAppParams,
+    isProfileAuthorized,
+    readApp,
+    readAppList,
+    updateApp
+} from '@repo/apps.repo'
 import { cache } from '@repo/cache.repo'
-import { generateHex, structuredReturn } from '@util/common.util'
+import { AuditService } from '@service/audit.service'
+import { currentTimestamp, generateHex, structuredReturn } from '@util/common.util'
 import { serviceErrorHandler } from '@util/errorHandler'
 import { logger } from '@util/logger.util'
 import { createHmac, timingSafeEqual } from 'crypto'
@@ -27,7 +35,6 @@ export const findAppSecret = async (appId: string) => {
 interface AppSignatureData {
     appId: string
     appNonce: string
-    appAction: AppActions
     expiredAt: number
 }
 
@@ -35,17 +42,15 @@ export const verifyAppSignature = async (data: AppSignatureData, signature: stri
     logger.debug('service/apps', 'verifying app signature', { appId: data.appId })
 
     if (data.expiredAt < Math.floor(Date.now() / 1000)) return structuredReturn(false, 400, 'Signature expired')
-
+    const current = currentTimestamp()
+    const nonceKey = `app:${data.appId}:signature:${data.appNonce}_${signature}:lock`
     try {
-        const nonceCheckResult = await cache.readCache<boolean>(`app:${data.appId}:nonce:${data.appNonce}`)
-        if (nonceCheckResult) return structuredReturn(false, 400, 'Nonce already used')
-
         const appSecretResult = await findAppSecret(data.appId)
         if (!appSecretResult.status || !appSecretResult.data)
             return structuredReturn(false, appSecretResult.code, appSecretResult.message)
         const appSecret = appSecretResult.data
 
-        const stringPendingSignature = `${data.appId}:${data.appAction}:${data.appNonce}:${data.expiredAt}`
+        const stringPendingSignature = `${data.appId}:${data.appNonce}:${data.expiredAt}`
         const calcSignature = createHmac('sha256', appSecret).update(stringPendingSignature).digest('hex')
 
         // 使用 timingSafeEqual 进行安全比较，防止时序攻击
@@ -55,17 +60,8 @@ export const verifyAppSignature = async (data: AppSignatureData, signature: stri
         const safetyCheck = timingSafeEqual(calcBuf, recvBuf)
         if (!safetyCheck) return structuredReturn(false, 400, 'Invalid signature')
 
-        const cacheNonceResult = await cache.insertCache(
-            `app:${data.appId}:nonce:${data.appNonce}`,
-            'used',
-            data.expiredAt - Math.floor(Date.now() / 1000) + 60
-        )
-
-        if (!cacheNonceResult)
-            logger.error('service/apps', 'failed to cache nonce after signature verification', {
-                appId: data.appId,
-                appNonce: data.appNonce
-            })
+        const nonceResult = await cache.lock(nonceKey, data.expiredAt - current + 15)
+        if (!nonceResult) return structuredReturn(false, 400, 'Signature nonce has already been used')
 
         return structuredReturn(true, 200, 'Signature verified successfully')
     } catch (error) {
@@ -231,5 +227,40 @@ export const isProfileAuthorizedThisApp = async (profileId: string, appId: strin
         return profileAuthorizedResult
     } catch (error) {
         return serviceErrorHandler(error, 'service/apps', 'Error checking profile authorization for app')
+    }
+}
+
+export const removeApp = async (appId: string) => {
+    logger.debug('service/apps', 'deleting app', { appId })
+    const lockKey = `app:${appId}:lock:deleting`
+    try {
+        const lockResult = await cache.lock(lockKey, 30)
+        if (!lockResult)
+            return structuredReturn(false, 429, 'This app is being deleted by another process. Please try again later.')
+
+        const isAppExistResult = await readApp('id', appId)
+        if (!isAppExistResult.status || !isAppExistResult.data)
+            return structuredReturn(false, isAppExistResult.code, isAppExistResult.message)
+
+        const appDeleteResult = await deleteApp('id', appId)
+        if (!appDeleteResult.status) {
+            logger.error('service/apps', 'failed to delete app', { appId })
+            return structuredReturn(false, 500, 'Failed to delete app')
+        }
+
+        AuditService.recordAudit({
+            action: 'user.app.delete.success',
+            details: { appId, reason: 'User requested app deletion' }
+        })
+
+        const cacheDeleteResult = await cache.removeCache(`app:${appId}:secret`)
+        if (!cacheDeleteResult)
+            logger.error('service/apps', 'failed to delete app secret cache after app deletion', { appId })
+
+        return structuredReturn(true, 200, 'App deleted successfully')
+    } catch (error) {
+        return serviceErrorHandler(error, 'service/apps', 'Error deleting app')
+    } finally {
+        await cache.unlock(lockKey)
     }
 }
