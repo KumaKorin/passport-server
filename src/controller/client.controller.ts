@@ -1,7 +1,7 @@
 // TODO：Audit Service 相关的 action 字段值需要修改为正确的值
 
-import { processClientExchange } from '@processor/client.processor'
-import { IntrospectExchange } from '@schema/client.schema'
+import { processClientExchange } from '@processor/client.legacy.processor'
+import { IntrospectExchange } from '@schema/client.legacy.schema'
 import { AuditService } from '@service/audit.service'
 import { findSessionData } from '@service/session.legacy.service'
 import { findTicket, revokeTicket } from '@service/ticket.service'

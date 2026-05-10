@@ -99,7 +99,15 @@ const actionPolicies = {
             24: riskyLevel.CRITICAL
         }
     },
-    client: {
+    app: {
+        request: {
+            unauthorized: {
+                32: riskyLevel.LOW,
+                48: riskyLevel.MEDIUM,
+                64: riskyLevel.HIGH,
+                72: riskyLevel.CRITICAL
+            }
+        },
         exchange: {
             failed: {
                 6: riskyLevel.LOW,
@@ -136,7 +144,7 @@ const dimensionPolicies: Record<string, Record<number, RiskyLevel>> = {
         24: riskyLevel.HIGH,
         40: riskyLevel.CRITICAL
     },
-    client: {
+    app: {
         6: riskyLevel.LOW,
         12: riskyLevel.MEDIUM,
         24: riskyLevel.HIGH,

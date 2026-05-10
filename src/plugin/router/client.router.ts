@@ -2,7 +2,7 @@
 
 import { introspectExchangeHandler, ticketRedeemHandler } from '@controller/client.controller'
 import { clientHook } from '@plugin/hook/client.hook'
-import { introspectExchangeSchema } from '@schema/client.schema'
+import { introspectExchangeSchema } from '@schema/client.legacy.schema'
 import { FastifyInstance, FastifyPluginOptions } from 'fastify'
 import { ZodTypeProvider } from 'fastify-type-provider-zod'
 import z from 'zod'
