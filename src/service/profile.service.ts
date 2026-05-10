@@ -5,6 +5,7 @@ import { readPairwiseByProfile } from '@repo/pairwise.repo'
 import {
     deleteProfile,
     insertProfile,
+    isPlayerBelongsToUser,
     ProfileUpdatePatch,
     readProfile,
     readProfileList,
@@ -314,5 +315,25 @@ export const isProfileExist = async (profileId: string) => {
         return structuredReturn(true, 200, 'Profile exists', { exists: true })
     } catch (err) {
         return serviceErrorHandler(err, 'service/profile', 'Error checking if profile exists')
+    }
+}
+
+export const checkPlayerBelongsToUser = async (userId: string, playerId: string) => {
+    logger.debug('service/profile', 'Checking if player belongs to user', { userId, playerId })
+
+    try {
+        const checkResult = await isPlayerBelongsToUser(userId, playerId)
+        if (!checkResult.status)
+            return structuredReturn(
+                false,
+                checkResult.code || 500,
+                checkResult.message || 'Failed to check if player belongs to user'
+            )
+
+        return structuredReturn(true, 200, 'Check if player belongs to user successfully', {
+            belongs: checkResult.data
+        })
+    } catch (err) {
+        return serviceErrorHandler(err, 'service/profile', 'Error checking if player belongs to user')
     }
 }

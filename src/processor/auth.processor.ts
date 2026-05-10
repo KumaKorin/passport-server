@@ -212,7 +212,9 @@ export const processProfileSelect = async (profileId: string, appId: string, tic
             userId: itData.userId,
             profileId: itData.profileId,
             appId: itData.appId,
-            introspectToken: it
+            introspectToken: it,
+            allowRedeem: true,
+            isProcessed: true
         } as Partial<TicketData>
 
         // 跟新 Ticket 数据

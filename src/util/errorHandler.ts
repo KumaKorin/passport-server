@@ -1,6 +1,7 @@
 import { PrismaClientKnownRequestError } from '@prisma/client/runtime/client'
-import { structuredReturn } from '@util/common.util'
+import { structuredResponse, structuredReturn } from '@util/common.util'
 import { logger } from '@util/logger.util'
+import { FastifyReply } from 'fastify'
 
 export const repoErrorHandler = (error: unknown, context: string, fallbackMessage: string) => {
     if (error instanceof PrismaClientKnownRequestError) {
@@ -24,4 +25,15 @@ export const repoErrorHandler = (error: unknown, context: string, fallbackMessag
 export const serviceErrorHandler = (error: unknown, context: string, fallbackMessage: string) => {
     logger.error(context, `ServiceError: ${fallbackMessage}`, { error })
     return structuredReturn(false, 500, fallbackMessage)
+}
+
+export const controllerErrorHandler = (
+    error: unknown,
+    context: string,
+    fallbackMessage: string,
+    reply: FastifyReply
+) => {
+    logger.error(context, `ControllerError: ${fallbackMessage}`, { error })
+    const replyData = structuredResponse(false, 500, fallbackMessage || 'Internal server error')
+    return reply.status(500).send(replyData)
 }

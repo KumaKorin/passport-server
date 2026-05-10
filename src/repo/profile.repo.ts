@@ -285,3 +285,21 @@ export const batchDeleteProfileAuthorizedAppsByUser = async (
         return repoErrorHandler(error, 'repo/profile', 'Error batch deleting authorized apps by user')
     }
 }
+
+export const isPlayerBelongsToUser = async (userId: string, playerId: string) => {
+    logger.debug('repo/profile', 'Checking if player belongs to user', { userId, playerId })
+
+    try {
+        const profile = await db.profile.findFirst({
+            where: {
+                userId,
+                playerId,
+                deletedAt: null
+            }
+        })
+
+        return structuredReturn(true, 200, 'Player ownership check completed successfully', !!profile)
+    } catch (error) {
+        return repoErrorHandler(error, 'repo/profile', 'Error checking if player belongs to user')
+    }
+}
