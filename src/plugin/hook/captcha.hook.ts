@@ -1,3 +1,4 @@
+import { AuditService } from '@service/audit.service'
 import { structuredResponse } from '@util/common.util'
 import { logger } from '@util/logger.util'
 import { FastifyReply, FastifyRequest } from 'fastify'
@@ -38,5 +39,9 @@ export const captchaHook = async (req: FastifyRequest, reply: FastifyReply) => {
     // 校验成功后记得写入上下文，供 PassportGuard.evaluateAction 识别
     // ContextService.setGlobalContext({ captchaVerified: true })
 
+    AuditService.recordSecurityLog({
+        action: 'security.passportGuard.request.challenge.required',
+        details: { ipAddress: req.ip, userAgent: req.headers['user-agent'] ?? '', level: guardState.level }
+    })
     return reply.code(403).send(structuredResponse(false, 403, 'Captcha verification required for this request'))
 }

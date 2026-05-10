@@ -55,6 +55,7 @@ export const createSession = async (
                 findUserResult.message || 'Failed to find user for session creation'
             )
         }
+
         const userId = findUserResult.data.id
         lockKey = `user:${userId}:session:lock:creating`
 
@@ -73,6 +74,16 @@ export const createSession = async (
                     false,
                     findProfileResult.code || 500,
                     findProfileResult.message || 'Failed to find profile for session creation'
+                )
+            }
+            if (findProfileResult.data.userId !== userId) {
+                // 攻击行为：使用 guard 对该 IP 进行计数，触发暴力攻击防护机制
+                PassportGuard.count('session.generate.failed')
+
+                return structuredReturn(
+                    false,
+                    403,
+                    'The specified profile does not belong to the user associated with this session'
                 )
             }
 
@@ -303,6 +314,7 @@ export const rotateSession = async (sessionToken: string) => {
 
         return structuredReturn(true, 200, 'Session rotated successfully', {
             token: newSessionToken,
+            tokenData: updatedOldSessionData,
             expiredAt: createResult.data.expiredAt
         })
     } catch (err) {
