@@ -1,4 +1,4 @@
-import { findIntrospectToken, revokeIntrospectToken } from '@service/introspect.legacy.service'
+import { findIntrospect, revokeIntrospect } from '@service/introspect.service'
 import { signatureService } from '@service/signature.service'
 import { currentTimestamp, parseTo, structuredResponse } from '@util/common.util'
 import { logger } from '@util/logger.util'
@@ -44,17 +44,17 @@ export const introspectHook = async (req: FastifyRequest<{ Headers: IntrospectHe
     }
 
     // Introspect Token 状态获取
-    const { status, data } = await findIntrospectToken(introspectToken)
+    const { status, data } = await findIntrospect(introspectToken)
 
     // 若获取失败或无数据则清除 Introspect Token
     if (!status || !data) {
-        revokeIntrospectToken(introspectToken)
+        await revokeIntrospect(introspectToken)
         return reply.code(400).send(structuredResponse(false, 400, 'Invalid arguments'))
     }
 
     // 如果introspect token过期则清除introspect token
-    if (currentTimestamp() > data.expire_at) {
-        revokeIntrospectToken(introspectToken)
+    if (currentTimestamp() > data.expiredAt) {
+        await revokeIntrospect(introspectToken)
         return reply.code(400).send(structuredResponse(false, 400, 'Invalid arguments'))
     }
 

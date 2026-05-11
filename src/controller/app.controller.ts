@@ -6,7 +6,7 @@ import { controllerErrorHandler } from '@util/errorHandler'
 import { logger } from '@util/logger.util'
 import { FastifyReply, FastifyRequest } from 'fastify'
 
-export const InitializeAppTicketController = async (
+export const InitializeAppTicketHandler = async (
     req: FastifyRequest<{ Body: AppInitializeTicketRequest }>,
     reply: FastifyReply
 ) => {
@@ -41,7 +41,7 @@ export const InitializeAppTicketController = async (
     }
 }
 
-export const RedeemAppTicketController = async (
+export const RedeemAppTicketHandler = async (
     req: FastifyRequest<{ Body: AppRedeemTicketRequest }>,
     reply: FastifyReply
 ) => {

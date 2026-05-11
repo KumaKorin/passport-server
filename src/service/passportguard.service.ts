@@ -97,6 +97,14 @@ const actionPolicies = {
             8: riskyLevel.MEDIUM,
             16: riskyLevel.HIGH,
             24: riskyLevel.CRITICAL
+        },
+        profile: {
+            selectThatNotBelongToUser: {
+                1: riskyLevel.LOW,
+                3: riskyLevel.MEDIUM,
+                6: riskyLevel.HIGH,
+                12: riskyLevel.CRITICAL
+            }
         }
     },
     app: {
@@ -167,6 +175,7 @@ const ipRiskyThresholds: Array<{ min: number; level: RiskyLevel }> = [
     { min: 0, level: riskyLevel.NONE }
 ]
 
+// 类型体操
 type IsLeaf<T> = T extends object ? (keyof T extends number ? true : false) : false
 
 type ExtractPaths<T> = T extends object
@@ -187,6 +196,7 @@ export interface GuardDecision extends GuardState {
     allowed: boolean
 }
 
+// 主要逻辑实现
 class SecureGuardService {
     private resolveActionPolicy(action: GuardAction): Record<number, RiskyLevel> | null {
         const parts = action.split('.')

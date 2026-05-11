@@ -5,7 +5,7 @@ type SiteOptionItemType<T> = {
     payload: T
 }
 
-export interface SiteOptions {
+export interface SiteOptionsSchema {
     site: {
         brand: {
             title: SiteOptionItemType<string>
@@ -18,3 +18,23 @@ export interface SiteOptions {
         }
     }
 }
+
+type IsLeaf<T> = T extends { __passportOptionType: true } ? true : false
+
+type Leaves<T, Prefix extends string = ''> = {
+    [K in keyof T]: IsLeaf<T[K]> extends true ? `${Prefix}${K & string}` : Leaves<T[K], `${Prefix}${K & string}.`>
+}[keyof T]
+
+export type SiteOptions = Leaves<SiteOptionsSchema>
+
+type DetailOf<T, Path extends string> = Path extends `${infer Head}.${infer Tail}`
+    ? Head extends keyof T
+        ? DetailOf<T[Head], Tail>
+        : never
+    : Path extends keyof T
+      ? T[Path] extends { __passportOptionType: true; payload: infer P }
+          ? P
+          : never
+      : never
+
+export type SiteOptionValue<A extends SiteOptions> = DetailOf<SiteOptions, A>

@@ -20,14 +20,14 @@ export const userLoginSchema = z.object({
 export type UserLogin = z.infer<typeof userLoginSchema>
 
 export const profileSelectRequestSchema = z.object({
+    ticket: z.string(),
     profile_id: z.string()
 })
 
 export type ProfileSelectRequest = z.infer<typeof profileSelectRequestSchema>
 
 export const userLogoutSchema = z.object({
-    logoutAll: z.boolean().optional(),
-    includeCurrent: z.boolean().optional()
+    all: z.boolean().optional()
 })
 
 export type UserLogout = z.infer<typeof userLogoutSchema>

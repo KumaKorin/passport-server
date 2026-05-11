@@ -5,7 +5,7 @@ import {
     logoutRequestHandler,
     registrationRequestsHandler,
     userSettingsHandler
-} from '@controller/auth.controller'
+} from '@controller/auth.legacy.controller'
 import { sessionHook } from '@plugin/hook/session.hook'
 import { userLoginSchema, userLogoutSchema, userRegistrationSchema, userSettingsSchema } from '@schema/auth.schema'
 import { FastifyInstance, FastifyPluginAsync, FastifyPluginOptions } from 'fastify'

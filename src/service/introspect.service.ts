@@ -234,10 +234,13 @@ export const rotateIntrospect = async (introspectToken: string) => {
 
         if (findResult.isRotate) {
             // 审计操作
-            AuditService.recordAudit({
-                action: 'system.dangerousRequest.rotateIntrospectRepeatedly',
-                details: { userId: findResult.internalData?.userId || findResult.profileId },
-                userId: findResult.internalData?.userId || findResult.profileId
+            AuditService.recordSecurityLog({
+                action: 'security.dangerouslyRequest.rotateIntrospectRepeatedly',
+                details: {
+                    userId: findResult.internalData?.userId || findResult.profileId,
+                    appId: findResult.appId,
+                    profileId: findResult.profileId
+                }
             })
 
             return structuredReturn(

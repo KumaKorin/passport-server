@@ -268,10 +268,9 @@ export const rotateSession = async (sessionToken: string) => {
 
         if (sessionData.isRotate) {
             // 审计操作
-            AuditService.recordAudit({
-                action: 'system.dangerousRequest.rotateSessionRepeatedly',
-                details: { userId: sessionData.userId },
-                userId: sessionData.userId
+            AuditService.recordSecurityLog({
+                action: 'security.dangerouslyRequest.rotateSessionRepeatedly',
+                details: { userId: sessionData.userId }
             })
 
             // 轮换过的 Session 不允许再次轮换，使用 Guard 计数操作

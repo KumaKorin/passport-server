@@ -8,9 +8,11 @@ import { verifyPasswd } from '@service/auth.service'
 import { isEmailCanSend, sendEmail, sendOTPEmail, verifyOTP } from '@service/mailer.service'
 import { PassportGuard } from '@service/passportguard.service'
 import { checkPasswd } from '@service/passwd.service'
+import { findProfile } from '@service/profile.service'
 import { createSession } from '@service/session.service'
 import { findTicket, updateTicketData } from '@service/ticket.service'
-import { createUser } from '@service/user.service'
+import { recordUserLastLogin } from '@service/user.service'
+import { createUser, findUser } from '@service/user.service'
 import emailTemplates from '@template/mailTemplates'
 import { objectToSnakeCase, omitDeepKeys, structuredReturn } from '@util/common.util'
 import { serviceErrorHandler } from '@util/errorHandler'
@@ -51,64 +53,73 @@ export const processUserRegister = async (userData: UserRegistrationData, OTP?: 
             const sendResult = await sendOTPEmail(userData.email, 'user.register.OTP', 10, 3)
             if (!sendResult.status) return structuredReturn(false, sendResult.code, sendResult.message)
 
-            return structuredReturn(true, 200, 'OTP sent successfully. Please check your email.')
+            return structuredReturn(true, 200, 'OTP sent successfully. Please check your email.', { sentOTP: true })
         }
 
-        if (OTP) {
-            const verifyResult = await verifyOTP(userData.email, 'user.register.OTP', OTP)
-            if (!verifyResult.status) return structuredReturn(false, verifyResult.code, verifyResult.message)
+        const verifyResult = await verifyOTP(userData.email, 'user.register.OTP', OTP)
+        if (!verifyResult.status) return structuredReturn(false, verifyResult.code, verifyResult.message)
 
-            // 验证是否在短时间内注册大量账户
-            const guardDecision = await PassportGuard.evaluateAction('user.register.attempt')
-            if (!guardDecision.allowed)
-                return structuredReturn(false, 429, 'Too many registration attempts. Please try again later.')
+        // 验证是否在短时间内注册大量账户
+        const guardDecision = await PassportGuard.evaluateAction('user.register.attempt')
+        if (!guardDecision.allowed)
+            return structuredReturn(false, 429, 'Too many registration attempts. Please try again later.')
 
-            const registrationResult = await createUser(userData)
-            if (!registrationResult.status || !registrationResult.data) {
-                AuditService.recordAudit({
-                    action: 'user.account.register.failed',
-                    details: { identifier: userData.email, errorReason: registrationResult.message || 'Unknown error' }
-                })
-
-                return structuredReturn(
-                    false,
-                    registrationResult.code || 500,
-                    registrationResult.message || 'Failed to register user'
-                )
-            }
-            logger.info('processor/auth', 'User registered successfully', { userId: registrationResult.data.id })
-
-            const structuredUserData = {
-                id: registrationResult.data.id,
-                email: registrationResult.data.email,
-                username: registrationResult.data.username,
-                globalRole: registrationResult.data.globalRole,
-                createdAt: registrationResult.data.createdAt,
-                updatedAt: registrationResult.data.updatedAt,
-                lastLoginAt: registrationResult.data.lastLoginAt
-            }
-
+        const registrationResult = await createUser(userData)
+        if (!registrationResult.status || !registrationResult.data) {
             AuditService.recordAudit({
-                action: 'user.account.register.success',
-                userId: registrationResult.data.id,
-                details: {
-                    userId: registrationResult.data.id
-                }
+                action: 'user.account.register.failed',
+                details: { identifier: userData.email, errorReason: registrationResult.message || 'Unknown error' }
             })
 
-            const sendWelcome = await sendEmail(
-                userData.email,
-                '[MIAOMC] 欢迎加入 MIAOMC！',
-                emailTemplates.welcomeEmail({ username: registrationResult.data.username })
+            return structuredReturn(
+                false,
+                registrationResult.code || 500,
+                registrationResult.message || 'Failed to register user'
             )
-            if (!sendWelcome.status)
-                logger.warn('processor/auth', 'Failed to send welcome email after registration', {
-                    userId: registrationResult.data.id
-                })
-
-            const toSnakeCase = objectToSnakeCase(structuredUserData)
-            return structuredReturn(true, 201, 'User registered successfully', { user: toSnakeCase })
         }
+        logger.info('processor/auth', 'User registered successfully', { userId: registrationResult.data.id })
+
+        const structuredUserData = {
+            id: registrationResult.data.id,
+            email: registrationResult.data.email,
+            username: registrationResult.data.username,
+            globalRole: registrationResult.data.globalRole,
+            createdAt: registrationResult.data.createdAt,
+            updatedAt: registrationResult.data.updatedAt,
+            lastLoginAt: registrationResult.data.lastLoginAt
+        }
+
+        AuditService.recordAudit({
+            action: 'user.account.register.success',
+            userId: registrationResult.data.id,
+            details: {
+                userId: registrationResult.data.id
+            }
+        })
+
+        const sendWelcome = await sendEmail(
+            userData.email,
+            '[MIAOMC] 欢迎加入 MIAOMC！',
+            emailTemplates.welcomeEmail({ username: registrationResult.data.username })
+        )
+        if (!sendWelcome.status)
+            logger.warn('processor/auth', 'Failed to send welcome email after registration', {
+                userId: registrationResult.data.id
+            })
+
+        // 生成用户 Session
+        const sessionResult = await createSession('id', registrationResult.data.id, true)
+        if (!sessionResult.status || !sessionResult.data)
+            logger.warn('processor/auth', 'Failed to create session after registration', {
+                userId: registrationResult.data.id,
+                errorReason: sessionResult.message || 'Unknown error'
+            })
+
+        const toSnakeCase = objectToSnakeCase(structuredUserData)
+        return structuredReturn(true, 201, 'User registered successfully', {
+            user: toSnakeCase,
+            session: sessionResult.data
+        })
     } catch (error) {
         AuditService.recordAudit({
             action: 'user.account.register.failed',
@@ -152,7 +163,20 @@ export const processUserLogin = async (identifier: 'email' | 'username', value: 
         if (!guardDecision.allowed)
             return structuredReturn(false, 429, 'Too many login attempts. Please try again later.')
 
-        const sessionResult = await createSession(identifier, value, true)
+        const findUserResult = await findUser(identifier, value)
+        if (!findUserResult.status || !findUserResult.data) {
+            AuditService.recordAudit({
+                action: 'user.account.login.failed',
+                details: {
+                    identifier: `${identifier}:${value}`,
+                    errorReason: findUserResult.message || 'User not found'
+                }
+            })
+            return structuredReturn(false, 404, 'User not found')
+        }
+        const userData = findUserResult.data
+
+        const sessionResult = await createSession('id', userData.id, true)
         if (!sessionResult.status || !sessionResult.data) {
             AuditService.recordAudit({
                 action: 'user.account.login.failed',
@@ -168,18 +192,41 @@ export const processUserLogin = async (identifier: 'email' | 'username', value: 
             )
         }
 
+        void recordUserLastLogin(userData.id)
         return structuredReturn(true, 200, 'User logged in successfully', sessionResult.data)
     } catch (error) {
         return serviceErrorHandler(error, 'processor/auth', 'Error processing user login')
     }
 }
 
-export const processProfileSelect = async (profileId: string, appId: string, ticket: string) => {
+export const processProfileSelect = async (userId: string, profileId: string, ticket: string) => {
     logger.debug('processor/auth', 'Processing profile selection', { profileId })
+
+    let appId: string | undefined = undefined
     try {
         const ticketData = await findTicket(ticket)
         if (!ticketData.status || !ticketData.data)
             return structuredReturn(false, ticketData.code || 400, ticketData.message || 'Invalid ticket')
+
+        appId = ticketData.data.appId
+
+        const profileData = await findProfile(profileId)
+        if (!profileData.status || !profileData.data)
+            return structuredReturn(false, profileData.code || 404, profileData.message || 'Profile not found')
+
+        if (profileData.data.userId !== userId) {
+            // 攻击行为：尝试选择不属于自己的 Profile
+            AuditService.recordSecurityLog({
+                action: 'security.dangerouslyRequest.selectProfileThatNotBelongToUser',
+                details: {
+                    userId,
+                    profileId,
+                    appId
+                }
+            })
+            PassportGuard.count('user.profile.selectThatNotBelongToUser')
+            return structuredReturn(false, 403, 'This profile does not belong to the user')
+        }
 
         // 这里不做 Guard 评估了，毕竟已经登录了，选个配置文件而已，过于严格反而不好
         const isProfileAllowed = isProfileAuthorizedThisApp(profileId, appId)
@@ -191,7 +238,7 @@ export const processProfileSelect = async (profileId: string, appId: string, tic
                     appId,
                     errorReason: 'Profile not authorized for this app'
                 },
-                userId: ticketData.data.userId,
+                userId,
                 profileId: profileId
             })
             return structuredReturn(false, 403, 'This profile is not authorized to use this app')
@@ -236,13 +283,13 @@ export const processProfileSelect = async (profileId: string, appId: string, tic
             userId: itData.userId,
             profileId: itData.profileId
         })
-        return structuredReturn(true, 200, 'Profile selected successfully')
+        return structuredReturn(true, 200, 'Profile selected successfully', { redirect: ticketData.data.redirectUrl })
     } catch (error) {
         AuditService.recordAudit({
             action: 'client.introspect.generate.failed',
             details: {
                 profileId,
-                appId,
+                appId: appId || 'unknown',
                 errorReason: error instanceof Error ? error.message : 'Unknown error'
             }
         })

@@ -1,390 +1,198 @@
-import {
-    processReadCurrent,
-    processUserLogin,
-    processUserRegister,
-    processUserUpdate
-} from '@processor/auth.legacy.processor'
-import { processProfileSelect } from '@processor/auth.legacy.processor'
-import { ProfileSelectRequest, UserLogin, UserLogout, UserRegistration, UserSettings } from '@schema/auth.schema'
-import { AuditService } from '@service/audit.service'
+import { processProfileSelect, processUserLogin, processUserRegister } from '@processor/auth.processor'
+import { ProfileSelectRequest, UserLogin, UserLogout, UserRegistration } from '@schema/auth.schema'
+import { revokeAllIntrospectsForUser } from '@service/introspect.service'
 import { checkPasswd } from '@service/passwd.service'
-import { findPlayerByUser } from '@service/player.legacy.service'
-import { revokeAllSession, revokeSessionToken } from '@service/session.legacy.service'
-import { findTicket } from '@service/ticket.service'
-import { isUserEmailRegistered, updateUserLastLogin } from '@service/user.legacy.service'
-import { isEmail, objectToSnakeCase, structuredResponse } from '@util/common.util'
-import { setSecureCookie, SetSecureCookieConfig } from '@util/cookie.util'
+import { findProfileListByUser } from '@service/profile.service'
+import { revokeAllSessionsForUser, revokeSession } from '@service/session.service'
+import { isEmail, omitDeepKeys, structuredResponse } from '@util/common.util'
+import { clearSecureCookie, setSecureCookie, SetSecureCookieConfig } from '@util/cookie.util'
+import { controllerErrorHandler } from '@util/errorHandler'
 import { logger } from '@util/logger.util'
 import { FastifyReply, FastifyRequest } from 'fastify'
 
-export const registrationRequestsHandler = async (
-    req: FastifyRequest<{ Body: UserRegistration }>,
-    reply: FastifyReply
-) => {
-    logger.debug('controller/auth', 'Received user registration request')
+export const registrationHandler = async (req: FastifyRequest<{ Body: UserRegistration }>, reply: FastifyReply) => {
+    logger.debug('controller/auth', 'User registration handler triggered', { url: req.url, method: req.method })
+
+    const { email, password, username } = req.body.data
+    const { OTP } = req.body
+
+    if (!email || !password)
+        return reply.status(400).send(structuredResponse(false, 400, 'Email and password are required'))
+
     try {
-        const emailExistsCheck = await isUserEmailRegistered(req.body.data.email)
+        // 检查用户邮箱是否正确
+        const emailCheck = isEmail(email)
+        if (!emailCheck.status) return reply.status(400).send(structuredResponse(false, 400, 'Invalid email format'))
 
-        if (!emailExistsCheck.status || emailExistsCheck.data?.registered) {
-            logger.debug('controller/auth', 'Registration suppressed for existing/unknown email')
-            await AuditService.recordAudit({
-                action: 'user_registration_failed',
-                details: { email: req.body.data.email },
-                ipAddress: req.ip,
-                userAgent: req.headers['user-agent'] || 'unknown'
-            })
-            // 为了安全考虑，不暴露邮箱已注册的事实，直接返回注册成功的消息
-            return reply.status(200).send(structuredResponse(true, 200, 'message.auth.registration.initiated'))
-        }
-
-        const { username, email, password } = req.body.data
-        if (!email || !password)
-            return reply.status(400).send(structuredResponse(false, 400, 'message.auth.registration.missing_fields'))
-
-        if (!(await checkPasswd(password)).status)
-            return reply.status(400).send(structuredResponse(false, 400, 'message.auth.registration.invalid_password'))
-
-        if (!req.body.OTP) {
-            const result = await processUserRegister(req.body.data)
-            if (!result.status)
-                return reply
-                    .status(400)
-                    .send(structuredResponse(false, 400, result.message || 'message.auth.registration.failed'))
-
-            await AuditService.recordAudit({
-                action: 'user_registration_initiated',
-                details: { username, email },
-                ipAddress: req.ip,
-                userAgent: req.headers['user-agent'] || 'unknown'
-            })
-            return reply.status(200).send(structuredResponse(true, 200, 'message.auth.registration.initiated'))
-        }
-
-        const result = await processUserRegister(req.body.data, req.body.OTP)
-        if (!result.status || !result.data)
+        // 实际上 processor 也会处理这个检查，但是此处遵循 failed fast 原则，尽早返回错误信息
+        const passwdCheckResult = await checkPasswd(password)
+        if (!passwdCheckResult.status)
             return reply
                 .status(400)
-                .send(
-                    structuredResponse(
-                        false,
-                        400,
-                        result.message || 'message.auth.registration.otp_verification_failed'
-                    )
-                )
+                .send(structuredResponse(false, 400, passwdCheckResult.message || 'Invalid password'))
 
-        await AuditService.recordAudit({
-            action: 'user_registration_successful',
-            details: { username, email },
-            ipAddress: req.ip,
-            userAgent: req.headers['user-agent'] || 'unknown'
-        })
+        const createResult = await processUserRegister({ email, password, username }, OTP)
+        if (!createResult.status || !createResult.data)
+            return reply.status(500).send(structuredResponse(false, 500, 'Failed to register user'))
 
-        return reply.status(200).send(structuredResponse(true, 200, 'message.auth.registration.success'))
-    } catch (error) {
-        logger.error('controller/auth', 'Error processing user registration request', error)
-        return reply.status(500).send(structuredResponse(false, 500, 'error.internal_server_error'))
-    }
-}
-
-export const loginRequestHandler = async (req: FastifyRequest<{ Body: UserLogin }>, reply: FastifyReply) => {
-    logger.debug('controller/auth', 'Received user login request', {
-        body: { ...req.body, password: 'qwqawa' }
-    })
-    try {
-        const { identifier, password } = req.body
-        if (!identifier || !password)
-            return reply.status(400).send(structuredResponse(false, 400, 'message.auth.login.missing_fields'))
-
-        const isEmailFlag = isEmail(identifier).status
-
-        const result = await processUserLogin(isEmailFlag ? 'email' : 'username', identifier, password)
-        if (!result.status) {
-            await AuditService.recordAudit({
-                action: 'user_login_failed',
-                details: { identifier },
-                ipAddress: req.ip,
-                userAgent: req.headers['user-agent'] || 'unknown'
-            })
-            return reply.status(400).send(structuredResponse(false, 400, 'message.auth.login.invalid_credentials'))
-        }
-
-        await AuditService.recordAudit({
-            action: 'user_login_successful',
-            details: { identifier },
-            ipAddress: req.ip,
-            userAgent: req.headers['user-agent'] || 'unknown'
-        })
-
-        const { sessionToken, ...safeSession } = result.data!.session || {}
-
-        await updateUserLastLogin(result.data!.user.uid)
-
-        const cookieOptions: SetSecureCookieConfig = {
-            name: 'passport-session',
-            value: sessionToken,
-            options: {
-                signed: true,
-                httpOnly: true
-            }
-        }
-
-        setSecureCookie(reply, cookieOptions)
-        const safeReturn = { user: result.data!.user, session: safeSession }
-        const toSnakeCase = objectToSnakeCase(safeReturn)
-
-        return reply.status(200).send(structuredResponse(true, 200, 'message.auth.login.success', toSnakeCase))
-    } catch (error) {
-        logger.error('controller/auth', 'Error processing user login request', error)
-        return reply.status(500).send(structuredResponse(false, 500, 'error.internal_server_error'))
-    }
-}
-
-export const logoutRequestHandler = async (req: FastifyRequest<{ Body?: UserLogout }>, reply: FastifyReply) => {
-    logger.debug('controller/auth', 'Received user logout request')
-    try {
-        if (!req.session?.token) {
-            await AuditService.recordAudit({
-                action: 'user_logout_failed',
-                details: { reason: 'not_logged_in' },
-                ipAddress: req.ip,
-                userAgent: req.headers['user-agent'] || 'unknown'
-            })
-            return reply.status(400).send(structuredResponse(false, 400, 'message.auth.logout.not_logged_in'))
-        }
-
-        if (!req.body) {
-            const destroySingleResult = await revokeSessionToken(req.session.token)
-            if (!destroySingleResult.status) {
-                await AuditService.recordAudit({
-                    action: 'user_logout_failed',
-                    details: { reason: 'revoke_session_failed', logoutAll: false },
-                    ipAddress: req.ip,
-                    userAgent: req.headers['user-agent'] || 'unknown',
-                    userId: req.session?.data.user_id
+        // 如果处理结果包含 sentOTP 字段，说明已经发送了 OTP 邮件，此时直接返回提示信息即可，无需继续设置 session 或返回用户信息
+        if ('sentOTP' in createResult.data && createResult.data.sentOTP) {
+            return reply.status(200).send(
+                structuredResponse(true, 200, 'OTP sent successfully. Please check your email.', {
+                    sentOTP: true
                 })
-                return reply.status(500).send(structuredResponse(false, 500, 'message.auth.logout.failed'))
-            }
-
-            await AuditService.recordAudit({
-                action: 'user_logout_successful',
-                details: { logoutAll: false },
-                ipAddress: req.ip,
-                userAgent: req.headers['user-agent'] || 'unknown',
-                userId: req.session?.data.user_id
-            })
-
-            return reply
-                .status(200)
-                .send(structuredResponse(true, 200, 'message.auth.logout.success', { logout_all: false }))
+            )
         }
 
-        const token = req.session.token
-        const { includeCurrent, logoutAll } = req.body
+        // 如果处理结果包含 session 字段，说明用户已经注册成功并且登录了，此时设置 session cookie
+        let sessionData: SetSecureCookieConfig | undefined = undefined
+        if ('session' in createResult.data && createResult.data.session)
+            sessionData = {
+                name: 'passport-session',
+                value: createResult.data.session.token
+            } satisfies SetSecureCookieConfig
+        if (sessionData) setSecureCookie(reply, sessionData)
 
-        let destroyResult
-        if (logoutAll) {
-            destroyResult = await revokeAllSession(includeCurrent || false, token)
-        } else {
-            destroyResult = await revokeSessionToken(token)
+        // 如果处理结果包含 user 字段，说明用户注册成功，此时返回用户信息
+        if ('user' in createResult.data && createResult.data.user) {
+            return reply.status(200).send(
+                structuredResponse(true, 200, 'User registered successfully', {
+                    userId: createResult.data.user.id,
+                    username: createResult.data.user.username,
+                    email: createResult.data.user.email
+                })
+            )
         }
 
-        if (!destroyResult.status) {
-            await AuditService.recordAudit({
-                action: 'user_logout_failed',
-                details: { reason: 'revoke_session_failed', logoutAll: logoutAll || false },
-                ipAddress: req.ip,
-                userAgent: req.headers['user-agent'] || 'unknown',
-                userId: req.session?.data.user_id
-            })
-            return reply.status(500).send(structuredResponse(false, 500, 'message.auth.logout.failed'))
-        }
-
-        await AuditService.recordAudit({
-            action: 'user_logout_successful',
-            details: { logoutAll: logoutAll || false, includeCurrent: includeCurrent || false },
-            ipAddress: req.ip,
-            userAgent: req.headers['user-agent'] || 'unknown',
-            userId: req.session?.data.user_id
-        })
-
-        return reply
-            .status(200)
-            .send(structuredResponse(true, 200, 'message.auth.logout.success', { logout_all: logoutAll || false }))
+        return reply.status(500).send(structuredResponse(false, 500, 'Unexpected result from registration process'))
     } catch (error) {
-        logger.error('controller/auth', 'Error when processing user logout request', error)
-        return reply.status(500).send(structuredResponse(false, 500, 'error.internal_server_error'))
+        return controllerErrorHandler(error, 'controller/auth', 'Error processing user registration', reply)
     }
 }
 
-export const fetchUserProfilesHandler = async (req: FastifyRequest, reply: FastifyReply) => {
-    logger.debug('controller/auth', 'Received fetch user profiles request')
-    if (!req.session?.data.user_id)
-        return reply.status(400).send(structuredResponse(false, 400, 'message.auth.profile.unauthorized'))
-    try {
-        const userId = req.session?.data.user_id
-        if (!userId) return reply.status(400).send(structuredResponse(false, 400, 'message.auth.profile.unauthorized'))
+export const loginHandler = async (req: FastifyRequest<{ Body: UserLogin }>, reply: FastifyReply) => {
+    logger.debug('controller/auth', 'Login handler triggered', { url: req.url, method: req.method })
 
-        const readResult = await findPlayerByUser(userId)
-        if (readResult.code === 404)
-            return reply.status(400).send(structuredResponse(false, 400, 'message.auth.profile.no_profiles_found'))
-
-        if (!readResult.status)
-            return reply.status(500).send(structuredResponse(false, 500, 'message.auth.profile.fetch_failed'))
-
-        return reply.status(200).send(structuredResponse(true, 200, 'message.auth.profile.fetched', readResult.data))
-    } catch (error) {
-        logger.error('controller/auth', 'Error processing fetch user profiles request', error)
-        return reply.status(500).send(structuredResponse(false, 500, 'error.internal_server_error'))
-    }
-}
-
-export const profileSelectHandler = async (
-    req: FastifyRequest<{ Body: ProfileSelectRequest; Querystring: { ticket: string } }>,
-    reply: FastifyReply
-) => {
-    logger.debug('controller/auth', 'Received profile selection request', { body: req.body })
-    if (!req.session?.data.user_id)
-        return reply.status(400).send(structuredResponse(false, 400, 'message.auth.profile.unauthorized'))
-    if (!req.query.ticket || !req.body.profile_id)
-        return reply.status(400).send(structuredResponse(false, 400, 'message.auth.profile.missing_fields'))
-
-    const { profile_id: profileId } = req.body
-    const { ticket } = req.query
+    const { identifier, password } = req.body
+    if (!identifier || !password)
+        return reply.status(400).send(structuredResponse(false, 400, 'Identifier and password are required'))
 
     try {
-        const ticketInfo = await findTicket(ticket)
-        if (!ticketInfo.status || !ticketInfo.data)
-            return reply.status(400).send(structuredResponse(false, 400, 'message.auth.profile.invalid_ticket'))
+        const isEmailIdentifier = isEmail(identifier).status
+        const identifierType = isEmailIdentifier ? 'email' : 'username'
 
-        if (ticketInfo.data.user_id !== req.session?.data.user_id)
-            return reply.status(400).send(structuredResponse(false, 400, 'message.auth.profile.ticket_mismatch'))
+        const loginResult = await processUserLogin(identifierType, identifier, password)
+        if (!loginResult.status || !loginResult.data)
+            return reply.status(401).send(structuredResponse(false, 401, 'Invalid credentials'))
+        const { token, expiredAt } = loginResult.data
 
-        const processResult = await processProfileSelect(profileId, ticket, req.session.token)
-        if (!processResult.status) {
-            await AuditService.recordAudit({
-                action: 'auth_profile_select_failed',
-                details: { reason: processResult.message || 'process_profile_select_failed', profileId, ticket },
-                ipAddress: req.ip,
-                userAgent: req.headers['user-agent'] || 'unknown',
-                userId: req.session?.data.user_id,
-                playerId: profileId
-            })
-            return reply.code(500).send(structuredResponse(false, 500, 'error.internal_server_error'))
+        // 设置 session cookie
+        const sessionCookieConfig: SetSecureCookieConfig = {
+            name: 'passport-session',
+            value: token
         }
-
-        const redirect = ticketInfo.data.redirect_url || undefined
-        const code = redirect ? 300 : 200
-        const data = redirect ? { redirect_to: redirect } : undefined
-
-        const profileCookieOptions: SetSecureCookieConfig = {
-            name: 'miaomc-global-profile',
-            value: profileId,
-            options: {
-                httpOnly: false
-            }
-        }
-
-        setSecureCookie(reply, profileCookieOptions)
-
-        await AuditService.recordAudit({
-            action: 'auth_profile_select_success',
-            details: { profileId, ticket, redirect },
-            ipAddress: req.ip,
-            userAgent: req.headers['user-agent'] || 'unknown',
-            userId: req.session?.data.user_id,
-            playerId: profileId
-        })
-
-        return reply
-            .status(code)
-            .send(structuredResponse(true, code, 'message.auth.profile.selected_successfully', data))
-    } catch (error) {
-        logger.error('controller/auth', 'Error processing profile selection request', error)
-        return reply.status(500).send(structuredResponse(false, 500, 'error.internal_server_error'))
-    }
-}
-
-export const fetchCurrentUserHandler = async (req: FastifyRequest, reply: FastifyReply) => {
-    logger.debug('controller/auth', 'Received fetch current user request')
-
-    try {
-        if (!req.session?.data.user_id)
-            return reply.status(400).send(structuredResponse(false, 400, 'message.auth.profile.unauthorized'))
-
-        const processResult = await processReadCurrent(req.session.data)
-        if (!processResult.status || !processResult.data)
-            return reply.status(500).send(structuredResponse(false, 500, 'message.auth.current_user_fetch_failed'))
-
-        return reply
-            .status(200)
-            .send(structuredResponse(true, 200, 'message.auth.current_user_fetched', processResult.data))
-    } catch (error) {
-        logger.error('controller/auth', 'Error processing fetch current user request', error)
-        return reply.status(500).send(structuredResponse(false, 500, 'error.internal_server_error'))
-    }
-}
-
-export const checkCurrentSessionHandler = async (req: FastifyRequest, reply: FastifyReply) => {
-    logger.debug('controller/auth', 'Received check current session request')
-    try {
-        if (!req.session?.data.user_id)
-            return reply.status(200).send(structuredResponse(false, 200, 'message.auth.profile.unauthorized'))
+        setSecureCookie(reply, sessionCookieConfig)
 
         return reply.status(200).send(
-            structuredResponse(true, 200, 'message.auth.session.valid', {
-                user_id: req.session.data.user_id,
-                is_primary: req.session.data.is_primary
+            structuredResponse(true, 200, 'User logged in successfully', {
+                expired_at: expiredAt
             })
         )
     } catch (error) {
-        logger.error('controller/auth', 'Error processing check current session request', error)
-        return reply.status(500).send(structuredResponse(false, 500, 'error.internal_server_error'))
+        return controllerErrorHandler(error, 'controller/auth', 'Error processing user login', reply)
     }
 }
 
-export const userSettingsHandler = async (req: FastifyRequest<{ Body: UserSettings }>, reply: FastifyReply) => {
-    logger.debug('controller/auth', 'Received user settings update request')
-    if (!req.session?.data)
-        return reply.status(400).send(structuredResponse(false, 400, 'message.auth.profile.unauthorized'))
+export const logoutHandler = async (req: FastifyRequest<{ Body?: UserLogout }>, reply: FastifyReply) => {
+    logger.debug('controller/auth', 'Logout handler triggered', { url: req.url, method: req.method })
+
+    const { all } = req.body || {}
     try {
-        const updatePayload = req.body.updates ?? {}
-        const userId = req.session.data.user_id
+        if (!req.session || !req.session.data.userId)
+            return reply.status(401).send(structuredResponse(false, 401, 'User is not logged in'))
 
-        const updateResult = await processUserUpdate(userId, updatePayload, req.body.credentials)
+        if (all) {
+            const [revokeSessionResult, revokeIntrospectResult] = await Promise.all([
+                revokeAllIntrospectsForUser(req.session.data.userId),
+                revokeAllSessionsForUser(req.session.data.userId)
+            ])
 
-        if (!updateResult.status) {
-            await AuditService.recordAudit({
-                action: 'user_settings_update_failed',
-                details: { reason: updateResult.message || 'user_settings_update_failed', updates: req.body.updates },
-                ipAddress: req.ip,
-                userAgent: req.headers['user-agent'] || 'unknown',
-                userId
-            })
-            return reply
-                .status(400)
-                .send(structuredResponse(false, 400, updateResult.message || 'error.internal_server_error'))
+            if (!revokeSessionResult.status || !revokeIntrospectResult.status)
+                return reply
+                    .status(500)
+                    .send(structuredResponse(false, 500, 'Error revoking user sessions and introspect tokens'))
+            clearSecureCookie(reply, { name: 'passport-session' })
+        } else {
+            const revokeSessionResult = await revokeSession(req.session.token)
+            if (!revokeSessionResult.status)
+                return reply.status(500).send(structuredResponse(false, 500, 'Error revoking user session'))
+            clearSecureCookie(reply, { name: 'passport-session' })
         }
 
-        await AuditService.recordAudit({
-            action: 'user_settings_update_success',
-            details: { updates: req.body.updates },
-            ipAddress: req.ip,
-            userAgent: req.headers['user-agent'] || 'unknown',
-            userId
-        })
+        return reply.status(200).send(structuredResponse(true, 200, 'User logged out successfully', { all }))
+    } catch (error) {
+        return controllerErrorHandler(error, 'controller/auth', 'Error processing user logout', reply)
+    }
+}
+
+export const fetchUserProfileListHandler = async (req: FastifyRequest, reply: FastifyReply) => {
+    logger.debug('controller/auth', 'Fetch user profile list handler triggered', { url: req.url, method: req.method })
+
+    const { userId } = req.session?.data || {}
+
+    if (!req.session || !userId) return reply.status(401).send(structuredResponse(false, 401, 'Unauthorized Request'))
+
+    try {
+        const readResult = await findProfileListByUser(userId)
+        if (!readResult.status || !readResult.data)
+            return reply.status(500).send(structuredResponse(false, 500, 'Failed to fetch user profile list'))
+
+        const safeProfiles = omitDeepKeys(readResult.data, ['deletedAt'])
 
         return reply
             .status(200)
-            .send(
-                structuredResponse(
-                    true,
-                    200,
-                    updateResult.message || 'message.auth.user_settings_updated',
-                    updateResult.data
-                )
-            )
+            .send(structuredResponse(true, 200, 'User profile list fetched successfully', safeProfiles))
     } catch (error) {
-        logger.error('controller/auth', 'Error processing user settings update request', error)
-        return reply.status(500).send(structuredResponse(false, 500, 'error.internal_server_error'))
+        return controllerErrorHandler(error, 'controller/auth', 'Error fetching user profile list', reply)
     }
 }
+
+export const selectProfileHandler = async (
+    req: FastifyRequest<{ Body?: ProfileSelectRequest }>,
+    reply: FastifyReply
+) => {
+    logger.debug('controller/auth', 'Select profile handler triggered', { url: req.url, method: req.method })
+
+    const { ticket, profile_id } = req.body || {}
+
+    // 检查凭据完整性：没有 Session 不允许消费 Ticket，防止未登录用户滥用 Ticket 进行 Profile 选择
+    const userId = req.session?.data?.userId
+    if (!ticket || !profile_id) return reply.status(400).send(structuredResponse(false, 400, 'Missing required fields'))
+    if (!userId) return reply.status(401).send(structuredResponse(false, 401, 'Unauthorized Request'))
+
+    try {
+        const selectResult = await processProfileSelect(userId, profile_id, ticket)
+        if (!selectResult.status || !selectResult.data)
+            return reply
+                .status(selectResult.code || 500)
+                .send(
+                    structuredResponse(
+                        false,
+                        500,
+                        selectResult.message || 'Failed to select profile',
+                        selectResult.data
+                    )
+                )
+
+        // 返回包含重定向 URL 的 JSON 响应，交由前端执行跳转
+        return reply.status(200).send(
+            structuredResponse(true, 200, 'Profile selected successfully', {
+                redirect: selectResult.data.redirect
+            })
+        )
+    } catch (error) {
+        return controllerErrorHandler(error, 'controller/auth', 'Error processing profile selection', reply)
+    }
+}
+
+//TODO: 剩下 checkCurrent、fetchCurrent、userSetting 没有实现了

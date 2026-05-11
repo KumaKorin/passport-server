@@ -192,10 +192,6 @@ interface CommonAuditActionTypes {
                 }
             }
         }
-        dangerousRequest: {
-            rotateSessionRepeatedly: Detail<{ userId: string }>
-            rotateIntrospectRepeatedly: Detail<{ userId: string }>
-        }
     }
 }
 
@@ -276,9 +272,19 @@ export interface SecurityAuditActionTypes {
                 }
             }
         }
+        dangerouslyRequest: {
+            rotateSessionRepeatedly: Detail<{ userId: string }>
+            rotateIntrospectRepeatedly: Detail<{ userId: string; appId: string; profileId: string }>
+            selectProfileThatNotBelongToUser: Detail<{
+                userId: string
+                profileId: string
+                appId: string
+            }>
+        }
     }
 }
 
+// 类型体操
 type IsLeaf<T> = T extends { _passportIsDetail: true } ? true : false
 
 type Leaves<T, Prefix extends string = ''> = {

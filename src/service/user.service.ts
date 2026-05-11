@@ -21,7 +21,7 @@ import { serviceErrorHandler } from '@util/errorHandler'
 import { logger } from '@util/logger.util'
 import { generateUsername } from '@util/user.util'
 
-export const createUser = async (userData: UserRegistrationData) => {
+export const createUser = async (userData: UserRegistrationData, OTP?: string) => {
     logger.debug('service/user', 'Creating user', { email: userData.email, username: userData.username })
 
     const { password, email } = userData
@@ -303,5 +303,24 @@ export const suspendUser = async (userId: string, reason: string) => {
         return serviceErrorHandler(err, 'service/user', 'Error suspending user')
     } finally {
         await cache.unlock(lockKey)
+    }
+}
+
+export const recordUserLastLogin = async (userId: string) => {
+    logger.debug('service/user', 'Recording user last login time', { userId, timestamp: Date.now() })
+
+    try {
+        const timestamp = new Date()
+        const updateResult = await updateUser(userId, { lastLoginAt: timestamp })
+        if (!updateResult.status || !updateResult.data)
+            return structuredReturn(
+                false,
+                updateResult.code || 500,
+                updateResult.message || 'Failed to update user last login time'
+            )
+
+        return structuredReturn(true, 200, 'User last login time updated successfully', updateResult.data)
+    } catch (err) {
+        return serviceErrorHandler(err, 'service/user', 'Error editing user last login time')
     }
 }
