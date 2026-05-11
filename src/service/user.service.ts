@@ -21,7 +21,7 @@ import { serviceErrorHandler } from '@util/errorHandler'
 import { logger } from '@util/logger.util'
 import { generateUsername } from '@util/user.util'
 
-export const createUser = async (userData: UserRegistrationData, OTP?: string) => {
+export const createUser = async (userData: UserRegistrationData) => {
     logger.debug('service/user', 'Creating user', { email: userData.email, username: userData.username })
 
     const { password, email } = userData
