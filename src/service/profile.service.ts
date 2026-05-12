@@ -2,6 +2,7 @@ import { Profile } from '@generated/prisma/browser'
 import { cache } from '@repo/cache.repo'
 import { runInTransaction } from '@repo/index.repo'
 import { readPairwiseByProfile } from '@repo/pairwise.repo'
+import { readProfileByPlayerUUID } from '@repo/player.repo'
 import {
     deleteProfile,
     insertProfile,
@@ -335,5 +336,23 @@ export const checkPlayerBelongsToUser = async (userId: string, playerId: string)
         })
     } catch (err) {
         return serviceErrorHandler(err, 'service/profile', 'Error checking if player belongs to user')
+    }
+}
+
+export const findProfileByPlayerUUID = async (playerUUID: string) => {
+    logger.debug('service/profile', 'Finding profile by player', { playerId: playerUUID })
+
+    try {
+        const findResult = await readProfileByPlayerUUID(playerUUID)
+        if (!findResult.status)
+            return structuredReturn(
+                false,
+                findResult.code || 500,
+                findResult.message || 'Failed to find profile by player'
+            )
+
+        return structuredReturn(true, 200, 'Profile found by player', findResult.data)
+    } catch (err) {
+        return serviceErrorHandler(err, 'service/profile', 'Error finding profile by player')
     }
 }

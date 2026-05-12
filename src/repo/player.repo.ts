@@ -176,3 +176,25 @@ export const isPlayerExist = async (identifier: 'id' | 'uuid', value: string) =>
         return repoErrorHandler(error, 'repo/player', 'Error checking if player exists')
     }
 }
+
+export const readProfileByPlayerUUID = async (playerUUID: string) => {
+    logger.debug('repo/player', 'Reading profile by playerUUID', { playerUUID })
+    try {
+        const profile = await db.player.findUnique({
+            where: {
+                uuid: playerUUID
+            },
+            select: {
+                profile: true
+            }
+        })
+
+        if (!profile?.profile) {
+            return structuredReturn(true, 404, 'Profile not found')
+        }
+
+        return structuredReturn(true, 200, 'Profile found', { ...profile })
+    } catch (error) {
+        return repoErrorHandler(error, 'repo/player', 'Error reading profile by playerUUID')
+    }
+}

@@ -134,6 +134,13 @@ const actionPolicies = {
                 attempt: {
                     0: riskyLevel.NONE
                 }
+            },
+            // 传入了非本App 生成的 IntrospectToken，视为攻击行为
+            unmatchedAppId: {
+                2: riskyLevel.LOW,
+                3: riskyLevel.MEDIUM,
+                6: riskyLevel.HIGH,
+                12: riskyLevel.CRITICAL
             }
         }
     }

@@ -1,5 +1,5 @@
 import { Player } from '@generated/prisma/browser'
-import { processPlayerChangePrimary } from '@processor/player.processor'
+import { processPlayerChangePrimary } from '@processor/player.legacy.pendingToDelete.processor'
 import { AuditService } from '@service/audit.service'
 import { findPlayer, findPlayerByUser } from '@service/player.legacy.service'
 import { objectToSnakeCase, omitDeepKeys, structuredResponse } from '@util/common.util'

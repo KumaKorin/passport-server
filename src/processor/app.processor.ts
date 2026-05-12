@@ -1,6 +1,8 @@
 import { cache } from '@repo/cache.repo'
 import { TicketData } from '@schema/ticket.schema'
-import { findApp } from '@service/apps.service'
+import { findApp, isProfileAuthorizedThisApp } from '@service/apps.service'
+import { findIntrospect } from '@service/introspect.service'
+import { PassportGuard } from '@service/passportguard.service'
 import { findTicket, generateTicket, revokeTicket } from '@service/ticket.service'
 import { currentTimestamp, structuredReturn } from '@util/common.util'
 import { serviceErrorHandler } from '@util/errorHandler'
@@ -99,5 +101,40 @@ export const processAppTicketRedemption = async (ticket: string, appId: string) 
         return serviceErrorHandler(error, 'processor/app', 'Error redeeming app ticket')
     } finally {
         await cache.unlock(lockKey)
+    }
+}
+
+export const processAppIntrospectRedeem = async (itToken: string, appId: string) => {
+    logger.debug('processor/app', 'Redeeming app introspect token', { appId, itToken })
+
+    try {
+        const findIntrospectResult = await findIntrospect(itToken)
+        if (!findIntrospectResult.status || !findIntrospectResult.data) {
+            return structuredReturn(false, 500, 'Failed to fetch introspect data')
+        }
+
+        const introspectData = findIntrospectResult.data
+
+        // 检查 Introspect Token 和 App 是否匹配
+        if (introspectData.appId !== appId) {
+            // PassportGuard 记录攻击行为：传入了非本App 生成的 IntrospectToken
+            PassportGuard.count('app.introspect.unmatchedAppId')
+            return structuredReturn(false, 403, 'Introspect token does not match the app')
+        }
+
+        // 检查用户是否授权了当前 App
+        const isAuthorized = await isProfileAuthorizedThisApp(introspectData.profileId, appId)
+
+        if (!isAuthorized.data?.authorized) {
+            return structuredReturn(
+                false,
+                403,
+                'Profile is not authorized for the app or authorization has been revoked'
+            )
+        }
+
+        return structuredReturn(true, 200, 'Introspect token is valid', { introspectData })
+    } catch (error) {
+        return serviceErrorHandler(error, 'processor/app', 'Error redeeming app introspect token')
     }
 }

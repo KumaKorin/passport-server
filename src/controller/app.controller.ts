@@ -1,4 +1,8 @@
-import { processAppTicketInitialization, processAppTicketRedemption } from '@processor/app.processor'
+import {
+    processAppIntrospectRedeem,
+    processAppTicketInitialization,
+    processAppTicketRedemption
+} from '@processor/app.processor'
 import { AppInitializeTicketRequest, AppRedeemTicketRequest } from '@schema/app.schema'
 import { PassportGuard } from '@service/passportguard.service'
 import { structuredResponse } from '@util/common.util'
@@ -71,5 +75,34 @@ export const RedeemAppTicketHandler = async (
             .send(structuredResponse(true, 200, 'App ticket redeemed successfully', processResult.data))
     } catch (error) {
         return controllerErrorHandler(error, 'controller/app', 'Error redeeming app ticket', reply)
+    }
+}
+
+export const appIntrospectRedeemHandler = async (req: FastifyRequest, reply: FastifyReply) => {
+    logger.debug('controller/app', 'Introspecting app ticket', { url: req.url, method: req.method })
+
+    const { id: appId } = req.app!
+    const { token: itToken, data: itData } = req.introspect || {}
+
+    if (!appId || !itToken || !itData) {
+        PassportGuard.count('app.request.unauthorized')
+
+        return reply.status(403).send(structuredResponse(false, 403, 'Request Unauthorized!'))
+    }
+
+    try {
+        const processResult = await processAppIntrospectRedeem(itToken, appId)
+        if (!processResult.status || !processResult.data) {
+            return reply
+                .status(processResult.code || 500)
+                .send(structuredResponse(false, processResult.code || 500, processResult.message))
+        }
+
+        const { introspectData } = processResult.data
+
+        // 检查通过 返回 Introspect TokenData
+        return reply.status(200).send(structuredResponse(true, 200, 'Introspect token is valid', { introspectData }))
+    } catch (error) {
+        return controllerErrorHandler(error, 'controller/app', 'Error introspecting app ticket', reply)
     }
 }

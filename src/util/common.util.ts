@@ -2,6 +2,7 @@
 /* eslint-disable unused-imports/no-unused-vars */
 import { logger } from '@util/logger.util'
 import crypto, { randomInt } from 'crypto'
+import { number } from 'zod'
 
 /**
  * 验证并尝试解析一个字符串是否为合法的 JSON
@@ -179,11 +180,17 @@ type HTTPStatusCode =
     | 409
     | 410
     | 429
+    | 449
     | 500
     | 502
     | 503
 
-export const structuredResponse = <T>(status: boolean, code: HTTPStatusCode, msg: string, data: T | null = null) => {
+export const structuredResponse = <T>(
+    status: boolean,
+    code: HTTPStatusCode | number,
+    msg: string,
+    data: T | null = null
+) => {
     const ToSnakeCase = objectToSnakeCase(data)
     return { status, code, message: msg, data: ToSnakeCase }
 }

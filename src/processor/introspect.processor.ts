@@ -45,3 +45,5 @@ export const processIntrospectGeneration = async (profileId: string, appId: stri
         return serviceErrorHandler(error, 'processor/introspect', 'Error processing introspect token generation')
     }
 }
+
+// TODO：processIntrospectRead, processIntrospectRevoke, processIntrospectRotate, etc.

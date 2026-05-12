@@ -1,4 +1,4 @@
-import { processVerifierVerifyData } from '@processor/verifier.processor'
+import { processVerifierVerifyData } from '@processor/verifier.legacy.processor'
 import { VerifierActions } from '@schema/api/verifier/route.schema'
 import { VerifierConflictRequest, VerifierQuery } from '@schema/verifier.schema'
 import { AuditService } from '@service/audit.service'
