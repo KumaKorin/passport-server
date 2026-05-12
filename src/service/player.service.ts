@@ -1,7 +1,7 @@
 import { Player } from '@generated/prisma/client'
 import { cache } from '@repo/cache.repo'
 import { runInTransaction } from '@repo/index.repo'
-import { insertPlayer, readPlayer, readPlayerByProfile, updatePlayer } from '@repo/player.repo'
+import { insertPlayer, readPlayer, readPlayerByProfile, readPlayerWithProfile, updatePlayer } from '@repo/player.repo'
 import { readProfileByUser as readProfileByUser } from '@repo/profile.repo'
 import { AuditService } from '@service/audit.service'
 import { infoClient } from '@service/infoclient.service'
@@ -292,5 +292,29 @@ export const fixPlayerNameDuplicate = async (
             }
         })
         return serviceErrorHandler(err, 'service/player', 'Error fixing player name duplicates')
+    }
+}
+
+export const isPlayerAbleToBind = async (playerUUID: string) => {
+    logger.debug('service/player', 'Checking if player is able to bind', { playerUUID })
+
+    try {
+        const readResult = await readPlayerWithProfile('uuid', playerUUID)
+        if (!readResult.status) {
+            return structuredReturn(false, 500, 'Error reading player data')
+        }
+
+        const readData = readResult.data
+        let response = {
+            isExist: false,
+            ableToBind: false
+        }
+
+        if (readData) response.isExist = true
+        if (readData && !readData.profile) response.ableToBind = true
+
+        return structuredReturn(true, 200, 'Player bindability checked successfully', response)
+    } catch (err) {
+        return serviceErrorHandler(err, 'service/player', 'Error checking if player is able to bind')
     }
 }

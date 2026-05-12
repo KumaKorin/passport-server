@@ -86,8 +86,8 @@ export const readPlayerByPlayerName = async (playerName: string) => {
     }
 }
 
-export const readPlayerWithProfiles = async (identifier: 'id' | 'uuid', value: string) => {
-    logger.debug('repo/player', 'Reading player with profiles', { identifier, value })
+export const readPlayerWithProfile = async (identifier: 'id' | 'uuid', value: string) => {
+    logger.debug('repo/player', 'Reading player with profile', { identifier, value })
 
     try {
         const whereField = identifier === 'id' ? { id: value } : { uuid: value }
@@ -107,7 +107,7 @@ export const readPlayerWithProfiles = async (identifier: 'id' | 'uuid', value: s
             return structuredReturn(true, 404, 'Player not found')
         }
 
-        return structuredReturn(true, 200, 'Player with profiles found successfully', { player })
+        return structuredReturn(true, 200, 'Player with profiles found successfully', { ...player })
     } catch (error) {
         return repoErrorHandler(error, 'repo/player', 'Error reading player with profiles')
     }

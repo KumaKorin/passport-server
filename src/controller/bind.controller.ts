@@ -1,4 +1,4 @@
-import { processPlayerBind } from '@processor/bind.processor'
+import { processPlayerBind } from '@processor/bind.legacy.processor'
 import { PlayerBind, playerBindSchema } from '@schema/bind.schema'
 import { AuditService } from '@service/audit.service'
 import { objectToSnakeCase, omitDeepKeys, structuredResponse } from '@util/common.util'

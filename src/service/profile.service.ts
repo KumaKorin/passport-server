@@ -31,10 +31,10 @@ export const createProfile = async (userId: string, playerUUID: string, isPrimar
         if (!lockOperation) return structuredReturn(false, 429, 'Profile creation is already in progress. Please wait.')
 
         const insertResult = await insertProfile(userId, playerUUID, isPrimary)
-        if (!insertResult.status)
+        if (!insertResult.status || !insertResult.data)
             return structuredReturn(false, 500, insertResult.message || 'Failed to create profile')
 
-        return structuredReturn(true, 201, 'Profile created successfully', insertResult)
+        return structuredReturn(true, 201, 'Profile created successfully', insertResult.data)
     } catch (err) {
         return serviceErrorHandler(err, 'service/profile', 'Error creating profile')
     } finally {

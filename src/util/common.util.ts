@@ -2,7 +2,6 @@
 /* eslint-disable unused-imports/no-unused-vars */
 import { logger } from '@util/logger.util'
 import crypto, { randomInt } from 'crypto'
-import { object } from 'zod'
 
 /**
  * 验证并尝试解析一个字符串是否为合法的 JSON

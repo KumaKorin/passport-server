@@ -1,3 +1,4 @@
+import { readBindTokenData } from '@service/token.service'
 import { structuredReturn } from '@util/common.util'
 import { readSecureCookie } from '@util/cookie.util'
 import { logger } from '@util/logger.util'
@@ -9,9 +10,12 @@ export const bindHook = async (req: FastifyRequest, reply: FastifyReply) => {
 
     const bindToken = readSecureCookie(req, 'bind-session')
 
-    if (!bindToken) {
-        return reply.code(400).send(structuredReturn(false, 400, 'Bind token missing or invalid'))
-    }
+    if (!bindToken) return reply.code(400).send(structuredReturn(false, 400, 'Bind token missing or invalid'))
 
-    req.bind = { token: bindToken }
+    const readResult = await readBindTokenData(bindToken)
+
+    if (!readResult.status || !readResult.data)
+        return reply.code(400).send(structuredReturn(false, 400, 'Invalid or expired bind token'))
+
+    req.bind = { token: bindToken, data: readResult.data }
 }

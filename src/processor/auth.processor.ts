@@ -1,3 +1,4 @@
+import { Profile } from '@generated/prisma/client'
 import { processIntrospectGeneration } from '@processor/introspect.processor'
 import { cache } from '@repo/cache.repo'
 import { UserRegistrationData } from '@schema/auth.schema'
@@ -8,13 +9,13 @@ import { verifyPasswd } from '@service/auth.service'
 import { isEmailCanSend, sendEmail, sendOTPEmail, verifyOTP } from '@service/mailer.service'
 import { PassportGuard } from '@service/passportguard.service'
 import { checkPasswd } from '@service/passwd.service'
-import { findProfile } from '@service/profile.service'
-import { createSession } from '@service/session.service'
+import { findPrimaryProfileByUser, findProfile, findProfileListByUser } from '@service/profile.service'
+import { createSession, SessionData } from '@service/session.service'
 import { findTicket, updateTicketData } from '@service/ticket.service'
 import { recordUserLastLogin } from '@service/user.service'
 import { createUser, findUser } from '@service/user.service'
 import emailTemplates from '@template/mailTemplates'
-import { objectToSnakeCase, omitDeepKeys, structuredReturn } from '@util/common.util'
+import { omitDeepKeys, structuredReturn } from '@util/common.util'
 import { serviceErrorHandler } from '@util/errorHandler'
 import { logger } from '@util/logger.util'
 
@@ -115,9 +116,8 @@ export const processUserRegister = async (userData: UserRegistrationData, OTP?: 
                 errorReason: sessionResult.message || 'Unknown error'
             })
 
-        const toSnakeCase = objectToSnakeCase(structuredUserData)
         return structuredReturn(true, 201, 'User registered successfully', {
-            user: toSnakeCase,
+            user: structuredUserData,
             session: sessionResult.data
         })
     } catch (error) {
@@ -296,3 +296,55 @@ export const processProfileSelect = async (userId: string, profileId: string, ti
         return serviceErrorHandler(error, 'processor/auth', 'Error processing profile selection')
     }
 }
+
+export const processReadCurrent = async (sessionData: SessionData) => {
+    logger.debug('processor/auth', 'Processing read current session data', { userId: sessionData.userId })
+
+    try {
+        const userId = sessionData.userId
+
+        let finalData: { isPrimary: boolean } & ({ profiles: Profile[] } | { primaryProfile: Profile })
+
+        if (sessionData.isPrimary) {
+            const myProfiles = await findProfileListByUser(userId)
+            if (!myProfiles.status || !myProfiles.data)
+                return structuredReturn(
+                    false,
+                    myProfiles.code || 500,
+                    myProfiles.message || 'Failed to fetch user profiles'
+                )
+            const safeProfiles = omitDeepKeys(myProfiles.data, ['deletedAt'])
+
+            finalData = {
+                isPrimary: true,
+                profiles: safeProfiles
+            }
+        } else {
+            const findResult = await findPrimaryProfileByUser(userId)
+            if (!findResult.status || !findResult.data)
+                return structuredReturn(
+                    false,
+                    findResult.code || 500,
+                    findResult.message || 'Failed to fetch primary profile'
+                )
+
+            const safeProfile = omitDeepKeys(findResult.data, ['deletedAt'])
+            finalData = {
+                isPrimary: false,
+                primaryProfile: safeProfile
+            }
+        }
+
+        // 用来验证最终数据结构是否正确，必须包含 isPrimary 字段，且为 boolean 类型
+        if ('isPrimary' in finalData && typeof finalData.isPrimary === 'boolean') {
+            return structuredReturn(true, 200, 'Current session data fetched successfully', finalData)
+        }
+
+        // sessionData 中缺失 isPrimary 字段，数据结构不合法
+        return structuredReturn(false, 500, 'Invalid session data: missing isPrimary field')
+    } catch (error) {
+        return serviceErrorHandler(error, 'processor/auth', 'Error processing read current session data')
+    }
+}
+
+// processUserUpdate, processUserFindPasswd 等功能后续再加吧，先把核心的登录注册流程做好了
