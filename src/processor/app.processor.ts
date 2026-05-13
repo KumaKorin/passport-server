@@ -133,6 +133,12 @@ export const processAppIntrospectRedeem = async (itToken: string, appId: string)
             )
         }
 
+        const findAppResult = await findApp('id', appId)
+        if (!findAppResult.status || !findAppResult.data)
+            return structuredReturn(false, findAppResult.code, findAppResult.message)
+
+        if (!findAppResult.data.options.is_internal) introspectData.internalData = undefined
+
         return structuredReturn(true, 200, 'Introspect token is valid', { introspectData })
     } catch (error) {
         return serviceErrorHandler(error, 'processor/app', 'Error redeeming app introspect token')

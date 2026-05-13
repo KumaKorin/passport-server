@@ -1,4 +1,4 @@
-import { introspectReadHandler, introspectRotateHandler } from '@controller/introspect.controller'
+import { introspectReadHandler, introspectRotateHandler } from '@controller/introspect.legacy.controller'
 import { introspectHook } from '@plugin/hook/introspect.hook'
 import { FastifyInstance, FastifyPluginOptions } from 'fastify'
 import { ZodTypeProvider } from 'fastify-type-provider-zod'

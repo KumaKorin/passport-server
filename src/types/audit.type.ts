@@ -280,6 +280,9 @@ export interface SecurityAuditActionTypes {
                 profileId: string
                 appId: string
             }>
+            app: {
+                introspectNotGenerateByThisApp: Detail<{ appId: string }>
+            }
         }
     }
 }
