@@ -104,6 +104,12 @@ const actionPolicies = {
                 3: riskyLevel.MEDIUM,
                 6: riskyLevel.HIGH,
                 12: riskyLevel.CRITICAL
+            },
+            readThatNotBelongToUser: {
+                1: riskyLevel.LOW,
+                3: riskyLevel.MEDIUM,
+                6: riskyLevel.HIGH,
+                12: riskyLevel.CRITICAL
             }
         }
     },

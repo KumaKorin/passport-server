@@ -1,96 +1,65 @@
-import { Player } from '@generated/prisma/browser'
-import { processPlayerChangePrimary } from '@processor/player.legacy.pendingToDelete.processor'
-import { AuditService } from '@service/audit.service'
-import { findPlayer, findPlayerByUser } from '@service/player.legacy.service'
-import { objectToSnakeCase, omitDeepKeys, structuredResponse } from '@util/common.util'
+import { Profile } from '@generated/prisma/browser'
+import { PassportGuard } from '@service/passportguard.service'
+import { findProfileListByUser, findProfileWithPlayer, transferPrimaryProfile } from '@service/profile.service'
+import { omitDeepKeys, structuredResponse } from '@util/common.util'
+import { controllerErrorHandler } from '@util/errorHandler'
 import { logger } from '@util/logger.util'
 import { FastifyReply, FastifyRequest } from 'fastify'
 
 export const fetchProfileHandler = async (
-    req: FastifyRequest<{ Params: { profileId: string } }>,
+    req: FastifyRequest<{ Params: { profile_id: string } }>,
     reply: FastifyReply
 ) => {
     logger.debug('controller/profile', 'Received profile fetch request', req.session?.token)
+
+    const { session } = req
+    if (!session || !session.data) return reply.status(401).send(structuredResponse(false, 401, 'Request Unauthorized'))
+
+    if (!req.params.profile_id)
+        return reply.status(400).send(structuredResponse(false, 400, 'Invalid Request: Missing profile ID'))
+
+    const profileId = req.params.profile_id
     try {
-        const sessionData = req.session?.data
-        if (!req.session || !sessionData)
-            return reply.status(401).send(structuredResponse(false, 401, 'message.auth.profile.unauthorized'))
-
-        if (!req.params.profileId)
-            return reply.status(400).send(structuredResponse(false, 400, 'message.auth.profile.invalid_id'))
-
-        const profileId = req.params.profileId
-        const findPlayerResult = await findPlayer('uuid', profileId)
-
-        if (!findPlayerResult.status)
+        const findResult = await findProfileWithPlayer(profileId)
+        if (!findResult.status || !findResult.data)
             return reply
-                .status(findPlayerResult.code === 404 ? 400 : 500)
-                .send(
-                    structuredResponse(
-                        false,
-                        findPlayerResult.code === 404 ? 400 : 500,
-                        'message.auth.profile.error_fetching_profile'
-                    )
-                )
+                .status(findResult.code || 500)
+                .send(structuredResponse(false, findResult.code || 500, 'Failed to fetch profile'))
 
-        // 检查当前 Profile 是否属于当前用户
-        if (findPlayerResult.data?.userId !== sessionData.user_id)
-            return reply.status(403).send(structuredResponse(false, 403, 'message.auth.profile.forbidden'))
-
-        const excluded = ['userId', 'updatedAt', 'deletedAt'] as const satisfies readonly (keyof Player)[]
-        const safeProfiles = omitDeepKeys(findPlayerResult.data, excluded)
-        const toSnakeCase = objectToSnakeCase(safeProfiles)
-        const playerWithStatus = {
-            ...toSnakeCase,
-            is_primary: findPlayerResult.data.isPrimary
+        if (findResult.data.userId !== session.data.userId) {
+            PassportGuard.count('user.profile.readThatNotBelongToUser')
+            return reply.status(403).send(structuredResponse(false, 403, 'Forbidden: Profile does not belong to user'))
         }
-        return reply
-            .status(200)
-            .send(structuredResponse(true, 200, 'message.auth.profile.fetched', { playerWithStatus }))
+
+        const excluded = ['updatedAt', 'deletedAt'] as const satisfies readonly (keyof Profile)[]
+        const safeProfile = omitDeepKeys(findResult.data, excluded)
+        return reply.send(structuredResponse(true, 200, 'Profile fetched successfully', safeProfile))
     } catch (error) {
-        logger.error('controller/profile', 'Error processing profile fetch request', error)
-        return reply.status(500).send(structuredResponse(false, 500, 'error.internal_server_error'))
+        return controllerErrorHandler(error, 'controller/profile', 'Error processing profile fetch request', reply)
     }
 }
 
 export const fetchProfileListHandler = async (req: FastifyRequest, reply: FastifyReply) => {
-    logger.debug('controller/profile', 'Received profile fetch request', req.session?.token)
+    logger.debug('controller/profile', 'Received profile list fetch request', req.session?.token)
+
+    const { session } = req
+    if (!session || !session.data) return reply.status(401).send(structuredResponse(false, 401, 'Request Unauthorized'))
+
+    const userId = session.data.userId
+
     try {
-        const sessionData = req.session?.data
-        if (!req.session || !sessionData)
-            return reply.status(401).send(structuredResponse(false, 401, 'message.auth.profile.unauthorized'))
-
-        const userId = sessionData.user_id
-        const findResult = await findPlayerByUser(userId)
-
-        if (!findResult.status)
+        const findResult = await findProfileListByUser(userId)
+        if (!findResult.status || !findResult.data)
             return reply
-                .status(findResult.code === 404 ? 400 : 500)
-                .send(
-                    structuredResponse(
-                        false,
-                        findResult.code === 404 ? 400 : 500,
-                        'message.auth.profile.error_fetching_profiles'
-                    )
-                )
+                .status(findResult.code || 500)
+                .send(structuredResponse(false, findResult.code || 500, 'Failed to fetch profile list'))
 
-        if (!findResult.data || findResult.data.length === 0)
-            return reply
-                .status(200)
-                .send(structuredResponse(true, 200, 'message.auth.profile.fetched', { profiles: [] }))
-
-        const excluded = ['userId', 'updatedAt', 'deletedAt'] as const satisfies readonly (keyof Player)[]
+        const excluded = ['updatedAt', 'deletedAt'] as const satisfies readonly (keyof Profile)[]
         const safeProfiles = findResult.data.map((profile) => omitDeepKeys(profile, excluded))
-        const profileWithStatus = safeProfiles.map((profile) => ({
-            ...profile
-        }))
-        const toSnakeCase = objectToSnakeCase(profileWithStatus)
-        return reply
-            .status(200)
-            .send(structuredResponse(true, 200, 'message.auth.profile.fetched', { profiles: toSnakeCase }))
+
+        return reply.send(structuredResponse(true, 200, 'Profile list fetched successfully', safeProfiles))
     } catch (error) {
-        logger.error('controller/profile', 'Error processing profile fetch request', error)
-        return reply.status(500).send(structuredResponse(false, 500, 'error.internal_server_error'))
+        return controllerErrorHandler(error, 'controller/profile', 'Error processing profile list fetch request', reply)
     }
 }
 
@@ -98,46 +67,36 @@ export const changePrimaryProfileHandler = async (
     req: FastifyRequest<{ Body: { profile_id: string } }>,
     reply: FastifyReply
 ) => {
-    logger.debug('controller/profile', 'Received profile change primary request')
+    logger.debug('controller/profile', 'Received change primary profile request', req.session?.token)
+
+    const { session } = req
+    if (!session || !session.data) return reply.status(401).send(structuredResponse(false, 401, 'Request Unauthorized'))
+
+    const userId = session.data.userId
+    const profileId = req.body.profile_id
+
+    if (!profileId) return reply.status(400).send(structuredResponse(false, 400, 'Invalid Request: Missing profile ID'))
+
     try {
-        const sessionData = req.session?.data
-        if (!req.session || !sessionData)
-            return reply.status(401).send(structuredResponse(false, 401, 'message.auth.profile.unauthorized'))
-
-        const profileId = req.body.profile_id
-
-        const changePrimaryResult = await processPlayerChangePrimary(sessionData, profileId)
-        if (!changePrimaryResult.status) {
-            await AuditService.recordAudit({
-                action: 'player_primary_change_failed',
-                details: { profileId, reason: changePrimaryResult.message || 'primary_change_failed' },
-                ipAddress: req.ip,
-                userAgent: req.headers['user-agent'] || 'unknown',
-                userId: sessionData.user_id,
-                playerId: profileId
-            })
+        const changeResult = await transferPrimaryProfile(userId, profileId)
+        if (!changeResult.status || !changeResult.data)
             return reply
-                .status(changePrimaryResult.code)
-                .send(structuredResponse(false, 500, changePrimaryResult.message))
-        }
+                .status(changeResult.code || 500)
+                .send(
+                    structuredResponse(
+                        false,
+                        changeResult.code || 500,
+                        changeResult.message || 'Failed to change primary profile'
+                    )
+                )
 
-        await AuditService.recordAudit({
-            action: 'player_primary_change_success',
-            details: {
-                previousPrimary: changePrimaryResult.data?.previousPrimary,
-                newPrimary: changePrimaryResult.data?.newPrimary
-            },
-            ipAddress: req.ip,
-            userAgent: req.headers['user-agent'] || 'unknown',
-            userId: sessionData.user_id,
-            playerId: profileId
-        })
-
-        return reply
-            .status(200)
-            .send(structuredResponse(true, 200, 'message.auth.profile.primary_changed', changePrimaryResult.data))
+        return reply.send(structuredResponse(true, 200, 'Primary profile changed successfully'))
     } catch (error) {
-        logger.error('controller/profile', 'Error processing profile change primary request', error)
-        return reply.status(500).send(structuredResponse(false, 500, 'error.internal_server_error'))
+        return controllerErrorHandler(
+            error,
+            'controller/profile',
+            'Error processing change primary profile request',
+            reply
+        )
     }
 }

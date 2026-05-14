@@ -1,13 +1,6 @@
-import {
-    checkCurrentSessionHandler,
-    fetchCurrentUserHandler,
-    loginRequestHandler,
-    logoutRequestHandler,
-    registrationRequestsHandler,
-    userSettingsHandler
-} from '@controller/auth.legacy.controller'
+import { loginHandler, logoutHandler, registrationHandler } from '@controller/auth.controller'
 import { sessionHook } from '@plugin/hook/session.hook'
-import { userLoginSchema, userLogoutSchema, userRegistrationSchema, userSettingsSchema } from '@schema/auth.schema'
+import { userLoginSchema, userLogoutSchema, userRegistrationSchema } from '@schema/auth.schema'
 import { FastifyInstance, FastifyPluginAsync, FastifyPluginOptions } from 'fastify'
 import { ZodTypeProvider } from 'fastify-type-provider-zod'
 
@@ -18,14 +11,15 @@ export const authRouter: FastifyPluginAsync = async (fastify: FastifyInstance, _
     // 该 Hook 会在 req 对象上挂载 req.session 属性
     router.addHook('preHandler', sessionHook)
 
-    router.post('/register', { schema: { body: userRegistrationSchema } }, registrationRequestsHandler)
-    router.post('/login', { schema: { body: userLoginSchema } }, loginRequestHandler)
+    router.post('/register', { schema: { body: userRegistrationSchema } }, registrationHandler)
+    router.post('/login', { schema: { body: userLoginSchema } }, loginHandler)
 
-    router.post('/logout', { schema: { body: userLogoutSchema } }, logoutRequestHandler)
-    router.get('/logout', logoutRequestHandler)
+    router.post('/logout', { schema: { body: userLogoutSchema } }, logoutHandler)
+    router.get('/logout', logoutHandler)
 
-    router.get('/me', fetchCurrentUserHandler)
-    router.get('/check', checkCurrentSessionHandler)
+    // TODO: 需要添加权限验证，确保用户只能访问自己的资料
+    // router.get('/me', fetchCurrentUserHandler)
+    // router.get('/check', checkCurrentSessionHandler)
 
-    router.patch('/settings', { schema: { body: userSettingsSchema } }, userSettingsHandler)
+    // router.patch('/settings', { schema: { body: userSettingsSchema } }, userSettingsHandler)
 }
