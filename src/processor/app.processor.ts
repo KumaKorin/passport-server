@@ -19,7 +19,7 @@ export const processAppTicketInitialization = async (appId: string, redirectUrl:
             return structuredReturn(false, findAppResult.code, findAppResult.message)
         }
 
-        const expireAt = Date.now() + 15 * 60 * 1000 // Ticket 有效期为 15 分钟
+        const expireAt = currentTimestamp() + 15 * 60 // Ticket 有效期为 15 分钟
 
         const ticketData = {
             appId,

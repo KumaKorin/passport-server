@@ -6,7 +6,7 @@ import { isEmailCanSend, sendEmail, sendOTPEmail, verifyOTP } from '@service/mai
 import { PassportGuard } from '@service/passportguard.service'
 import { checkPasswd } from '@service/passwd.service'
 import { createSession } from '@service/session.service'
-import { createUser, findUser, recordUserLastLogin } from '@service/user.service'
+import { createUser, findUser, isEmailUnique, recordUserLastLogin } from '@service/user.service'
 import emailTemplates from '@template/mailTemplates'
 import { structuredReturn } from '@util/common.util'
 
@@ -42,6 +42,7 @@ jest.mock('@service/passwd.service', () => ({
 jest.mock('@service/user.service', () => ({
     createUser: jest.fn(),
     findUser: jest.fn(),
+    isEmailUnique: jest.fn(),
     recordUserLastLogin: jest.fn()
 }))
 
@@ -95,6 +96,7 @@ const mockSendOTPEmail = sendOTPEmail as jest.MockedFunction<typeof sendOTPEmail
 const mockVerifyOTP = verifyOTP as jest.MockedFunction<typeof verifyOTP>
 const mockSendEmail = sendEmail as jest.MockedFunction<typeof sendEmail>
 const mockRecordUserLastLogin = recordUserLastLogin as jest.MockedFunction<typeof recordUserLastLogin>
+const mockIsEmailUnique = isEmailUnique as jest.MockedFunction<typeof isEmailUnique>
 
 describe('auth.processor', () => {
     beforeEach(() => {
@@ -135,6 +137,7 @@ describe('auth.processor', () => {
 
         it('sends OTP when no OTP is provided', async () => {
             mockCheckPasswd.mockResolvedValueOnce(structuredReturn(true, 200, 'ok'))
+            mockIsEmailUnique.mockResolvedValueOnce(structuredReturn(true, 200, 'ok'))
             mockIsEmailCanSend.mockResolvedValueOnce(structuredReturn(true, 200, 'ok'))
             mockSendOTPEmail.mockResolvedValueOnce(structuredReturn(true, 200, 'OTP sent'))
 
@@ -143,11 +146,12 @@ describe('auth.processor', () => {
             expect(result.status).toBe(true)
             expect(result.code).toBe(200)
             expect(result.data).toEqual({ sentOTP: true })
-            expect(mockSendOTPEmail).toHaveBeenCalledWith('test@example.com', 'user.register.OTP', 10, 3)
+            expect(mockSendOTPEmail).toHaveBeenCalledWith('test@example.com', 'user.register.OTP', 10, 6)
         })
 
         it('returns error when OTP send fails', async () => {
             mockCheckPasswd.mockResolvedValueOnce(structuredReturn(true, 200, 'ok'))
+            mockIsEmailUnique.mockResolvedValueOnce(structuredReturn(true, 200, 'ok'))
             mockIsEmailCanSend.mockResolvedValueOnce(structuredReturn(true, 200, 'ok'))
             mockSendOTPEmail.mockResolvedValueOnce(structuredReturn(false, 500, 'Send failed'))
 
@@ -159,6 +163,7 @@ describe('auth.processor', () => {
 
         it('returns error when guard denies OTP sending', async () => {
             mockCheckPasswd.mockResolvedValueOnce(structuredReturn(true, 200, 'ok'))
+            mockIsEmailUnique.mockResolvedValueOnce(structuredReturn(true, 200, 'ok'))
             mockIsEmailCanSend.mockResolvedValueOnce(structuredReturn(true, 200, 'ok'))
             ;(PassportGuard.evaluateAction as jest.Mock).mockResolvedValueOnce({ allowed: false })
 

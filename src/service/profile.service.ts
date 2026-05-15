@@ -232,7 +232,8 @@ export const findPrimaryProfileByUser = async (userId: string) => {
             return structuredReturn(false, readResult.code || 500, readResult.message || 'Failed to read user profiles')
 
         const primaryProfile = readResult.data?.filter((profile) => profile.isPrimary)
-        if (!primaryProfile) return structuredReturn(false, 404, 'Primary profile not found for user')
+        if (!primaryProfile || primaryProfile.length === 0)
+            return structuredReturn(false, 404, 'Primary profile not found for user')
 
         if (primaryProfile.length !== 1) {
             // 审计信息 system.process.error，记录数据不一致的错误，方便后续排查

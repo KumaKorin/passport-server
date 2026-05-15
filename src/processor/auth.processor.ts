@@ -41,6 +41,10 @@ export const processUserRegister = async (userData: UserRegistrationData, OTP?: 
             )
 
         if (!OTP) {
+            const emailUniqueResult = await isEmailUnique(userData.email)
+            if (!emailUniqueResult.status)
+                return structuredReturn(false, emailUniqueResult.code, emailUniqueResult.message)
+
             const checkIfCanSendResult = await isEmailCanSend(userData.email, 'user.register.OTP')
             if (!checkIfCanSendResult.status)
                 return structuredReturn(false, checkIfCanSendResult.code, checkIfCanSendResult.message)
@@ -51,7 +55,7 @@ export const processUserRegister = async (userData: UserRegistrationData, OTP?: 
 
             logger.debug('processor/auth', 'Starting sending OTP for user registration', { email: userData.email })
 
-            const sendResult = await sendOTPEmail(userData.email, 'user.register.OTP', 10, 3)
+            const sendResult = await sendOTPEmail(userData.email, 'user.register.OTP', 10, 6)
             if (!sendResult.status) return structuredReturn(false, sendResult.code, sendResult.message)
 
             return structuredReturn(true, 200, 'OTP sent successfully. Please check your email.', { sentOTP: true })
