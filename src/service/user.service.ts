@@ -26,7 +26,7 @@ export const createUser = async (userData: UserRegistrationData) => {
     logger.debug('service/user', 'Creating user', { email: userData.email, username: userData.username })
 
     const { password, email } = userData
-    const lockKey = `user:${userData.email}:lock:creating`
+    const lockKey = `user:${userData.email.toLowerCase()}:lock:creating`
     let username = userData.username
 
     if (!userData.email || !userData.password) {

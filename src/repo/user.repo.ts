@@ -3,20 +3,11 @@ import { db } from '@repo/index.repo'
 import { omitDeepKeys, structuredReturn } from '@util/common.util'
 import { repoErrorHandler } from '@util/errorHandler'
 import { logger } from '@util/logger.util'
-import { generateUsername } from '@util/user.util'
 
-export const insertUser = async (email: string, username: string | undefined, passwdHash: string) => {
+export const insertUser = async (email: string, username: string, passwdHash: string) => {
     logger.debug('repo/user', 'Inserting user', { email, username })
 
     try {
-        if (!username) {
-            const generateResult = await generateUsername()
-            if (!generateResult.status || !generateResult.data)
-                return structuredReturn(false, generateResult.code || 500, generateResult.message || 'Internal error')
-
-            username = generateResult.data
-        }
-
         const user = await db.user.create({
             data: {
                 email,

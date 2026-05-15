@@ -105,6 +105,8 @@ export const updateApp = async (id: string, patch: UpdateAppParams) => {
     if (Object.keys(patch).length === 0) return structuredReturn(false, 400, 'No parameters provided')
 
     const fieldMap: Record<string, string> = {
+        appName: 'name',
+        appDescription: 'description',
         appIconURL: 'appIcon',
         appURL: 'appUrl',
         appOptions: 'options'
