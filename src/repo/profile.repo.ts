@@ -12,7 +12,7 @@ export const insertProfile = async (userId: string, playerId: string, isPrimary:
             data: {
                 isPrimary: isPrimary,
                 user: { connect: { id: userId } },
-                player: { connect: { id: playerId } }
+                player: { connect: { uuid: playerId } }
             }
         })
 
@@ -31,7 +31,7 @@ export const deleteProfile = async (profileId: string) => {
                 id: profileId
             },
             data: {
-                playerId: `Deleted-${Date.now()}`,
+                playerId: null,
                 status: 'INACTIVE',
                 deletedAt: new Date()
             }
@@ -58,7 +58,7 @@ export const updateProfile = async (profileId: string, patch: ProfileUpdatePatch
     const dataToUpdate = {
         ...(isPrimary !== undefined && { isPrimary }),
         ...(userId != null && { user: { connect: { id: userId } } }),
-        ...(playerId != null && { player: { connect: { id: playerId } } })
+        ...(playerId != null && { player: { connect: { uuid: playerId } } })
     } satisfies ProfileUpdateInput
 
     if (Object.keys(dataToUpdate).length === 0) return structuredReturn(false, 400, 'No valid fields to update')
@@ -246,7 +246,7 @@ export const batchDeleteProfilesByUser = async (...[userId, deleteType, profileI
                 deletedAt: null
             },
             data: {
-                playerId: `Deleted-${Date.now()}`,
+                playerId: null,
                 status: 'INACTIVE',
                 deletedAt: new Date()
             }

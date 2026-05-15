@@ -40,7 +40,7 @@ export const createPairwiseIdentifier = async (profileId: string, appId: string)
         if (!readAppResult.status || !readAppResult.data)
             return structuredReturn(false, readAppResult.code || 400, readAppResult.message || 'App not found')
 
-        const needMask = readAppResult.data.options.pairwise?.mail_mask || true
+        const needMask = readAppResult.data.options.pairwise?.mail_mask ?? true
 
         if (!needMask) {
             const pairwiseResult = await insertPairwise(profileId, appId)
