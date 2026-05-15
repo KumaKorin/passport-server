@@ -1,4 +1,4 @@
-import { Profile } from '@generated/prisma/client'
+import { Profile, User } from '@generated/prisma/client'
 import { processIntrospectGeneration } from '@processor/introspect.processor'
 import { cache } from '@repo/cache.repo'
 import { UserRegistrationData } from '@schema/auth.schema'
@@ -12,7 +12,7 @@ import { checkPasswd } from '@service/passwd.service'
 import { findPrimaryProfileByUser, findProfile, findProfileListByUser } from '@service/profile.service'
 import { createSession, SessionData } from '@service/session.service'
 import { findTicket, updateTicketData } from '@service/ticket.service'
-import { recordUserLastLogin } from '@service/user.service'
+import { editUser, recordUserLastLogin } from '@service/user.service'
 import { createUser, findUser } from '@service/user.service'
 import emailTemplates from '@template/mailTemplates'
 import { omitDeepKeys, structuredReturn } from '@util/common.util'
@@ -138,6 +138,10 @@ export const processUserLogin = async (identifier: 'email' | 'username', value: 
     logger.debug('processor/auth', 'Processing user login', { identifier, value })
 
     try {
+        const guardDecision = await PassportGuard.evaluateAction('user.login.attempt')
+        if (!guardDecision.allowed)
+            return structuredReturn(false, 429, 'Too many login attempts. Please try again later.')
+
         const passwdVerifyResult = await verifyPasswd(identifier, value, passwd)
         if (!passwdVerifyResult.status || !passwdVerifyResult.data?.compare) {
             AuditService.recordAudit({
@@ -157,11 +161,6 @@ export const processUserLogin = async (identifier: 'email' | 'username', value: 
                 passwdVerifyResult.message || 'Invalid credentials'
             )
         }
-        PassportGuard.count('user.login.attempt')
-
-        const guardDecision = await PassportGuard.evaluateAction('user.login.attempt')
-        if (!guardDecision.allowed)
-            return structuredReturn(false, 429, 'Too many login attempts. Please try again later.')
 
         const findUserResult = await findUser(identifier, value)
         if (!findUserResult.status || !findUserResult.data) {
@@ -229,7 +228,7 @@ export const processProfileSelect = async (userId: string, profileId: string, ti
         }
 
         // 这里不做 Guard 评估了，毕竟已经登录了，选个配置文件而已，过于严格反而不好
-        const isProfileAllowed = isProfileAuthorizedThisApp(profileId, appId)
+        const isProfileAllowed = await isProfileAuthorizedThisApp(profileId, appId)
         if (!isProfileAllowed) {
             AuditService.recordAudit({
                 action: 'client.introspect.generate.failed',
@@ -347,4 +346,127 @@ export const processReadCurrent = async (sessionData: SessionData) => {
     }
 }
 
-// processUserUpdate, processUserFindPasswd 等功能后续再加吧，先把核心的登录注册流程做好了
+export type ProcessUserUpdatePatch = Partial<Pick<User, 'email' | 'username' | 'password' | 'displayName'>>
+export const processUserUpdate = async (
+    userId: string,
+    patch: ProcessUserUpdatePatch,
+    credentials?: { OTP?: string; password?: string }
+) => {
+    logger.debug('processor/auth', 'Processing user update', { userId, patch: omitDeepKeys(patch, ['password']) })
+
+    try {
+        const dataToArray = Object.entries(patch).filter(([, v]) => v != null && v !== undefined)
+        if (dataToArray.length === 0 || dataToArray.length > 1)
+            return structuredReturn(
+                false,
+                400,
+                'Only one field can be updated at a time, and at least one field must be provided'
+            )
+
+        if (patch.password) {
+            const checkPasswdResult = await checkPasswd(patch.password)
+            if (!checkPasswdResult.status)
+                return structuredReturn(
+                    false,
+                    checkPasswdResult.code || 400,
+                    checkPasswdResult.message || 'Password does not meet complexity requirements'
+                )
+        }
+
+        let needCredential = { password: false, OTP: false }
+        if (patch.password) needCredential.password = true
+        if (patch.email) needCredential.OTP = true
+
+        const findUserResult = await findUser('id', userId)
+        if (!findUserResult.status || !findUserResult.data)
+            return structuredReturn(false, findUserResult.code || 404, findUserResult.message || 'User not found')
+        const userData = findUserResult.data
+
+        if (needCredential.OTP) {
+            const userEmail = userData.email
+
+            if (!credentials?.OTP) {
+                const checkIfCanSendResult = await isEmailCanSend(userEmail, 'user.changeEmail.OTP')
+                if (!checkIfCanSendResult.status)
+                    return structuredReturn(false, checkIfCanSendResult.code, checkIfCanSendResult.message)
+
+                const sendResult = await sendOTPEmail(userEmail, 'user.changeEmail.OTP', 10, 6)
+
+                if (!sendResult.status) return structuredReturn(false, sendResult.code, sendResult.message)
+                return structuredReturn(true, 200, 'OTP sent successfully. Please check your email.', { sentOTP: true })
+            }
+
+            const verifyResult = await verifyOTP(userData.email, 'user.changeEmail.OTP', credentials.OTP)
+            if (!verifyResult.status) return structuredReturn(false, verifyResult.code, verifyResult.message)
+        }
+
+        if (needCredential.password) {
+            if (!credentials?.password)
+                return structuredReturn(false, 400, 'Current password is required to change password')
+
+            const verifyPasswdResult = await verifyPasswd('id', userId, credentials.password)
+            if (!verifyPasswdResult.status || !verifyPasswdResult.data?.compare)
+                return structuredReturn(false, verifyPasswdResult.code || 400, 'Invalid password credential')
+        }
+
+        // 此处必然只有一个字段需要更新，所以直接取第一个即可
+        const updateResult = await editUser(userId, patch)
+        if (!updateResult.status || !updateResult.data)
+            return structuredReturn(false, updateResult.code || 500, updateResult.message || 'Failed to update user')
+
+        return structuredReturn(true, 200, 'User updated successfully')
+    } catch (error) {
+        return serviceErrorHandler(error, 'processor/auth', 'Error processing user update')
+    }
+}
+
+export const processUserFindPasswd = async (
+    identifier: 'email' | 'username',
+    value: string,
+    newPasswd: string,
+    OTP?: string
+) => {
+    logger.debug('processor/auth', 'Processing user find password', { identifier, value })
+
+    try {
+        const checkPasswdResult = await checkPasswd(newPasswd)
+        if (!checkPasswdResult.status)
+            return structuredReturn(
+                false,
+                checkPasswdResult.code || 400,
+                checkPasswdResult.message || 'Password does not meet complexity requirements'
+            )
+
+        // 找到对应用户
+        const findUserResult = await findUser(identifier, value)
+        if (!findUserResult.status || !findUserResult.data)
+            return structuredReturn(false, findUserResult.code || 404, findUserResult.message || 'User not found')
+
+        const userData = findUserResult.data
+        if (!OTP) {
+            const isEmailCanSendResult = await isEmailCanSend(userData.email, 'user.resetPassword.OTP')
+            if (!isEmailCanSendResult.status)
+                return structuredReturn(false, isEmailCanSendResult.code, isEmailCanSendResult.message)
+
+            const sendResult = await sendOTPEmail(userData.email, 'user.resetPassword.OTP', 10, 6)
+            if (!sendResult.status) return structuredReturn(false, sendResult.code, sendResult.message)
+
+            return structuredReturn(true, 200, 'OTP sent successfully. Please check your email.', { sentOTP: true })
+        }
+
+        const verifyResult = await verifyOTP(userData.email, 'user.resetPassword.OTP', OTP)
+        if (!verifyResult.status) return structuredReturn(false, verifyResult.code, verifyResult.message)
+
+        const updateUserPasswd = await editUser(userData.id, { password: newPasswd })
+        if (!updateUserPasswd.status || !updateUserPasswd.data)
+            return structuredReturn(
+                false,
+                updateUserPasswd.code || 500,
+                updateUserPasswd.message || 'Failed to update user password'
+            )
+
+        return structuredReturn(true, 200, 'Password found successfully')
+    } catch (error) {
+        return serviceErrorHandler(error, 'processor/auth', 'Error processing user find password')
+    }
+}

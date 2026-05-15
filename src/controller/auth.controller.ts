@@ -1,4 +1,12 @@
-import { processProfileSelect, processUserLogin, processUserRegister } from '@processor/auth.processor'
+import {
+    processProfileSelect,
+    processReadCurrent,
+    processUserFindPasswd,
+    processUserLogin,
+    processUserRegister,
+    processUserUpdate,
+    ProcessUserUpdatePatch
+} from '@processor/auth.processor'
 import { ProfileSelectRequest, UserLogin, UserLogout, UserRegistration } from '@schema/auth.schema'
 import { revokeAllIntrospectsForUser } from '@service/introspect.service'
 import { checkPasswd } from '@service/passwd.service'
@@ -196,3 +204,115 @@ export const selectProfileHandler = async (
 }
 
 //TODO: 剩下 checkCurrent、fetchCurrent、userSetting 没有实现了
+export const fetchCurrentProfileHandler = async (req: FastifyRequest, reply: FastifyReply) => {
+    logger.debug('controller/profile', 'Received current profile fetch request', req.session?.token)
+
+    try {
+        const { session } = req
+        if (!session || !session.data)
+            return reply.status(401).send(structuredResponse(false, 401, 'Request Unauthorized'))
+        const processResult = await processReadCurrent(session.data)
+        if (!processResult.status || !processResult.data)
+            return reply
+                .status(processResult.code || 500)
+                .send(structuredResponse(false, processResult.code || 500, 'Failed to fetch current profile'))
+
+        return reply
+            .status(200)
+            .send(structuredResponse(true, 200, 'Current profile fetched successfully', processResult.data))
+    } catch (error) {
+        return controllerErrorHandler(
+            error,
+            'controller/profile',
+            'Error processing current profile fetch request',
+            reply
+        )
+    }
+}
+
+export const checkIfLoginHandler = async (req: FastifyRequest, reply: FastifyReply) => {
+    logger.debug('controller/profile', 'Received check login status request', req.session?.token)
+
+    try {
+        const { session } = req
+        if (!session || !session.data)
+            return reply.status(401).send(structuredResponse(false, 200, 'User is not logged in', { isLogin: false }))
+
+        return reply.status(200).send(structuredResponse(true, 200, 'User is logged in', { isLogin: true }))
+    } catch (error) {
+        return controllerErrorHandler(error, 'controller/profile', 'Error processing check login status request', reply)
+    }
+}
+
+export const updateUserHandler = async (req: FastifyRequest<{ Body: ProcessUserUpdatePatch }>, reply: FastifyReply) => {
+    logger.debug('controller/auth', 'Update user handler triggered', { url: req.url, method: req.method })
+
+    const { session } = req
+
+    if (!session || !session.data || !session.data.userId)
+        return reply.status(401).send(structuredResponse(false, 401, 'Unauthorized Request'))
+
+    const allowedToUpdate = ['email', 'username', 'password'] satisfies Partial<keyof ProcessUserUpdatePatch>[]
+
+    const dataToArray = Object.entries(req.body).filter(([key]) =>
+        allowedToUpdate.includes(key as (typeof allowedToUpdate)[number])
+    )
+
+    if (dataToArray.length === 0 || dataToArray.length > 1)
+        return reply.status(400).send(structuredResponse(false, 400, 'Invalid update fields provided'))
+
+    const { email, username, password } = req.body
+
+    try {
+        const processResult = await processUserUpdate(session.data.userId, { email, username, password })
+        if (!processResult.status || !processResult.data)
+            return reply
+                .status(processResult.code || 500)
+                .send(structuredResponse(false, processResult.code || 500, 'Failed to update user'))
+
+        if ('sentOTP' in processResult.data && processResult.data.sentOTP) {
+            return reply.status(200).send(
+                structuredResponse(true, 200, 'OTP sent successfully. Please check your email.', {
+                    sentOTP: true
+                })
+            )
+        }
+
+        return reply.status(200).send(structuredResponse(true, 200, 'User updated successfully', processResult.data))
+    } catch (error) {
+        return controllerErrorHandler(error, 'controller/auth', 'Error processing user update request', reply)
+    }
+}
+
+export const userFindPasswdHandler = async (
+    req: FastifyRequest<{ Body: { identifier: 'email' | 'username'; value: string; newPasswd: string; OTP?: string } }>,
+    reply: FastifyReply
+) => {
+    logger.debug('controller/auth', 'User find password handler triggered', { url: req.url, method: req.method })
+
+    const { identifier, value, newPasswd, OTP } = req.body
+
+    if (!identifier || !value || !newPasswd)
+        return reply.status(400).send(structuredResponse(false, 400, 'Missing required fields'))
+    try {
+        const processResult = await processUserFindPasswd(identifier, value, newPasswd, OTP)
+
+        if (!processResult.status || !processResult.data)
+            return reply
+                .status(processResult.code || 500)
+                .send(structuredResponse(false, processResult.code || 500, 'Failed to find user password'))
+
+        if ('sentOTP' in processResult.data && processResult.data.sentOTP) {
+            return reply.status(200).send(
+                structuredResponse(true, 200, 'OTP sent successfully. Please check your email.', {
+                    sentOTP: true
+                })
+            )
+        }
+        return reply
+            .status(200)
+            .send(structuredResponse(true, 200, 'User password updated successfully', processResult.data))
+    } catch (error) {
+        return controllerErrorHandler(error, 'controller/auth', 'Error processing user find password request', reply)
+    }
+}

@@ -12,7 +12,7 @@ export const appRouter = async (fastify: FastifyInstance, _options: FastifyPlugi
     const router = fastify.withTypeProvider<ZodTypeProvider>()
 
     router.addHook('preHandler', appHook)
-    router.post('/token/exchange', { schema: { body: introspectExchangeSchema } }, appIntrospectRedeemHandler)
+    router.post('/ticket/generate', { schema: { body: introspectExchangeSchema } }, appIntrospectRedeemHandler)
     router.post('/ticket/redeem', { schema: { body: { ticket: z.string() } } }, RedeemAppTicketHandler)
 
     // Introspect 相关操作

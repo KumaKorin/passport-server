@@ -10,10 +10,10 @@
 
 import { RiskyLevel } from '@service/passportguard.service'
 
-type AuditValue = string | number | boolean | null
+export type AuditValue = string | number | boolean | Date | null
 
 type Detail<T> = { _passportIsDetail: true; payload: T }
-type RecordChange = Record<string, { former: AuditValue; current: AuditValue }>
+export type RecordChange = Record<string, { former: AuditValue; current: AuditValue }>
 
 // 通过字符串路径从 AuditActionTypes 自动提取 payload，例如 DetailPayload<'user.account.delete.success'>
 type CommonActionDetails<Path extends string> = DetailOf<CommonAuditActionTypes, Path>

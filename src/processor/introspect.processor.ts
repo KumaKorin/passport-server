@@ -21,7 +21,7 @@ export const processIntrospectGeneration = async (profileId: string, appId: stri
             return structuredReturn(false, checkAppIsExist.code || 404, checkAppIsExist.message || 'App not found')
 
         // 冗余检查：Profile 是否授权了该 App
-        const isProfileAllowed = isProfileAuthorizedThisApp(profileId, appId)
+        const isProfileAllowed = await isProfileAuthorizedThisApp(profileId, appId)
         if (!isProfileAllowed) return structuredReturn(false, 403, 'This profile is not authorized to use this app')
 
         const guardDecision = await PassportGuard.evaluateAction('app.introspect.generate.attempt')

@@ -1,4 +1,5 @@
-import { Prisma } from '@generated/prisma/browser'
+import { Prisma, User } from '@generated/prisma/browser'
+import { AuditValue } from '@passport-types/audit.type'
 import { cache } from '@repo/cache.repo'
 import { runInTransaction } from '@repo/index.repo'
 import { batchDeletePairwiseByProfile } from '@repo/pairwise.repo'
@@ -168,13 +169,12 @@ export const removeUser = async (userId: string, reason: string) => {
     }
 }
 
-export const editUser = async (
-    userId: string,
-    updateData: Partial<{ email: string; username: string; password: string }>
-) => {
+type UpdateUserData = Partial<Pick<User, 'email' | 'username' | 'password' | 'displayName'>>
+
+export const editUser = async (userId: string, patch: UpdateUserData) => {
     logger.debug('service/user', 'Editing user', {
         userId,
-        updateData: { ...updateData, password: updateData.password ? '******' : undefined }
+        updateData: { ...patch, password: patch.password ? '******' : undefined }
     })
 
     const lockKey = `user:${userId}:lock:editing`
@@ -187,28 +187,63 @@ export const editUser = async (
         if (!isUserExistResult.status)
             return structuredReturn(false, isUserExistResult.code || 500, isUserExistResult.message || 'User not found')
 
+        const userData = isUserExistResult.data!
+
         let hashedPasswd: string | undefined
-        if (updateData.password) {
-            const passwdCheckResult = await checkPasswd(updateData.password)
+        if (patch.password) {
+            const passwdCheckResult = await checkPasswd(patch.password)
             if (!passwdCheckResult.status) {
                 return structuredReturn(false, 400, passwdCheckResult.message || 'Password does not meet requirements')
             }
 
-            const passwdHashResult = await hashPasswd(updateData.password)
+            const passwdHashResult = await hashPasswd(patch.password)
             if (!passwdHashResult.status || !passwdHashResult.data)
                 return structuredReturn(false, 500, passwdHashResult.message || 'Failed to hash password')
 
             hashedPasswd = passwdHashResult.data as string
         }
 
-        const finalUpdateData: Partial<{ email: string; username: string; password: string }> = {
-            ...(updateData.email && { email: updateData.email }),
-            ...(updateData.username && { username: updateData.username }),
-            ...(hashedPasswd && { password: hashedPasswd })
+        const finalUpdateData: Partial<{ email: string; username: string; password: string; displayName: string }> = {
+            ...(patch.email && { email: patch.email }),
+            ...(patch.username && { username: patch.username }),
+            ...(hashedPasswd && { password: hashedPasswd }),
+            ...(patch.displayName && { displayName: patch.displayName })
         }
 
         const updateResult = await updateUser(userId, finalUpdateData)
         if (!updateResult.status) return structuredReturn(false, 500, updateResult.message || 'Failed to update user')
+
+        // 这些字段的更新不记录到变更详情中
+        const excludedFields = ['lastLoginAt']
+        const changes = Object.fromEntries(
+            Object.entries(patch)
+                .filter(([key]) => !excludedFields.includes(key))
+                .map(([key, value]) =>
+                    key === 'password'
+                        ? [
+                              key,
+                              {
+                                  former: '******',
+                                  current: '******'
+                              }
+                          ]
+                        : [
+                              key,
+                              {
+                                  former: userData[key as keyof typeof userData] ?? null,
+                                  current: value as AuditValue
+                              }
+                          ]
+                )
+        )
+
+        AuditService.recordAudit({
+            action: 'user.account.update.success',
+            details: {
+                userId,
+                changes
+            }
+        })
 
         const safeUsrData = omitDeepKeys(updateResult.data, ['password'])
         return structuredReturn(true, 200, 'User updated successfully', safeUsrData)

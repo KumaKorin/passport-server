@@ -1,6 +1,14 @@
-import { loginHandler, logoutHandler, registrationHandler } from '@controller/auth.controller'
+import {
+    checkIfLoginHandler,
+    fetchCurrentProfileHandler,
+    loginHandler,
+    logoutHandler,
+    registrationHandler,
+    updateUserHandler,
+    userFindPasswdHandler
+} from '@controller/auth.controller'
 import { sessionHook } from '@plugin/hook/session.hook'
-import { userLoginSchema, userLogoutSchema, userRegistrationSchema } from '@schema/auth.schema'
+import { userLoginSchema, userLogoutSchema, userRegistrationSchema, userSettingsSchema } from '@schema/auth.schema'
 import { FastifyInstance, FastifyPluginAsync, FastifyPluginOptions } from 'fastify'
 import { ZodTypeProvider } from 'fastify-type-provider-zod'
 
@@ -18,8 +26,9 @@ export const authRouter: FastifyPluginAsync = async (fastify: FastifyInstance, _
     router.get('/logout', logoutHandler)
 
     // TODO: 需要添加权限验证，确保用户只能访问自己的资料
-    // router.get('/me', fetchCurrentUserHandler)
-    // router.get('/check', checkCurrentSessionHandler)
+    router.get('/me', fetchCurrentProfileHandler)
+    router.get('/check', checkIfLoginHandler)
 
-    // router.patch('/settings', { schema: { body: userSettingsSchema } }, userSettingsHandler)
+    router.patch('/settings', { schema: { body: userSettingsSchema } }, updateUserHandler)
+    router.patch('/find-password', userFindPasswdHandler)
 }
