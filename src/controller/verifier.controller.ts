@@ -1,6 +1,6 @@
 import { processVerifierVerifyData } from '@processor/verifier.processor'
-import { VerifierActions } from '@schema/api/verifier/route.schema'
 import { VerifierQuery } from '@schema/verifier.schema'
+import { VerifierActions } from '@service/verifier.service'
 import { structuredResponse } from '@util/common.util'
 import { setSecureCookie } from '@util/cookie.util'
 import { logger } from '@util/logger.util'

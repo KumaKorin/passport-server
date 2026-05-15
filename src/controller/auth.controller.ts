@@ -7,7 +7,13 @@ import {
     processUserUpdate,
     ProcessUserUpdatePatch
 } from '@processor/auth.processor'
-import { ProfileSelectRequest, UserLogin, UserLogout, UserRegistration } from '@schema/auth.schema'
+import {
+    FindPasswordRequest,
+    ProfileSelectRequest,
+    UserLoginRequest,
+    UserLogoutRequest,
+    UserRegistrationRequest
+} from '@schema/auth.schema'
 import { revokeAllIntrospectsForUser } from '@service/introspect.service'
 import { checkPasswd } from '@service/passwd.service'
 import { findProfileListByUser } from '@service/profile.service'
@@ -18,7 +24,10 @@ import { controllerErrorHandler } from '@util/errorHandler'
 import { logger } from '@util/logger.util'
 import { FastifyReply, FastifyRequest } from 'fastify'
 
-export const registrationHandler = async (req: FastifyRequest<{ Body: UserRegistration }>, reply: FastifyReply) => {
+export const registrationHandler = async (
+    req: FastifyRequest<{ Body: UserRegistrationRequest }>,
+    reply: FastifyReply
+) => {
     logger.debug('controller/auth', 'User registration handler triggered', { url: req.url, method: req.method })
 
     const { email, password, username } = req.body.data
@@ -78,7 +87,7 @@ export const registrationHandler = async (req: FastifyRequest<{ Body: UserRegist
     }
 }
 
-export const loginHandler = async (req: FastifyRequest<{ Body: UserLogin }>, reply: FastifyReply) => {
+export const loginHandler = async (req: FastifyRequest<{ Body: UserLoginRequest }>, reply: FastifyReply) => {
     logger.debug('controller/auth', 'Login handler triggered', { url: req.url, method: req.method })
 
     const { identifier, password } = req.body
@@ -111,7 +120,7 @@ export const loginHandler = async (req: FastifyRequest<{ Body: UserLogin }>, rep
     }
 }
 
-export const logoutHandler = async (req: FastifyRequest<{ Body?: UserLogout }>, reply: FastifyReply) => {
+export const logoutHandler = async (req: FastifyRequest<{ Body?: UserLogoutRequest }>, reply: FastifyReply) => {
     logger.debug('controller/auth', 'Logout handler triggered', { url: req.url, method: req.method })
 
     const { all } = req.body || {}
@@ -285,7 +294,7 @@ export const updateUserHandler = async (req: FastifyRequest<{ Body: ProcessUserU
 }
 
 export const userFindPasswdHandler = async (
-    req: FastifyRequest<{ Body: { identifier: 'email' | 'username'; value: string; newPasswd: string; OTP?: string } }>,
+    req: FastifyRequest<{ Body: FindPasswordRequest }>,
     reply: FastifyReply
 ) => {
     logger.debug('controller/auth', 'User find password handler triggered', { url: req.url, method: req.method })

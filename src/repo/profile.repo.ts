@@ -1,7 +1,7 @@
 import { ProfileStatus } from '@generated/prisma/enums'
 import { ProfileUpdateInput } from '@generated/prisma/models'
 import { db } from '@repo/index.repo'
-import { omitDeepKeys, structuredReturn } from '@util/common.util'
+import { structuredReturn } from '@util/common.util'
 import { repoErrorHandler } from '@util/errorHandler'
 import { logger } from '@util/logger.util'
 
@@ -143,17 +143,18 @@ export const readProfileWithUser = async (profileId: string) => {
                         id: true,
                         username: true,
                         email: true,
-                        displayName: true
-                    },
-                    where: { deletedAt: null }
+                        displayName: true,
+                        deletedAt: true
+                    }
                 }
             }
         })
         if (!profile) return structuredReturn(true, 404, 'Profile not found', null)
 
+        const { deletedAt: _userDeletedAt, ...userWithoutDeletedAt } = profile.user
         const safeProfile = {
             ...profile,
-            user: profile.user ? omitDeepKeys(profile.user, ['password']) : null
+            user: _userDeletedAt ? null : userWithoutDeletedAt
         }
 
         return structuredReturn(true, 200, 'Profile with user read successfully', safeProfile)
@@ -201,20 +202,22 @@ export const readProfileWithUserAndPlayer = async (profileId: string) => {
                         id: true,
                         username: true,
                         email: true,
-                        displayName: true
-                    },
-                    where: { deletedAt: null }
+                        displayName: true,
+                        deletedAt: true
+                    }
                 },
                 player: true
             }
         })
         if (!profile) return structuredReturn(true, 404, 'Profile not found', null)
-        if (!profile.user) return structuredReturn(true, 404, 'User not found for this profile', null)
+        if (!profile.user || profile.user.deletedAt)
+            return structuredReturn(true, 404, 'User not found for this profile', null)
         if (!profile.player) return structuredReturn(true, 404, 'Player not found for this profile', null)
 
+        const { deletedAt: _userDeletedAt, ...userWithoutDeletedAt } = profile.user
         const safeProfile = {
             ...profile,
-            user: omitDeepKeys(profile.user, ['password'])
+            user: userWithoutDeletedAt
         }
 
         return structuredReturn(true, 200, 'Profile with user and player read successfully', safeProfile)
@@ -273,9 +276,8 @@ export const batchDeleteProfileAuthorizedAppsByUser = async (
     try {
         const deleteResult = await db.profileAuthorizedApp.deleteMany({
             where: {
-                userId,
-                ...whereField,
-                deletedAt: null
+                profile: { userId, deletedAt: null },
+                ...whereField
             }
         })
 

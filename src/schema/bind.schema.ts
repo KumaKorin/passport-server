@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-export const playerBindSchema = z.discriminatedUnion('type', [
+export const playerBindRequestSchema = z.discriminatedUnion('type', [
     z.object({
         type: z.literal('new'),
         player: z.object({
@@ -26,13 +26,13 @@ export const playerBindSchema = z.discriminatedUnion('type', [
     })
 ])
 
-export type PlayerBind = z.infer<typeof playerBindSchema>
+export type PlayerBindRequest = z.infer<typeof playerBindRequestSchema>
 
-export type PlayerBindArgs = PlayerBind['args']
-export type PlayerBindInfo = PlayerBind['player']
+export type PlayerBindArgs = PlayerBindRequest['args']
+export type PlayerBindInfo = PlayerBindRequest['player']
 
-export const PlayerBindContextSchema = z.object({
+export const playerBindContextSchema = z.object({
     bindToken: z.string()
 })
 
-export type PlayerBindContext = z.infer<typeof PlayerBindContextSchema>
+export type PlayerBindContext = z.infer<typeof playerBindContextSchema>

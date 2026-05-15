@@ -11,3 +11,14 @@ export const appRedeemTicketRequestSchema = z.object({
 })
 
 export type AppRedeemTicketRequest = z.infer<typeof appRedeemTicketRequestSchema>
+
+export const appIntrospectExchangeRequestSchema = z.object({
+    session_token: z.string(),
+    client_name: z.string(),
+    client_redirect: z.url(),
+    profile_id: z.string().optional(),
+
+    need_ticket: z.boolean().default(false)
+})
+
+export type AppIntrospectExchangeRequest = z.infer<typeof appIntrospectExchangeRequestSchema>

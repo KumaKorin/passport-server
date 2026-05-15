@@ -25,10 +25,7 @@ const RatelimitPolicies = {
     }
 }
 
-// 辅助类型：判断是否是 RateLimitRate 生成的对象，并提取 payload 的数字类型
-type InferRateLimitPayload<T> = T extends { __passportRateLimitRate: true; payload: infer P } ? P : never
-
-// 体操 1：推断出所有的以 `.` 分割的 key 路径 (只允许最终是 RateLimit 对象的路径)
+// 体操：推断出所有的以 `.` 分割的 key 路径 (只允许最终是 RateLimit 对象的路径)
 type InferPoliciesPaths<T, Prefix extends string = ''> = {
     [K in keyof T]: T[K] extends { __passportRateLimitRate: true }
         ? `${Prefix}${K & string}`
@@ -36,15 +33,6 @@ type InferPoliciesPaths<T, Prefix extends string = ''> = {
           ? InferPoliciesPaths<T[K], `${Prefix}${K & string}.`>
           : never
 }[keyof T]
-
-// 体操 2：根据拼接好的路径，推断出对应的 payload 数字值
-type GetPolicyValueByPath<T, Path extends string> = Path extends `${infer Head}.${infer Rest}`
-    ? Head extends keyof T
-        ? GetPolicyValueByPath<T[Head], Rest>
-        : never
-    : Path extends keyof T
-      ? InferRateLimitPayload<T[Path]>
-      : never
 
 export class RateLimiterService {
     /**

@@ -1,4 +1,5 @@
 import { Profile } from '@generated/prisma/browser'
+import { ProfileChangePrimaryRequest, ProfileIdParams } from '@schema/profile.schema'
 import { PassportGuard } from '@service/passportguard.service'
 import { findProfileListByUser, findProfileWithPlayer, transferPrimaryProfile } from '@service/profile.service'
 import { omitDeepKeys, structuredResponse } from '@util/common.util'
@@ -6,10 +7,7 @@ import { controllerErrorHandler } from '@util/errorHandler'
 import { logger } from '@util/logger.util'
 import { FastifyReply, FastifyRequest } from 'fastify'
 
-export const fetchProfileHandler = async (
-    req: FastifyRequest<{ Params: { profile_id: string } }>,
-    reply: FastifyReply
-) => {
+export const fetchProfileHandler = async (req: FastifyRequest<{ Params: ProfileIdParams }>, reply: FastifyReply) => {
     logger.debug('controller/profile', 'Received profile fetch request', req.session?.token)
 
     const { session } = req
@@ -64,7 +62,7 @@ export const fetchProfileListHandler = async (req: FastifyRequest, reply: Fastif
 }
 
 export const changePrimaryProfileHandler = async (
-    req: FastifyRequest<{ Body: { profile_id: string } }>,
+    req: FastifyRequest<{ Body: ProfileChangePrimaryRequest }>,
     reply: FastifyReply
 ) => {
     logger.debug('controller/profile', 'Received change primary profile request', req.session?.token)
