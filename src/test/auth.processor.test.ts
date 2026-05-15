@@ -1,11 +1,37 @@
-import { processUserUpdate } from '@processor/auth.legacy.processor'
-import { updateUserPasswd, verifyPasswd } from '@service/auth.service'
-import { sendNotificationEmail, verifyOTP } from '@service/mailer.service'
-import { findUser, findUserEmail, updateUserSettings } from '@service/user.legacy.service'
-import { isEmail, structuredReturn } from '@util/common.util'
+/* eslint-disable @typescript-eslint/no-explicit-any */
+import { processUserLogin, processUserRegister } from '@processor/auth.processor'
+import { cache } from '@repo/cache.repo'
+import { verifyPasswd } from '@service/auth.service'
+import { isEmailCanSend, sendEmail, sendOTPEmail, verifyOTP } from '@service/mailer.service'
+import { PassportGuard } from '@service/passportguard.service'
+import { checkPasswd } from '@service/passwd.service'
+import { createSession } from '@service/session.service'
+import { createUser, findUser, recordUserLastLogin } from '@service/user.service'
+import emailTemplates from '@template/mailTemplates'
+import { structuredReturn } from '@util/common.util'
+
+jest.mock('@processor/introspect.processor', () => ({
+    processIntrospectGeneration: jest.fn()
+}))
+
+jest.mock('@service/apps.service', () => ({
+    isProfileAuthorizedThisApp: jest.fn()
+}))
+
+jest.mock('@service/profile.service', () => ({
+    findPrimaryProfileByUser: jest.fn(),
+    findProfile: jest.fn(),
+    findProfileListByUser: jest.fn()
+}))
+
+jest.mock('@repo/cache.repo', () => ({
+    cache: {
+        lock: jest.fn(),
+        unlock: jest.fn()
+    }
+}))
 
 jest.mock('@service/auth.service', () => ({
-    updateUserPasswd: jest.fn(),
     verifyPasswd: jest.fn()
 }))
 
@@ -16,43 +42,38 @@ jest.mock('@service/passwd.service', () => ({
 jest.mock('@service/user.service', () => ({
     createUser: jest.fn(),
     findUser: jest.fn(),
-    findUserEmail: jest.fn(),
-    findUserWithProfiles: jest.fn(),
-    generateUsername: jest.fn(),
-    updateUserSettings: jest.fn()
+    recordUserLastLogin: jest.fn()
 }))
 
-jest.mock('@processor/session.processor', () => ({
-    processSessionGeneration: jest.fn()
+jest.mock('@service/session.service', () => ({
+    createSession: jest.fn()
 }))
 
 jest.mock('@service/mailer.service', () => ({
     sendEmail: jest.fn(),
     sendOTPEmail: jest.fn(),
-    sendNotificationEmail: jest.fn(),
+    isEmailCanSend: jest.fn(),
     verifyOTP: jest.fn()
 }))
 
-jest.mock('@service/player.service', () => ({
-    findPlayer: jest.fn()
-}))
-
-jest.mock('@service/session.service', () => ({
-    updateSession: jest.fn()
-}))
-
-jest.mock('@service/ticket.service', () => ({
-    findTicket: jest.fn(),
-    updateTicketData: jest.fn()
-}))
-
-jest.mock('@util/common.util', () => {
-    const actual = jest.requireActual('@util/common.util')
-    return {
-        ...actual,
-        isEmail: jest.fn()
+jest.mock('@service/passportguard.service', () => ({
+    PassportGuard: {
+        evaluateAction: jest.fn(),
+        count: jest.fn()
     }
-})
+}))
+
+jest.mock('@service/audit.service', () => ({
+    AuditService: {
+        recordAudit: jest.fn()
+    }
+}))
+
+jest.mock('@template/mailTemplates', () => ({
+    default: {
+        welcomeEmail: jest.fn().mockReturnValue('<html>welcome</html>')
+    }
+}))
 
 jest.mock('@util/logger.util', () => ({
     logger: {
@@ -63,62 +84,230 @@ jest.mock('@util/logger.util', () => ({
     }
 }))
 
-const mockVerifyPasswd = verifyPasswd as jest.MockedFunction<typeof verifyPasswd>
+const mockCache = cache as jest.Mocked<typeof cache>
+const mockCheckPasswd = checkPasswd as jest.MockedFunction<typeof checkPasswd>
+const mockCreateUser = createUser as jest.MockedFunction<typeof createUser>
 const mockFindUser = findUser as jest.MockedFunction<typeof findUser>
-const mockFindUserEmail = findUserEmail as jest.MockedFunction<typeof findUserEmail>
-const mockUpdateUserSettings = updateUserSettings as jest.MockedFunction<typeof updateUserSettings>
-const mockUpdateUserPasswd = updateUserPasswd as jest.MockedFunction<typeof updateUserPasswd>
-const mockIsEmail = isEmail as jest.MockedFunction<typeof isEmail>
+const mockVerifyPasswd = verifyPasswd as jest.MockedFunction<typeof verifyPasswd>
+const mockCreateSession = createSession as jest.MockedFunction<typeof createSession>
+const mockIsEmailCanSend = isEmailCanSend as jest.MockedFunction<typeof isEmailCanSend>
+const mockSendOTPEmail = sendOTPEmail as jest.MockedFunction<typeof sendOTPEmail>
 const mockVerifyOTP = verifyOTP as jest.MockedFunction<typeof verifyOTP>
-const mockSendNotificationEmail = sendNotificationEmail as jest.MockedFunction<typeof sendNotificationEmail>
+const mockSendEmail = sendEmail as jest.MockedFunction<typeof sendEmail>
+const mockRecordUserLastLogin = recordUserLastLogin as jest.MockedFunction<typeof recordUserLastLogin>
 
-describe('auth.processor processUserUpdate', () => {
+describe('auth.processor', () => {
     beforeEach(() => {
         jest.clearAllMocks()
+        // Re-setup mock implementations that may be cleared
+        ;(emailTemplates as any).welcomeEmail = jest.fn().mockReturnValue('<html>welcome</html>')
+        // Default: lock succeeds
+        mockCache.lock.mockResolvedValue(true as never)
+        mockCache.unlock.mockResolvedValue(undefined as never)
+        // Default: guard allows
+        ;(PassportGuard.evaluateAction as jest.Mock).mockResolvedValue({ allowed: true })
     })
 
-    it('returns error when no valid field is provided', async () => {
-        const result = await processUserUpdate('user-1', {})
+    describe('processUserRegister', () => {
+        const validUserData = {
+            email: 'test@example.com',
+            password: 'Strong@123',
+            username: 'testuser'
+        }
 
-        expect(result).toEqual(structuredReturn(false, 400, 'No data provided for update'))
-    })
+        it('returns error when lock fails', async () => {
+            mockCache.lock.mockResolvedValueOnce(false as never)
 
-    it('returns error when more than one field is provided', async () => {
-        const result = await processUserUpdate('user-1', {
-            email: 'user@example.com',
-            display_name: 'Tester'
+            const result = await processUserRegister(validUserData)
+
+            expect(result.status).toBe(false)
+            expect(result.code).toBe(429)
+            expect(result.message).toContain('Too many registration attempts')
         })
 
-        expect(result).toEqual(structuredReturn(false, 400, 'Only one field can be updated at a time'))
-        expect(mockUpdateUserSettings).not.toHaveBeenCalled()
-        expect(mockUpdateUserPasswd).not.toHaveBeenCalled()
+        it('returns error when password check fails', async () => {
+            mockCheckPasswd.mockResolvedValueOnce(structuredReturn(false, 400, 'Password is too weak'))
+
+            const result = await processUserRegister(validUserData)
+
+            expect(result).toEqual(structuredReturn(false, 400, 'Password is too weak'))
+        })
+
+        it('sends OTP when no OTP is provided', async () => {
+            mockCheckPasswd.mockResolvedValueOnce(structuredReturn(true, 200, 'ok'))
+            mockIsEmailCanSend.mockResolvedValueOnce(structuredReturn(true, 200, 'ok'))
+            mockSendOTPEmail.mockResolvedValueOnce(structuredReturn(true, 200, 'OTP sent'))
+
+            const result = await processUserRegister(validUserData)
+
+            expect(result.status).toBe(true)
+            expect(result.code).toBe(200)
+            expect(result.data).toEqual({ sentOTP: true })
+            expect(mockSendOTPEmail).toHaveBeenCalledWith('test@example.com', 'user.register.OTP', 10, 3)
+        })
+
+        it('returns error when OTP send fails', async () => {
+            mockCheckPasswd.mockResolvedValueOnce(structuredReturn(true, 200, 'ok'))
+            mockIsEmailCanSend.mockResolvedValueOnce(structuredReturn(true, 200, 'ok'))
+            mockSendOTPEmail.mockResolvedValueOnce(structuredReturn(false, 500, 'Send failed'))
+
+            const result = await processUserRegister(validUserData)
+
+            expect(result.status).toBe(false)
+            expect(result.code).toBe(500)
+        })
+
+        it('returns error when guard denies OTP sending', async () => {
+            mockCheckPasswd.mockResolvedValueOnce(structuredReturn(true, 200, 'ok'))
+            mockIsEmailCanSend.mockResolvedValueOnce(structuredReturn(true, 200, 'ok'))
+            ;(PassportGuard.evaluateAction as jest.Mock).mockResolvedValueOnce({ allowed: false })
+
+            const result = await processUserRegister(validUserData)
+
+            expect(result.status).toBe(false)
+            expect(result.code).toBe(429)
+        })
+
+        it('returns error when OTP verification fails', async () => {
+            mockCheckPasswd.mockResolvedValueOnce(structuredReturn(true, 200, 'ok'))
+            mockVerifyOTP.mockResolvedValueOnce(structuredReturn(false, 400, 'Invalid OTP'))
+
+            const result = await processUserRegister(validUserData, '123456')
+
+            expect(result).toEqual(structuredReturn(false, 400, 'Invalid OTP'))
+        })
+
+        it('returns error when guard denies registration', async () => {
+            mockCheckPasswd.mockResolvedValueOnce(structuredReturn(true, 200, 'ok'))
+            mockVerifyOTP.mockResolvedValueOnce(structuredReturn(true, 200, 'ok'))
+            ;(PassportGuard.evaluateAction as jest.Mock).mockResolvedValueOnce({ allowed: false })
+
+            const result = await processUserRegister(validUserData, '123456')
+
+            expect(result.status).toBe(false)
+            expect(result.code).toBe(429)
+            expect(result.message).toContain('Too many registration attempts')
+        })
+
+        it('returns error when user creation fails', async () => {
+            mockCheckPasswd.mockResolvedValueOnce(structuredReturn(true, 200, 'ok'))
+            mockVerifyOTP.mockResolvedValueOnce(structuredReturn(true, 200, 'ok'))
+            mockCreateUser.mockResolvedValueOnce(structuredReturn(false, 500, 'Creation failed'))
+
+            const result = await processUserRegister(validUserData, '123456')
+
+            expect(result.status).toBe(false)
+            expect(result.code).toBe(500)
+        })
+
+        it('registers user successfully with OTP', async () => {
+            mockCheckPasswd.mockResolvedValueOnce(structuredReturn(true, 200, 'ok'))
+            mockVerifyOTP.mockResolvedValueOnce(structuredReturn(true, 200, 'ok'))
+            ;(PassportGuard.evaluateAction as jest.Mock).mockResolvedValue({ allowed: true })
+            mockCreateUser.mockResolvedValueOnce(
+                structuredReturn(true, 201, 'ok', {
+                    id: 'user-1',
+                    email: 'test@example.com',
+                    username: 'testuser',
+                    globalRole: 'USER',
+                    createdAt: new Date(),
+                    updatedAt: new Date(),
+                    lastLoginAt: null,
+                    password: 'hashed',
+                    status: 'ACTIVE',
+                    statusReason: null,
+                    displayName: 'Test User',
+                    deletedAt: null
+                } as any)
+            )
+            mockSendEmail.mockResolvedValueOnce(structuredReturn(true, 200, 'ok'))
+            mockCreateSession.mockResolvedValueOnce(
+                structuredReturn(true, 200, 'ok', { token: 'session-token', expiredAt: 999 })
+            )
+
+            const result = await processUserRegister(validUserData, '123456')
+
+            expect(result.status).toBe(true)
+            expect(result.code).toBe(201)
+            expect(result.message).toBe('User registered successfully')
+        })
+
+        it('unlocks cache in finally block', async () => {
+            mockCheckPasswd.mockResolvedValueOnce(structuredReturn(false, 400, 'weak'))
+
+            await processUserRegister(validUserData)
+
+            expect(mockCache.unlock).toHaveBeenCalled()
+        })
     })
 
-    it('updates email when email is valid and not taken', async () => {
-        mockIsEmail.mockReturnValueOnce({ status: true })
-        mockFindUser.mockResolvedValueOnce(structuredReturn(false, 404, 'User not found'))
-        mockFindUserEmail.mockResolvedValueOnce(structuredReturn(true, 200, 'ok', 'old@example.com'))
-        mockUpdateUserSettings.mockResolvedValueOnce(structuredReturn(true, 200, 'ok'))
-        mockVerifyPasswd.mockResolvedValueOnce(structuredReturn(true, 200, 'Password verified', { compare: true }))
-        mockVerifyOTP.mockResolvedValueOnce(structuredReturn(true, 200, 'OTP verified'))
-        mockSendNotificationEmail.mockResolvedValueOnce(structuredReturn(true, 200, 'Notification sent'))
+    describe('processUserLogin', () => {
+        it('returns error when guard denies login', async () => {
+            ;(PassportGuard.evaluateAction as jest.Mock).mockResolvedValueOnce({ allowed: false })
 
-        const result = await processUserUpdate(
-            'user-1',
-            { email: 'new@example.com' },
-            { password: 'CurrentPass1', OTP: '1234' }
-        )
+            const result = await processUserLogin('email', 'user@example.com', 'pass')
 
-        expect(result).toEqual(structuredReturn(true, 200, 'User updated successfully'))
-        expect(mockUpdateUserSettings).toHaveBeenCalledWith('user-1', { email: 'new@example.com' })
-    })
+            expect(result.status).toBe(false)
+            expect(result.code).toBe(429)
+        })
 
-    it('accepts display_name and maps to displayName update', async () => {
-        mockUpdateUserSettings.mockResolvedValueOnce(structuredReturn(true, 200, 'ok'))
+        it('returns error when password verification fails', async () => {
+            mockVerifyPasswd.mockResolvedValueOnce(structuredReturn(false, 401, 'Invalid password'))
 
-        const result = await processUserUpdate('user-1', { display_name: 'New Name' })
+            const result = await processUserLogin('email', 'user@example.com', 'wrongpass')
 
-        expect(result).toEqual(structuredReturn(true, 200, 'User updated successfully'))
-        expect(mockUpdateUserSettings).toHaveBeenCalledWith('user-1', { displayName: 'New Name' })
+            expect(result.status).toBe(false)
+            expect(result.code).toBe(401)
+            expect(PassportGuard.count).toHaveBeenCalledWith('user.login.failed')
+        })
+
+        it('returns error when user not found', async () => {
+            mockVerifyPasswd.mockResolvedValueOnce(structuredReturn(true, 200, 'ok', { compare: true }))
+            mockFindUser.mockResolvedValueOnce(structuredReturn(false, 404, 'User not found'))
+
+            const result = await processUserLogin('email', 'user@example.com', 'pass')
+
+            expect(result.status).toBe(false)
+            expect(result.code).toBe(404)
+        })
+
+        it('returns error when session creation fails', async () => {
+            const fullUser = { id: 'user-1', username: 'testuser', email: 'user@example.com' } as any
+            ;(PassportGuard.evaluateAction as jest.Mock).mockResolvedValue({ allowed: true })
+            mockVerifyPasswd.mockResolvedValueOnce(structuredReturn(true, 200, 'ok', { compare: true }))
+            mockFindUser.mockResolvedValueOnce(structuredReturn(true, 200, 'ok', fullUser))
+            mockCreateSession.mockResolvedValueOnce(structuredReturn(false, 500, 'Session creation failed'))
+
+            const result = await processUserLogin('email', 'user@example.com', 'pass')
+
+            expect(result.status).toBe(false)
+            expect(result.code).toBe(500)
+        })
+
+        it('logs in successfully', async () => {
+            const fullUser = { id: 'user-1', username: 'testuser', email: 'user@example.com' } as any
+            ;(PassportGuard.evaluateAction as jest.Mock).mockResolvedValue({ allowed: true })
+            mockVerifyPasswd.mockResolvedValueOnce(structuredReturn(true, 200, 'ok', { compare: true }))
+            mockFindUser.mockResolvedValueOnce(structuredReturn(true, 200, 'ok', fullUser))
+            mockCreateSession.mockResolvedValueOnce(
+                structuredReturn(true, 200, 'ok', { token: 'session-token', expiredAt: 999 })
+            )
+
+            const result = await processUserLogin('email', 'user@example.com', 'pass')
+
+            expect(result.status).toBe(true)
+            expect(result.code).toBe(200)
+            expect(result.message).toBe('User logged in successfully')
+            expect(mockRecordUserLastLogin).toHaveBeenCalledWith('user-1')
+        })
+
+        it('handles unexpected errors', async () => {
+            mockVerifyPasswd.mockRejectedValueOnce(new Error('unexpected'))
+
+            const result = await processUserLogin('email', 'user@example.com', 'pass')
+
+            expect(result.status).toBe(false)
+            expect(result.code).toBe(500)
+        })
     })
 })

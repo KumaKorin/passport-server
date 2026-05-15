@@ -35,11 +35,13 @@ const mockGenerateHex = generateHex as jest.MockedFunction<typeof generateHex>
 const mockCurrentTimestamp = currentTimestamp as jest.MockedFunction<typeof currentTimestamp>
 
 const baseTicketData: TicketData = {
-    client_name: 'client-1',
-    redirect_url: 'https://example.com/callback',
-    user_id: 'user-1',
-    profile_id: 'profile-1',
-    expire_at: 1_000
+    appId: 'client-1',
+    redirectUrl: 'https://example.com/callback',
+    userId: 'user-1',
+    profileId: 'profile-1',
+    expireAt: 1_000,
+    isProcessed: false,
+    allowRedeem: false
 }
 
 describe('ticket.service', () => {
@@ -54,6 +56,7 @@ describe('ticket.service', () => {
     describe('generateTicket', () => {
         it('returns ticket when first attempt succeeds', async () => {
             mockGenerateHex.mockReturnValueOnce({ status: true, data: 'abc123' })
+            mockCurrentTimestamp.mockReturnValue(700)
             mockedCache.insertCache.mockResolvedValueOnce(true)
 
             const result = await ticketService.generateTicket(baseTicketData)
@@ -73,6 +76,7 @@ describe('ticket.service', () => {
         it('retries on collision and succeeds on second attempt', async () => {
             mockGenerateHex.mockReturnValueOnce({ status: true, data: 'dup' })
             mockGenerateHex.mockReturnValueOnce({ status: true, data: 'unique' })
+            mockCurrentTimestamp.mockReturnValue(700)
             mockedCache.insertCache.mockResolvedValueOnce(false)
             mockedCache.insertCache.mockResolvedValueOnce(true)
 
@@ -85,6 +89,7 @@ describe('ticket.service', () => {
 
         it('fails after exhausting collision retries', async () => {
             mockGenerateHex.mockReturnValue({ status: true, data: 'dup' })
+            mockCurrentTimestamp.mockReturnValue(700)
             mockedCache.insertCache.mockResolvedValue(false)
 
             const result = await ticketService.generateTicket(baseTicketData)
@@ -115,7 +120,7 @@ describe('ticket.service', () => {
         })
 
         it('returns expired when ticket is past expiry', async () => {
-            mockedCache.readCache.mockResolvedValueOnce({ ...baseTicketData, expire_at: 90 })
+            mockedCache.readCache.mockResolvedValueOnce({ ...baseTicketData, expireAt: 90 })
             mockCurrentTimestamp.mockReturnValue(100)
 
             const result = await ticketService.findTicket('old-ticket')
@@ -124,7 +129,7 @@ describe('ticket.service', () => {
         })
 
         it('returns ticket data when valid', async () => {
-            const ticketData = { ...baseTicketData, expire_at: 200 }
+            const ticketData = { ...baseTicketData, expireAt: 200 }
             mockedCache.readCache.mockResolvedValueOnce(ticketData)
             mockCurrentTimestamp.mockReturnValue(100)
 
@@ -174,52 +179,52 @@ describe('ticket.service', () => {
                 structuredReturn(false, 404, 'Ticket not found')
             )
 
-            const result = await ticketService.updateTicketData('missing', { user_id: 'user-2' })
+            const result = await ticketService.updateTicketData('missing', { userId: 'user-2' })
 
             expect(result).toEqual(structuredReturn(false, 404, 'Ticket not found'))
             expect(mockedCache.updateCache).not.toHaveBeenCalled()
         })
 
         it('updates ticket data and extends expiry', async () => {
-            const existingTicket = { ...baseTicketData, expire_at: 1_000 }
+            const existingTicket = { ...baseTicketData, expireAt: 1_000 }
             jest.spyOn(ticketService, 'findTicket').mockResolvedValueOnce(
                 structuredReturn(true, 200, 'Ticket found successfully', existingTicket)
             )
             mockCurrentTimestamp.mockReturnValue(1_500)
             mockedCache.updateCache.mockResolvedValueOnce(true)
 
-            const result = await ticketService.updateTicketData('t1', { profile_id: 'profile-2' })
+            const result = await ticketService.updateTicketData('t1', { profileId: 'profile-2' })
 
             expect(mockedCache.updateCache).toHaveBeenCalledWith(
                 'ticket:t1',
-                { ...existingTicket, profile_id: 'profile-2', expire_at: 1_800 },
+                { ...existingTicket, profileId: 'profile-2', expireAt: 1_800 },
                 300
             )
             expect(result).toEqual(structuredReturn(true, 200, 'Ticket data updated successfully'))
         })
 
         it('returns error when cache update fails', async () => {
-            const existingTicket = { ...baseTicketData, expire_at: 1_000 }
+            const existingTicket = { ...baseTicketData, expireAt: 1_000 }
             jest.spyOn(ticketService, 'findTicket').mockResolvedValueOnce(
                 structuredReturn(true, 200, 'Ticket found successfully', existingTicket)
             )
             mockCurrentTimestamp.mockReturnValue(2_000)
             mockedCache.updateCache.mockResolvedValueOnce(false)
 
-            const result = await ticketService.updateTicketData('t2', { user_id: 'user-3' })
+            const result = await ticketService.updateTicketData('t2', { userId: 'user-3' })
 
             expect(result).toEqual(structuredReturn(false, 500, 'Error updating ticket data'))
         })
 
         it('returns error when cache update throws', async () => {
-            const existingTicket = { ...baseTicketData, expire_at: 1_000 }
+            const existingTicket = { ...baseTicketData, expireAt: 1_000 }
             jest.spyOn(ticketService, 'findTicket').mockResolvedValueOnce(
                 structuredReturn(true, 200, 'Ticket found successfully', existingTicket)
             )
             mockCurrentTimestamp.mockReturnValue(2_000)
             mockedCache.updateCache.mockRejectedValueOnce(new Error('redis down'))
 
-            const result = await ticketService.updateTicketData('t3', { user_id: 'user-4' })
+            const result = await ticketService.updateTicketData('t3', { userId: 'user-4' })
 
             expect(result).toEqual(structuredReturn(false, 500, 'Error updating ticket data'))
         })
