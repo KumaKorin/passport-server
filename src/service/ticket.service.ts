@@ -7,13 +7,13 @@ export const generateTicket = async (data: TicketData) => {
     logger.debug('service/ticket', 'Generating ticket')
     try {
         for (let attempt = 0; attempt < 32; attempt++) {
-            const { status, data: ticket } = generateHex(32)
+            const { status, data: ticket } = generateHex(64)
             if (!status || !ticket) return structuredReturn(false, 500, 'Error generating ticket')
 
             const structuredTicketKey = `ticket:${ticket}`
 
-            // 这里提供的 expire 可能导致 expire 和 缓存 里的 ttl 不一致问题，不过无伤大雅，只是注释一下。
-            const insertResult = await cache.insertCache(structuredTicketKey, data as object, 300, true)
+            const ttl = Math.max(data.expireAt - currentTimestamp(), 1)
+            const insertResult = await cache.insertCache(structuredTicketKey, data as object, ttl, true)
             if (insertResult) {
                 return structuredReturn(true, 200, 'Ticket generated successfully', ticket)
             }
@@ -33,7 +33,7 @@ export const findTicket = async (ticket: string) => {
         const ticketData = await cache.readCache<TicketData>(`ticket:${ticket}`)
         if (!ticketData) return structuredReturn(false, 404, 'Ticket not found')
 
-        if (ticketData.expire_at < currentTimestamp()) return structuredReturn(false, 410, 'Ticket has expired')
+        if (ticketData.expireAt < currentTimestamp()) return structuredReturn(false, 410, 'Ticket has expired')
 
         return structuredReturn(true, 200, 'Ticket found successfully', ticketData)
     } catch (error) {
@@ -68,7 +68,7 @@ export const updateTicketData = async (ticket: string, newData: Partial<TicketDa
                 existingDataResult.message || 'Error finding ticket'
             )
 
-        const updatedData = { ...existingDataResult.data, ...newData, expire_at: currentTimestamp() + 300 }
+        const updatedData = { ...existingDataResult.data, ...newData, expireAt: currentTimestamp() + 300 }
 
         const updateResult = await cache.updateCache(`ticket:${ticket}`, updatedData as object, 300)
         if (!updateResult) return structuredReturn(false, 500, 'Error updating ticket data')

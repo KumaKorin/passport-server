@@ -1,351 +1,484 @@
-import { User } from '@generated/prisma/client'
-import { processSessionGeneration } from '@processor/session.processor'
+import { Profile, User } from '@generated/prisma/client'
+import { processIntrospectGeneration } from '@processor/introspect.processor'
+import { cache } from '@repo/cache.repo'
 import { UserRegistrationData } from '@schema/auth.schema'
-import { updateUserPasswd, verifyPasswd } from '@service/auth.service'
-import { sendEmail, sendNotificationEmail, sendOTPEmail, verifyOTP } from '@service/mailer.service'
+import { TicketData } from '@schema/ticket.schema'
+import { isProfileAuthorizedThisApp } from '@service/apps.service'
+import { AuditService } from '@service/audit.service'
+import { verifyPasswd } from '@service/auth.service'
+import { isEmailCanSend, sendEmail, sendOTPEmail, verifyOTP } from '@service/mailer.service'
+import { PassportGuard } from '@service/passportguard.service'
 import { checkPasswd } from '@service/passwd.service'
-import { findPlayer } from '@service/player.service'
-import { SessionData, updateSession } from '@service/session.service'
+import { findPrimaryProfileByUser, findProfile, findProfileListByUser } from '@service/profile.service'
+import { createSession, revokeAllSessionsForUser, SessionData } from '@service/session.service'
 import { findTicket, updateTicketData } from '@service/ticket.service'
-import {
-    createUser,
-    findUser,
-    findUserEmail,
-    findUserWithProfiles,
-    generateUsername,
-    updateUserSettings
-} from '@service/user.service'
+import { editUser, isEmailUnique, recordUserLastLogin } from '@service/user.service'
+import { createUser, findUser } from '@service/user.service'
 import emailTemplates from '@template/mailTemplates'
-import { objectToSnakeCase, omitDeepKeys, structuredReturn } from '@util/common.util'
+import { omitDeepKeys, structuredReturn } from '@util/common.util'
+import { serviceErrorHandler } from '@util/errorHandler'
 import { logger } from '@util/logger.util'
-import { getPlayerAvatarUrl } from '@util/mcavatar.util'
 
-//==========================================================================================
-// Auth Service Processors
-//==========================================================================================
+export const processUserRegister = async (userData: UserRegistrationData, OTP?: string) => {
+    logger.debug('processor/auth', 'Processing user registration', omitDeepKeys(userData, ['password']))
 
-export const processUserRegister = async (userData: UserRegistrationData, OTP: string | null = null) => {
-    logger.debug('processor/auth', 'Processing user registration', {
-        userData: omitDeepKeys(userData, ['password']),
-        OTP: OTP ? 'provided' : 'not provided'
-    })
-
-    const checkPasswdResult = await checkPasswd(userData.password)
-    if (!checkPasswdResult.status)
-        return structuredReturn(false, checkPasswdResult.code || 500, checkPasswdResult.message || 'Invalid password')
-
+    const lockKey = `user:${userData.email.toLowerCase()}:lock:registering`
     try {
+        const LockOperation = await cache.lock(lockKey, 60)
+        if (!LockOperation)
+            return structuredReturn(
+                false,
+                429,
+                'Too many registration attempts for this email. Please try again later.'
+            )
+
+        const checkPasswdResult = await checkPasswd(userData.password)
+        if (!checkPasswdResult.status)
+            return structuredReturn(
+                false,
+                checkPasswdResult.code || 400,
+                checkPasswdResult.message || 'Password does not meet complexity requirements'
+            )
+
         if (!OTP) {
-            logger.debug('service/auth', 'Starting generate OTP')
+            const emailUniqueResult = await isEmailUnique(userData.email)
+            if (!emailUniqueResult.status)
+                return structuredReturn(false, emailUniqueResult.code, emailUniqueResult.message)
 
-            const sendResult = await sendOTPEmail(userData.email, 'registration', 10, 4)
-            if (!sendResult.status)
-                return structuredReturn(false, sendResult.code || 500, sendResult.message || 'Internal error')
+            const checkIfCanSendResult = await isEmailCanSend(userData.email, 'user.register.OTP')
+            if (!checkIfCanSendResult.status)
+                return structuredReturn(false, checkIfCanSendResult.code, checkIfCanSendResult.message)
 
-            return structuredReturn(true, 200, 'Send code successfully')
+            const guardDecision = await PassportGuard.evaluateAction('user.sendOTP')
+            if (!guardDecision.allowed)
+                return structuredReturn(false, 429, 'Too many OTP requests. Please try again later.')
+
+            logger.debug('processor/auth', 'Starting sending OTP for user registration', { email: userData.email })
+
+            const sendResult = await sendOTPEmail(userData.email, 'user.register.OTP', 10, 6)
+            if (!sendResult.status) return structuredReturn(false, sendResult.code, sendResult.message)
+
+            return structuredReturn(true, 200, 'OTP sent successfully. Please check your email.', { sentOTP: true })
         }
 
-        if (!userData.username) {
-            const generateResult = await generateUsername()
-            if (!generateResult.status || !generateResult.data)
-                return structuredReturn(false, generateResult.code || 500, generateResult.message || 'Internal error')
+        const verifyResult = await verifyOTP(userData.email, 'user.register.OTP', OTP)
+        if (!verifyResult.status) return structuredReturn(false, verifyResult.code, verifyResult.message)
 
-            userData.username = generateResult.data
+        // 验证是否在短时间内注册大量账户
+        const guardDecision = await PassportGuard.evaluateAction('user.register.attempt')
+        if (!guardDecision.allowed)
+            return structuredReturn(false, 429, 'Too many registration attempts. Please try again later.')
+
+        const registrationResult = await createUser(userData)
+        if (!registrationResult.status || !registrationResult.data) {
+            AuditService.recordAudit({
+                action: 'user.account.register.failed',
+                details: { identifier: userData.email, errorReason: registrationResult.message || 'Unknown error' }
+            })
+
+            return structuredReturn(
+                false,
+                registrationResult.code || 500,
+                registrationResult.message || 'Failed to register user'
+            )
+        }
+        logger.info('processor/auth', 'User registered successfully', { userId: registrationResult.data.id })
+
+        const structuredUserData = {
+            id: registrationResult.data.id,
+            email: registrationResult.data.email,
+            username: registrationResult.data.username,
+            globalRole: registrationResult.data.globalRole,
+            createdAt: registrationResult.data.createdAt,
+            updatedAt: registrationResult.data.updatedAt,
+            lastLoginAt: registrationResult.data.lastLoginAt
         }
 
-        const checkOTP = await verifyOTP(userData.email, 'registration', OTP)
-        if (!checkOTP.status)
-            return structuredReturn(false, checkOTP.code || 500, checkOTP.message || 'OTP verification failed')
-
-        const registerResult = await createUser(userData)
-        if (!registerResult.status)
-            return structuredReturn(false, registerResult.code || 500, registerResult.message || 'Internal error')
+        // 注册成功审计已由 createUser 内部记录，此处不再重复
 
         const sendWelcome = await sendEmail(
             userData.email,
-            `[MIAOMC] 欢迎 ${userData.username} 加入MIAOMC！`,
-            emailTemplates.welcomeEmail({ username: userData.username }),
-            true
+            '[MIAOMC] 欢迎加入 MIAOMC！',
+            emailTemplates.welcomeEmail({ username: registrationResult.data.username })
         )
-        if (!sendWelcome.status) logger.warn('service/auth', 'Failed to send welcome email', sendWelcome)
 
-        const regResult = omitDeepKeys(registerResult.data, ['password'])
+        if (!sendWelcome.status)
+            logger.warn('processor/auth', 'Failed to send welcome email after registration', {
+                userId: registrationResult.data.id
+            })
 
-        return structuredReturn(true, 200, 'User registered successfully', regResult)
-    } catch (err) {
-        logger.error('service/auth', 'Error processing user registration', err)
-        return structuredReturn(false, 500, 'Error processing user registration')
+        // 生成用户 Session
+        const sessionResult = await createSession('id', registrationResult.data.id, true)
+        if (!sessionResult.status || !sessionResult.data)
+            logger.warn('processor/auth', 'Failed to create session after registration', {
+                userId: registrationResult.data.id,
+                errorReason: sessionResult.message || 'Unknown error'
+            })
+
+        return structuredReturn(true, 201, 'User registered successfully', {
+            user: structuredUserData,
+            session: sessionResult.data
+        })
+    } catch (error) {
+        AuditService.recordAudit({
+            action: 'user.account.register.failed',
+            details: {
+                identifier: userData.email,
+                errorReason: error instanceof Error ? error.message : 'Unknown error'
+            }
+        })
+        return serviceErrorHandler(error, 'processor/auth', 'Error processing user registration')
+    } finally {
+        await cache.unlock(lockKey)
     }
 }
 
 export const processUserLogin = async (identifier: 'email' | 'username', value: string, passwd: string) => {
-    logger.debug('processor/auth', `Processing user login for ${identifier}`, { value })
+    logger.debug('processor/auth', 'Processing user login', { identifier, value })
 
     try {
-        const verifyResult = await verifyPasswd(identifier, value, passwd)
-        if (!verifyResult.status)
-            return structuredReturn(false, verifyResult.code || 500, verifyResult.message || 'Internal error')
+        const guardDecision = await PassportGuard.evaluateAction('user.login.attempt')
+        if (!guardDecision.allowed)
+            return structuredReturn(false, 429, 'Too many login attempts. Please try again later.')
 
-        const SessionTokenData = await processSessionGeneration(identifier, value)
-        if (!SessionTokenData.status || !SessionTokenData.data)
+        const passwdVerifyResult = await verifyPasswd(identifier, value, passwd)
+        if (!passwdVerifyResult.status || !passwdVerifyResult.data?.compare) {
+            AuditService.recordAudit({
+                action: 'user.account.login.failed',
+                details: {
+                    identifier: `${identifier}:${value}`,
+                    errorReason: passwdVerifyResult.message || 'Invalid credentials'
+                }
+            })
+
+            // Passport Guard 计数操作
+            void PassportGuard.count('user.login.failed')
+
             return structuredReturn(
                 false,
-                SessionTokenData.code || 500,
-                SessionTokenData.message || 'Error generating session token'
+                passwdVerifyResult.code || 400,
+                passwdVerifyResult.message || 'Invalid credentials'
             )
+        }
 
-        const userInformation = await findUser(identifier, value)
-        if (!userInformation.status || !userInformation.data)
+        const findUserResult = await findUser(identifier, value)
+        if (!findUserResult.status || !findUserResult.data) {
+            AuditService.recordAudit({
+                action: 'user.account.login.failed',
+                details: {
+                    identifier: `${identifier}:${value}`,
+                    errorReason: findUserResult.message || 'User not found'
+                }
+            })
+            return structuredReturn(false, 404, 'User not found')
+        }
+        const userData = findUserResult.data
+
+        const sessionResult = await createSession('id', userData.id, true)
+        if (!sessionResult.status || !sessionResult.data) {
+            AuditService.recordAudit({
+                action: 'user.account.login.failed',
+                details: {
+                    identifier: `${identifier}:${value}`,
+                    errorReason: sessionResult.message || 'Failed to create session'
+                }
+            })
             return structuredReturn(
                 false,
-                userInformation.code || 500,
-                userInformation.message || 'Error retrieving user information'
+                sessionResult.code || 500,
+                sessionResult.message || 'Failed to create session'
             )
-        const userData = userInformation.data
-        const structuredData = {
-            user: {
-                uid: userData.id,
-                username: userData.username,
-                email: userData.email,
-                created_at: userData.createdAt,
-                last_login: userData.lastLoginAt
-            },
-            session: {
-                ...SessionTokenData.data
-            }
         }
 
-        return structuredReturn(true, 200, 'Login successfully', structuredData)
-    } catch (err) {
-        logger.error('service/auth', 'Error processing user login', err)
-        return structuredReturn(false, 500, 'Error processing user login')
-    }
-}
-
-export const processProfileSelect = async (profileId: string, ticket: string, session: string) => {
-    logger.debug('processor/bind', 'Processing profile select', { profileId, ticket })
-    if (!profileId || !ticket) return structuredReturn(false, 400, 'Invalid arguments')
-    try {
-        const ticketDataResult = await findTicket(ticket)
-        if (!ticketDataResult.status || !ticketDataResult.data)
-            return structuredReturn(false, ticketDataResult.code, ticketDataResult.message)
-
-        const profileDataResult = await findPlayer('uuid', profileId)
-        if (!profileDataResult.status || !profileDataResult.data)
-            return structuredReturn(false, profileDataResult.code, profileDataResult.message)
-
-        // 检查 profile 是否属于 ticket 所属用户
-        if (ticketDataResult.data.user_id !== profileDataResult.data.userId)
-            return structuredReturn(false, 403, 'Profile does not belong to ticket user')
-
-        const structuredProfile = {
-            profile_uuid: profileDataResult.data.uuid,
-            profile_name: profileDataResult.data.playerName,
-            profile_scope: [],
-            is_primary: profileDataResult.data.isPrimary
-        }
-        const sessionUpdateResult = await updateSession(session, { profile: structuredProfile })
-        if (!sessionUpdateResult.status)
-            return structuredReturn(false, sessionUpdateResult.code, sessionUpdateResult.message)
-
-        const updateResult = await updateTicketData(ticket, { profile_id: profileId })
-        if (!updateResult.status) return structuredReturn(false, updateResult.code, updateResult.message)
-
-        return structuredReturn(true, 200, 'Profile selected successfully')
+        void recordUserLastLogin(userData.id)
+        return structuredReturn(true, 200, 'User logged in successfully', sessionResult.data)
     } catch (error) {
-        logger.error('processor/bind', 'Error processing profile select', error)
-        return structuredReturn(false, 500, 'Error processing profile select')
+        return serviceErrorHandler(error, 'processor/auth', 'Error processing user login')
     }
 }
 
-export const processReadCurrent = async (session: SessionData) => {
-    logger.debug('processor/auth', 'Processing read current user', { session })
-    try {
-        const excluded: (keyof User)[] = ['updatedAt', 'deletedAt']
-        const userId = session.user_id
-        const sessionProfileUUID = session.profile?.profile_uuid
+export const processProfileSelect = async (userId: string, profileId: string, ticket: string) => {
+    logger.debug('processor/auth', 'Processing profile selection', { profileId })
 
-        // 1. 一次查询用户 + 相关 profile（primary + session profile）
-        const readResult = await findUserWithProfiles(userId, sessionProfileUUID)
-        if (!readResult.status || !readResult.data)
+    let appId: string | undefined = undefined
+    try {
+        const ticketData = await findTicket(ticket)
+        if (!ticketData.status || !ticketData.data)
+            return structuredReturn(false, ticketData.code || 400, ticketData.message || 'Invalid ticket')
+
+        appId = ticketData.data.appId
+
+        const profileData = await findProfile(profileId)
+        if (!profileData.status || !profileData.data)
+            return structuredReturn(false, profileData.code || 404, profileData.message || 'Profile not found')
+
+        if (profileData.data.userId !== userId) {
+            // 攻击行为：尝试选择不属于自己的 Profile
+            AuditService.recordSecurityLog({
+                action: 'security.dangerouslyRequest.selectProfileThatNotBelongToUser',
+                details: {
+                    userId,
+                    profileId,
+                    appId
+                }
+            })
+            PassportGuard.count('user.profile.selectThatNotBelongToUser')
+            return structuredReturn(false, 403, 'This profile does not belong to the user')
+        }
+
+        // 这里不做 Guard 评估了，毕竟已经登录了，选个配置文件而已，过于严格反而不好
+        const isProfileAllowed = await isProfileAuthorizedThisApp(profileId, appId)
+        if (!isProfileAllowed) {
+            AuditService.recordAudit({
+                action: 'client.introspect.generate.failed',
+                details: {
+                    profileId,
+                    appId,
+                    errorReason: 'Profile not authorized for this app'
+                },
+                userId,
+                profileId: profileId
+            })
+            return structuredReturn(false, 403, 'This profile is not authorized to use this app')
+        }
+
+        const createIntrospectResult = await processIntrospectGeneration(profileId, appId)
+        if (!createIntrospectResult.status || !createIntrospectResult.data)
             return structuredReturn(
                 false,
-                readResult.code || 500,
-                readResult.message || 'Error retrieving user information'
+                createIntrospectResult.code || 500,
+                createIntrospectResult.message || 'Failed to generate introspect token'
             )
 
-        const { players = [], ...userInfo } = readResult.data as { players?: Array<Record<string, unknown>> }
-        const safeUserData = omitDeepKeys(userInfo, excluded)
+        const itData = createIntrospectResult.data.tokenData
+        const it = createIntrospectResult.data.token
 
-        const safeProfiles = players.map((profile) => {
-            const sanitizedProfile = omitDeepKeys(profile, ['updatedAt', 'deletedAt']) as Record<string, unknown> & {
-                uuid?: string
-                isPrimary?: boolean
-            }
+        const ticketDataToUpdate = {
+            userId: itData.userId,
+            profileId: itData.profileId,
+            appId: itData.appId,
+            introspectToken: it,
+            allowRedeem: true,
+            isProcessed: true
+        } as Partial<TicketData>
 
-            return {
-                ...sanitizedProfile,
-                avatar:
-                    typeof sanitizedProfile.uuid === 'string'
-                        ? getPlayerAvatarUrl(sanitizedProfile.uuid as string)
-                        : null
+        // 跟新 Ticket 数据
+        const updateTicketResult = await updateTicketData(ticket, ticketDataToUpdate)
+        if (!updateTicketResult.status)
+            return structuredReturn(
+                false,
+                updateTicketResult.code || 500,
+                updateTicketResult.message || 'Failed to update ticket with introspect token'
+            )
+
+        AuditService.recordAudit({
+            action: 'client.introspect.generate.success',
+            details: {
+                profileId: itData.profileId,
+                appId: itData.appId,
+                introspectToken: it.slice(0, 8) + '....'
+            },
+            userId: itData.userId,
+            profileId: itData.profileId
+        })
+        return structuredReturn(true, 200, 'Profile selected successfully', { redirect: ticketData.data.redirectUrl })
+    } catch (error) {
+        AuditService.recordAudit({
+            action: 'client.introspect.generate.failed',
+            details: {
+                profileId,
+                appId: appId || 'unknown',
+                errorReason: error instanceof Error ? error.message : 'Unknown error'
             }
         })
-        const primaryProfile = safeProfiles.find((profile) => profile.isPrimary)
+        return serviceErrorHandler(error, 'processor/auth', 'Error processing profile selection')
+    }
+}
 
-        if (!primaryProfile) {
-            logger.warn('processor/auth', `Primary profile not found for user ${userId}`)
-        }
+export const processReadCurrent = async (sessionData: SessionData) => {
+    logger.debug('processor/auth', 'Processing read current session data', { userId: sessionData.userId })
 
-        // 2. 组装 session.profile
-        let sessionData = {
-            is_primary: session.is_primary,
-            profile: {}
-        }
+    try {
+        const userId = sessionData.userId
 
-        if (sessionProfileUUID) {
-            const selectedProfile = safeProfiles.find((profile) => profile.uuid === sessionProfileUUID)
-            if (selectedProfile) {
-                sessionData.profile = selectedProfile
-            } else {
-                logger.warn('processor/auth', `Session profile ${sessionProfileUUID} not found for user ${userId}`)
+        let finalData: { isPrimary: boolean } & ({ profiles: Profile[] } | { primaryProfile: Profile })
+
+        // isPrimary 语义：primary session 由登录/注册直接创建，代表用户本人操作，因此返回全部 profiles；
+        // 非 primary session（如通过 profileId 从 verifier 生成）仅返回主要 profile，
+        // 供前端展示"你应该用哪个 Profile 登录"的安全提示。
+        if (sessionData.isPrimary) {
+            const myProfiles = await findProfileListByUser(userId)
+            if (!myProfiles.status || !myProfiles.data)
+                return structuredReturn(
+                    false,
+                    myProfiles.code || 500,
+                    myProfiles.message || 'Failed to fetch user profiles'
+                )
+            const safeProfiles = omitDeepKeys(myProfiles.data, ['deletedAt'])
+
+            finalData = {
+                isPrimary: true,
+                profiles: safeProfiles
+            }
+        } else {
+            const findResult = await findPrimaryProfileByUser(userId)
+            if (!findResult.status || !findResult.data)
+                return structuredReturn(
+                    false,
+                    findResult.code || 500,
+                    findResult.message || 'Failed to fetch primary profile'
+                )
+
+            const safeProfile = omitDeepKeys(findResult.data, ['deletedAt'])
+            finalData = {
+                isPrimary: false,
+                primaryProfile: safeProfile
             }
         }
 
-        // 3. 构造最终返回的数据结构
-        const finalData = {
-            ...safeUserData,
-            session: sessionData,
-            primary_profile: primaryProfile || null
+        // 用来验证最终数据结构是否正确，必须包含 isPrimary 字段，且为 boolean 类型
+        if ('isPrimary' in finalData && typeof finalData.isPrimary === 'boolean') {
+            return structuredReturn(true, 200, 'Current session data fetched successfully', finalData)
         }
 
-        const toSnakeCase = objectToSnakeCase(finalData)
-
-        return structuredReturn(true, 200, 'Current user information retrieved successfully', toSnakeCase)
+        // sessionData 中缺失 isPrimary 字段，数据结构不合法
+        return structuredReturn(false, 500, 'Invalid session data: missing isPrimary field')
     } catch (error) {
-        logger.error('processor/auth', 'Error processing read current user', error)
-        return structuredReturn(false, 500, 'Error processing read current user')
+        return serviceErrorHandler(error, 'processor/auth', 'Error processing read current session data')
     }
 }
 
-export const processUserEmailChange = async (userId: string, newEmail: string, OTP?: string) => {
-    logger.debug('processor/auth', 'Processing user email change', { userId, newEmail })
-
-    try {
-        if (!OTP) {
-            const sendResult = await sendOTPEmail(newEmail, 'email_change', 10, 4)
-            if (!sendResult.status)
-                return structuredReturn(false, sendResult.code || 500, sendResult.message || 'Error sending OTP email')
-            return structuredReturn(true, 200, 'OTP sent successfully', { OTP: 'sent' })
-        }
-
-        const checkOTPResult = await verifyOTP(newEmail, 'email_change', OTP)
-        if (!checkOTPResult.status)
-            return structuredReturn(false, checkOTPResult.code || 500, checkOTPResult.message || 'Invalid OTP')
-
-        const findUserEmailResult = await findUserEmail(userId)
-        if (!findUserEmailResult.status || !findUserEmailResult.data) {
-            logger.warn('processor/auth', 'Failed to find user email for notification', { userId })
-        } else {
-            const notificationResult = await sendNotificationEmail(findUserEmailResult.data, 'email_changed')
-            if (!notificationResult.status)
-                logger.warn('processor/auth', 'Failed to send email change notification email', notificationResult)
-        }
-
-        const updateResult = await updateUserSettings(userId, { email: newEmail })
-        if (!updateResult.status)
-            return structuredReturn(false, updateResult.code || 500, updateResult.message || 'Error updating email')
-
-        return structuredReturn(true, 200, 'Email updated successfully')
-    } catch (error) {
-        logger.error('processor/auth', 'Error processing user email change', error)
-        return structuredReturn(false, 500, 'Error processing user email change')
-    }
-}
-
+export type ProcessUserUpdatePatch = Partial<Pick<User, 'email' | 'username' | 'password' | 'displayName'>>
 export const processUserUpdate = async (
     userId: string,
-    updateData: Partial<{ email: string; password: string; display_name: string }>,
-    credentials?: Partial<{ OTP: string; password: string }>
+    patch: ProcessUserUpdatePatch,
+    credentials?: { OTP?: string; password?: string }
 ) => {
-    logger.debug('processor/auth', 'Processing user update', {
-        userId,
-        updateData: omitDeepKeys(updateData, ['password'])
-    })
-
-    if (Object.keys(updateData).length === 0) return structuredReturn(false, 400, 'No data provided for update')
+    logger.debug('processor/auth', 'Processing user update', { userId, patch: omitDeepKeys(patch, ['password']) })
 
     try {
-        const fieldsToUpdate = [
-            typeof updateData.password === 'string' ? 'password' : null,
-            typeof updateData.email === 'string' ? 'email' : null,
-            typeof updateData.display_name === 'string' ? 'displayName' : null
-        ].filter((field): field is 'password' | 'email' | 'displayName' => field !== null)
+        const dataToArray = Object.entries(patch).filter(([, v]) => v != null && v !== undefined)
+        if (dataToArray.length === 0 || dataToArray.length > 1)
+            return structuredReturn(
+                false,
+                400,
+                'Only one field can be updated at a time, and at least one field must be provided'
+            )
 
-        if (fieldsToUpdate.length === 0) {
-            return structuredReturn(false, 400, 'No valid fields to update')
-        }
-
-        if (fieldsToUpdate.length > 1) {
-            return structuredReturn(false, 400, 'Only one field can be updated at a time')
-        }
-
-        const fieldThatNeedsPassword = ['email', 'password']
-        const isUpdateNeedCurrentPasswd = fieldsToUpdate.some((field) => fieldThatNeedsPassword.includes(field))
-
-        if (isUpdateNeedCurrentPasswd) {
-            if (!credentials?.password)
-                return structuredReturn(false, 400, 'Current password is required to update email or password')
-
-            const verifyPasswdResult = await verifyPasswd('id', userId, credentials.password)
-            if (!verifyPasswdResult.status || !verifyPasswdResult.data?.compare)
-                return structuredReturn(false, 400, 'Invalid current password')
-        }
-
-        if (updateData.password) {
-            const checkPasswdResult = await checkPasswd(updateData.password)
+        if (patch.password) {
+            const checkPasswdResult = await checkPasswd(patch.password)
             if (!checkPasswdResult.status)
                 return structuredReturn(
                     false,
-                    checkPasswdResult.code || 500,
-                    checkPasswdResult.message || 'Invalid password'
-                )
-
-            const userPasswdUpdateResult = await updateUserPasswd('id', userId, updateData.password)
-            if (!userPasswdUpdateResult.status)
-                return structuredReturn(
-                    false,
-                    userPasswdUpdateResult.code || 500,
-                    userPasswdUpdateResult.message || 'Error updating password'
+                    checkPasswdResult.code || 400,
+                    checkPasswdResult.message || 'Password does not meet complexity requirements'
                 )
         }
 
-        if (updateData.email) {
-            const processResult = await processUserEmailChange(userId, updateData.email, credentials?.OTP)
-            if (!processResult.status)
-                return structuredReturn(
-                    false,
-                    processResult.code || 500,
-                    processResult.message || 'Error updating email'
-                )
-            if (processResult.data?.OTP === 'sent') return processResult
+        if (patch.email) {
+            const checkUniqueResult = await isEmailUnique(patch.email)
+            if (!checkUniqueResult.status && checkUniqueResult.data?.isUnique === false) {
+                return structuredReturn(false, checkUniqueResult.code, checkUniqueResult.message)
+            }
         }
 
-        if (updateData.display_name) {
-            const userDisplayNameUpdateResult = await updateUserSettings(userId, {
-                displayName: updateData.display_name
-            })
-            if (!userDisplayNameUpdateResult.status)
-                return structuredReturn(
-                    false,
-                    userDisplayNameUpdateResult.code || 500,
-                    userDisplayNameUpdateResult.message || 'Error updating display name'
-                )
+        let needCredential = { password: false, OTP: false }
+        if (patch.password) needCredential.password = true
+        if (patch.email) needCredential.OTP = true
+
+        const findUserResult = await findUser('id', userId)
+        if (!findUserResult.status || !findUserResult.data)
+            return structuredReturn(false, findUserResult.code || 404, findUserResult.message || 'User not found')
+        const userData = findUserResult.data
+
+        if (needCredential.OTP) {
+            const userEmail = userData.email
+
+            if (!credentials?.OTP) {
+                const checkIfCanSendResult = await isEmailCanSend(userEmail, 'user.changeEmail.OTP')
+                if (!checkIfCanSendResult.status)
+                    return structuredReturn(false, checkIfCanSendResult.code, checkIfCanSendResult.message)
+
+                const sendResult = await sendOTPEmail(userEmail, 'user.changeEmail.OTP', 10, 6)
+
+                if (!sendResult.status) return structuredReturn(false, sendResult.code, sendResult.message)
+                return structuredReturn(true, 200, 'OTP sent successfully. Please check your email.', { sentOTP: true })
+            }
+
+            const verifyResult = await verifyOTP(userData.email, 'user.changeEmail.OTP', credentials.OTP)
+            if (!verifyResult.status) return structuredReturn(false, verifyResult.code, verifyResult.message)
         }
+
+        if (needCredential.password) {
+            if (!credentials?.password)
+                return structuredReturn(false, 400, 'Current password is required to change password')
+
+            const verifyPasswdResult = await verifyPasswd('id', userId, credentials.password)
+            if (!verifyPasswdResult.status || !verifyPasswdResult.data?.compare)
+                return structuredReturn(false, verifyPasswdResult.code || 400, 'Invalid password credential')
+        }
+
+        // 此处必然只有一个字段需要更新，所以直接取第一个即可
+        const updateResult = await editUser(userId, patch)
+        if (!updateResult.status || !updateResult.data)
+            return structuredReturn(false, updateResult.code || 500, updateResult.message || 'Failed to update user')
 
         return structuredReturn(true, 200, 'User updated successfully')
     } catch (error) {
-        logger.error('processor/auth', 'Error processing user update', error)
-        return structuredReturn(false, 500, 'Error processing user update')
+        return serviceErrorHandler(error, 'processor/auth', 'Error processing user update')
+    }
+}
+
+export const processUserFindPasswd = async (
+    identifier: 'email' | 'username',
+    value: string,
+    newPasswd: string,
+    OTP?: string
+) => {
+    logger.debug('processor/auth', 'Processing user find password', { identifier, value })
+
+    try {
+        const checkPasswdResult = await checkPasswd(newPasswd)
+        if (!checkPasswdResult.status)
+            return structuredReturn(
+                false,
+                checkPasswdResult.code || 400,
+                checkPasswdResult.message || 'Password does not meet complexity requirements'
+            )
+
+        // 找到对应用户
+        const findUserResult = await findUser(identifier, value)
+        if (!findUserResult.status || !findUserResult.data)
+            return structuredReturn(false, findUserResult.code || 404, findUserResult.message || 'User not found')
+
+        const userData = findUserResult.data
+        if (!OTP) {
+            const isEmailCanSendResult = await isEmailCanSend(userData.email, 'user.resetPassword.OTP')
+            if (!isEmailCanSendResult.status)
+                return structuredReturn(false, isEmailCanSendResult.code, isEmailCanSendResult.message)
+
+            const sendResult = await sendOTPEmail(userData.email, 'user.resetPassword.OTP', 10, 6)
+            if (!sendResult.status) return structuredReturn(false, sendResult.code, sendResult.message)
+
+            return structuredReturn(true, 200, 'OTP sent successfully. Please check your email.', { sentOTP: true })
+        }
+
+        const verifyResult = await verifyOTP(userData.email, 'user.resetPassword.OTP', OTP)
+        if (!verifyResult.status) return structuredReturn(false, verifyResult.code, verifyResult.message)
+
+        const updateUserPasswd = await editUser(userData.id, { password: newPasswd })
+        if (!updateUserPasswd.status || !updateUserPasswd.data)
+            return structuredReturn(
+                false,
+                updateUserPasswd.code || 500,
+                updateUserPasswd.message || 'Failed to update user password'
+            )
+
+        // 密码已更改，撤销该用户所有已有 Session 和 Introspect，防止旧凭据继续有效
+        await revokeAllSessionsForUser(userData.id)
+
+        return structuredReturn(true, 200, 'Password found successfully')
+    } catch (error) {
+        return serviceErrorHandler(error, 'processor/auth', 'Error processing user find password')
     }
 }

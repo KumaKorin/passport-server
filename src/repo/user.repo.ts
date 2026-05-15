@@ -1,250 +1,253 @@
-import { Prisma } from '@generated/prisma/browser'
+import { ProfileWhereInput, UserUpdateInput, UserWhereUniqueInput } from '@generated/prisma/models'
 import { db } from '@repo/index.repo'
-import { generateUsername } from '@service/user.service'
-import { isEmail, structuredReturn } from '@util/common.util'
+import { omitDeepKeys, structuredReturn } from '@util/common.util'
+import { repoErrorHandler } from '@util/errorHandler'
 import { logger } from '@util/logger.util'
 
-export const isUserExist = async (identifier: 'username' | 'email' | 'id', value: string | number) => {
-    logger.debug('repo/user', 'Checking if user exists', { identifier, value })
-
-    if (identifier === 'email' && !isEmail(value as string).status)
-        return structuredReturn(false, 400, 'Invalid email format')
-
-    try {
-        const whereField = { [identifier]: value } as unknown as Prisma.UserWhereUniqueInput
-        const user = await db.user.findUnique({
-            where: {
-                ...whereField
-            }
-        })
-
-        if (!user) {
-            return structuredReturn(false, 404, 'User does not exist')
-        }
-
-        const { password: _password, ...userWithoutPasswd } = user
-
-        return structuredReturn(true, 200, 'User exists', userWithoutPasswd)
-    } catch (err) {
-        logger.error('repo/user', 'Error to find user', err)
-        return structuredReturn(false, 500, 'Error to find user')
-    }
-}
-
-export const isUserRegistrable = async (email: string, username: string) => {
-    logger.debug('repo/user', 'Checking if user exists', { email, username })
-
-    try {
-        const user = await db.user.findMany({
-            where: {
-                OR: [{ email }, { username }]
-            }
-        })
-
-        if (user.length > 0) {
-            return structuredReturn(false, 409, 'Email or Username already exists', user)
-        }
-
-        return structuredReturn(true, 200, 'User can be registered')
-    } catch (err) {
-        logger.error('repo/user', 'Error inserting user', err)
-        return structuredReturn(false, 500, 'Error inserting user')
-    }
-}
-
-export const insertUser = async (email: string, username: string | undefined, password: string) => {
+export const insertUser = async (email: string, username: string, passwdHash: string) => {
     logger.debug('repo/user', 'Inserting user', { email, username })
 
-    if (!email || !password) return structuredReturn(false, 400, 'Invalid arguments')
-
     try {
-        // 该逻辑可能理论上永远无法触达，但因为安全问题，保留冗余
-        if (!username) {
-            const generateResult = await generateUsername()
-            if (!generateResult.status || !generateResult.data)
-                return structuredReturn(false, generateResult.code || 500, generateResult.message || 'Internal error')
-
-            username = generateResult.data
-        }
-
-        const checkResult = await isUserRegistrable(email, username)
-        if (!checkResult.status) return structuredReturn(false, checkResult.code, checkResult.message)
-
         const user = await db.user.create({
             data: {
                 email,
                 username,
-                password,
+                password: passwdHash,
                 displayName: username
             }
         })
 
-        if (!user) {
-            return structuredReturn(false, 500, 'User insertion failed')
-        }
+        const safeUser = omitDeepKeys(user, ['password'])
 
-        return structuredReturn(true, 201, 'User inserted successfully', { ...user, password: undefined })
-    } catch (err) {
-        if ((err as { code?: string })?.code === 'P2002') {
-            logger.warn('repo/user', 'Race condition detected: User already exists', err)
-            return structuredReturn(false, 409, 'Email or Username already exists')
-        }
-        logger.error('repo/user', 'Error inserting user', err)
-        return structuredReturn(false, 500, 'Error inserting user')
+        logger.debug('repo/user', 'User inserted successfully', { safeUser })
+        return structuredReturn(true, 200, 'User inserted successfully', safeUser)
+    } catch (error) {
+        return repoErrorHandler(error, 'repo/user', 'Error when inserting user')
     }
 }
 
-export const readUser = async (identifier: 'username' | 'email' | 'id', value: string | number) => {
-    logger.debug('repo/user', 'Reading user', { identifier, value })
-
-    if (identifier === 'email' && !isEmail(value as string).status)
-        return structuredReturn(false, 400, 'Invalid email format')
-
-    const whereField = { [identifier]: value } as unknown as Prisma.UserWhereUniqueInput
+export const deleteUser = async (userId: string) => {
+    logger.debug('repo/user', 'Deleting user', { userId })
     try {
-        const user = await db.user.findFirst({
+        const deleteResult = await db.user.update({
+            where: {
+                id: userId
+            },
+            data: {
+                deletedAt: new Date(),
+                email: `${userId}_deleted@passport.miaomc.cn`,
+                password: 'USER_DELETED',
+                displayName: `Del_${userId}`
+            }
+        })
+
+        logger.debug('repo/user', 'User deleted successfully', { deleteResult })
+        return structuredReturn(true, 200, 'User deleted successfully')
+    } catch (error) {
+        return repoErrorHandler(error, 'repo/user', 'Error when deleting user')
+    }
+}
+
+type UpdateUserPatch = Pick<
+    UserUpdateInput,
+    'email' | 'username' | 'displayName' | 'password' | 'globalRole' | 'lastLoginAt' | 'status'
+>
+
+export const updateUser = async (userId: string, patch: UpdateUserPatch) => {
+    logger.debug('repo/user', 'Updating user', { userId, patch })
+
+    try {
+        const dataToUpdate = Object.fromEntries(
+            Object.entries(patch).filter(([, value]) => value !== null && value !== undefined)
+        ) satisfies UpdateUserPatch
+
+        const user = await db.user.update({
+            where: { id: userId },
+            data: dataToUpdate
+        })
+
+        const safeUser = omitDeepKeys(user, ['password'])
+
+        logger.debug('repo/user', 'User updated successfully', { safeUser })
+
+        return structuredReturn(true, 200, 'User updated successfully', safeUser)
+    } catch (error) {
+        return repoErrorHandler(error, 'repo/user', 'Error when updating user')
+    }
+}
+
+export const readUser = async (identifier: 'username' | 'id' | 'email', value: string) => {
+    logger.debug('repo/user', 'Reading user', { identifier, value })
+    try {
+        const whereField: UserWhereUniqueInput =
+            identifier === 'username' ? { username: value } : identifier === 'email' ? { email: value } : { id: value }
+
+        const user = await db.user.findUnique({
             where: {
                 ...whereField,
                 deletedAt: null
             }
         })
-        if (!user) return structuredReturn(false, 404, 'User not found')
 
-        return structuredReturn(true, 200, 'User found successfully', user)
-    } catch (err) {
-        logger.error('repo/user', 'Error reading user', err)
-        return structuredReturn(false, 500, 'Error reading user')
+        if (!user) return structuredReturn(true, 404, 'User not found', null)
+
+        const safeUser = omitDeepKeys(user, ['password'])
+
+        return structuredReturn(true, 200, 'User read successfully', safeUser)
+    } catch (error) {
+        return repoErrorHandler(error, 'repo/user', 'Error when reading user')
     }
 }
 
-export const readUserWithProfiles = async (userId: string, sessionProfileUUID?: string) => {
-    logger.debug('repo/user', 'Reading user with primary and session profile', { userId, sessionProfileUUID })
-
-    try {
-        const playersWhere = sessionProfileUUID
-            ? {
-                  deletedAt: null,
-                  OR: [{ isPrimary: true }, { uuid: sessionProfileUUID }]
-              }
-            : {
-                  deletedAt: null,
-                  isPrimary: true
-              }
-
-        const user = await db.user.findFirst({
-            where: {
-                id: userId,
-                deletedAt: null
-            },
-            include: {
-                players: {
-                    where: playersWhere
-                }
-            }
-        })
-
-        if (!user) return structuredReturn(false, 404, 'User not found')
-
-        return structuredReturn(true, 200, 'User with profiles found successfully', user)
-    } catch (err) {
-        logger.error('repo/user', 'Error reading user with profiles', err)
-        return structuredReturn(false, 500, 'Error reading user with profiles')
-    }
-}
-
-export const readUserList = async (offset = 0, limit = 10) => {
-    logger.debug('repo/user', 'Reading user list', { offset, limit })
+export const readUserList = async (offset: number, limit: number, showDel: boolean) => {
+    logger.debug('repo/user', 'Reading user list', { offset, limit, showDel })
 
     try {
         const users = await db.user.findMany({
+            where: {
+                ...(showDel ? null : { deletedAt: null })
+            },
             skip: offset,
             take: limit
         })
 
-        const usersWithoutPasswd = users.map(({ password: _password, ...user }) => user)
+        if (users.length < 1) return structuredReturn(true, 200, 'Empty user list', [])
 
-        return structuredReturn(true, 200, 'User list retrieved successfully', usersWithoutPasswd)
+        const safeUsers = users.map((user) => omitDeepKeys(user, ['password']))
+        return structuredReturn(true, 200, 'User list retrieved successfully', safeUsers)
     } catch (error) {
-        logger.error('repo/user', 'Error reading user list', error)
-        return structuredReturn(false, 500, 'Error reading user list')
+        return repoErrorHandler(error, 'repo/user', 'Error when reading user list')
     }
 }
 
-export const updateUser = async (
-    identifier: 'username' | 'email' | 'id',
-    value: string | number,
-    data: Partial<Prisma.UserUpdateInput>
-) => {
-    logger.debug('repo/user', 'Updating user', { identifier, value, data })
-
-    if (identifier === 'email' && !isEmail(value as string).status)
-        return structuredReturn(false, 400, 'Invalid email format')
-
-    if (!data || Object.keys(data).length === 0) return structuredReturn(false, 400, 'No data provided for update')
-
-    const whereField = { [identifier]: value } as unknown as Prisma.UserWhereUniqueInput
-
+export const readUserProfileList = async (identifier: 'username' | 'id', value: string) => {
+    logger.debug('repo/user', 'Reading user with profiles', { identifier, value })
     try {
-        await db.user.update({
+        const whereField: ProfileWhereInput =
+            identifier === 'username' ? { user: { username: value } } : { user: { id: value } }
+
+        const profiles = await db.profile.findMany({
             where: {
-                ...whereField
+                ...whereField,
+                deletedAt: null
             },
-            data: {
-                ...data
+            include: {
+                player: true
             }
         })
-        return structuredReturn(true, 200, 'User updated successfully')
-    } catch (err) {
-        logger.error('repo/user', 'Error updating user', err)
-        return structuredReturn(false, 500, 'Error updating user')
+        if (profiles.length < 1) return structuredReturn(true, 200, 'Empty user profile list', [])
+        return structuredReturn(true, 200, 'User profiles retrieved successfully', profiles)
+    } catch (error) {
+        return repoErrorHandler(error, 'repo/user', 'Error when reading user profiles')
     }
 }
 
-// Todo: Implement user deletion
+export const isUserRegisterable = async (email: string, username: string) => {
+    logger.debug('repo/user', 'Checking if user is registerable', { email, username })
+    try {
+        const checkResult = await db.user.count({
+            where: {
+                OR: [{ email }, { username }],
+                deletedAt: null
+            }
+        })
 
-// export const deleteUser = async (identifier: 'username' | 'email' | 'id', value: string | number) => {
-//     logger.debug('repo/user', 'Deleting user', { identifier, value })
+        return structuredReturn(true, 200, 'User registrability checked successfully', {
+            isRegisterable: checkResult === 0
+        })
+    } catch (error) {
+        return repoErrorHandler(error, 'repo/user', 'Error when checking if user is registerable')
+    }
+}
 
-//     if (identifier === 'email' && !isEmail(value as string).status)
-//         return structuredReturn(false, 'Invalid email format')
+export const countUserProfiles = async (userId: string) => {
+    logger.debug('repo/user', 'Counting user profiles', { userId })
+    try {
+        const count = await db.profile.count({
+            where: {
+                userId,
+                deletedAt: null
+            }
+        })
 
-//     const whereField = { [identifier]: value } as unknown as Prisma.UserWhereUniqueInput
+        return structuredReturn(true, 200, 'User profiles counted successfully', { count })
+    } catch (error) {
+        return repoErrorHandler(error, 'repo/user', 'Error when counting user profiles')
+    }
+}
 
-//     try {
-//         const user = await db.user.delete({
-//             where: {
-//                 ...whereField
-//             }
-//         })
+export const readUserAuthorizedApps = async (userId: string) => {
+    logger.debug('repo/user', 'Reading user authorized apps', { userId })
+    try {
+        const apps = await db.userAuthorizedApp.findMany({
+            where: {
+                userId
+            }
+        })
+        return structuredReturn(true, 200, 'User authorized apps retrieved successfully', apps)
+    } catch (error) {
+        return repoErrorHandler(error, 'repo/user', 'Error when reading user authorized apps')
+    }
+}
 
-//         if (!user) return structuredReturn(false, 'User not found')
+export const isUserAuthorizedForApp = async (userId: string, appId: string) => {
+    logger.debug('repo/user', 'Checking if user is authorized for app', { userId, appId })
+    try {
+        const count = await db.userAuthorizedApp.count({
+            where: {
+                userId,
+                appId
+            }
+        })
 
-//         return structuredReturn(true, 'User deleted successfully', user as object)
-//     } catch (err) {
-//         logger.error('repo/user', 'Error deleting user', err)
-//         return structuredReturn(false, 'Error deleting user')
-//     }
-// }
+        return structuredReturn(true, 200, 'User authorization for app checked successfully', {
+            isAuthorized: count > 0
+        })
+    } catch (error) {
+        return repoErrorHandler(error, 'repo/user', 'Error when checking if user is authorized for app')
+    }
+}
 
-// export const deleteUserSoft = async (identifier: 'username' | 'email' | 'id', value: string | number) => {
-//     logger.debug('repo/user', 'Soft deleting user', { identifier, value })
+export const deleteUserAuthorizedApp = async (userId: string, appId: string) => {
+    logger.debug('repo/user', 'Deleting user authorized app', { userId, appId })
+    try {
+        const deleteResult = await db.userAuthorizedApp.delete({
+            where: {
+                userId_appId: {
+                    userId,
+                    appId
+                }
+            }
+        })
+        logger.debug('repo/user', 'User authorized app deleted successfully', { deleteResult })
+        return structuredReturn(true, 200, 'User authorized app deleted successfully')
+    } catch (error) {
+        return repoErrorHandler(error, 'repo/user', 'Error when deleting user authorized app')
+    }
+}
 
-//     if (identifier === 'email' && !isEmail(value as string).status)
-//         return structuredReturn(false, 'Invalid email format')
+type BatchDeleteParams =
+    | [userId: string, deleteType: 'delAll']
+    | [userId: string, deleteType: 'delMany', appIds: [string, ...string[]]]
 
-//     try {
-//         const currentTimeStamp = new Date()
-//         const result = await updateUser(identifier, value, {
-//             username: `DEL_${currentTimeStamp.getTime()}`,
-//             email: `DEL_${currentTimeStamp.getTime()}@deleted.miaomc.account`,
-//             deletedAt: currentTimeStamp
-//         })
+export const batchDeleteUserAuthorizedApps = async (...[userId, deleteType, appIds]: BatchDeleteParams) => {
+    logger.debug('repo/user', 'Batch deleting user authorized apps', { userId, appIds })
 
-//         if (!result) return structuredReturn(false, 'User not found')
+    if (deleteType === 'delMany' && appIds.length === 0)
+        return structuredReturn(false, 400, 'No app IDs provided for batch deletion')
 
-//         return structuredReturn(true, 'User soft deleted successfully', result as object)
-//     } catch (err) {
-//         logger.error('repo/user', 'Error soft deleting user', err)
-//         return structuredReturn(false, 'Error soft deleting user')
-//     }
-// }
+    const whereField = deleteType === 'delMany' ? { appId: { in: appIds } } : {}
+
+    try {
+        const deleteResult = await db.userAuthorizedApp.deleteMany({
+            where: {
+                userId,
+                ...whereField
+            }
+        })
+        logger.debug('repo/user', 'User authorized apps batch deleted successfully', { deleteResult })
+        return structuredReturn(true, 200, 'User authorized apps batch deleted successfully')
+    } catch (error) {
+        return repoErrorHandler(error, 'repo/user', 'Error when batch deleting user authorized apps')
+    }
+}

@@ -10,6 +10,7 @@
     ],
     "words": [
         "autoincrement",
+        "bindability",
         "cellspacing",
         "cooldown",
         "Decrypto",
@@ -20,7 +21,15 @@
         "miao",
         "Millis",
         "mojang",
+        "onlylower",
+        "pairwised",
+        "pairwises",
+        "passportguard",
         "Segoe",
-        "unsign"
+        "siteoptions",
+        "testuser",
+        "unsign",
+        "weakpass",
+        "wrongpass"
     ]
 }

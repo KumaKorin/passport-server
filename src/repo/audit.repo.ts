@@ -1,41 +1,31 @@
-import { Prisma } from '@generated/prisma/client'
+import { AuditAction, AuditDetail } from '@passport-types/audit.type'
 import { db } from '@repo/index.repo'
 import { structuredReturn } from '@util/common.util'
 import { logger } from '@util/logger.util'
 
 export const insertAuditLog = async (
-    action: string,
-    details: object,
+    action: AuditAction,
+    details: AuditDetail<AuditAction>,
     ipAddress?: string,
     userAgent?: string,
     userId?: string,
-    playerId?: string
+    profileId?: string,
+    requestId?: string
 ): Promise<void> => {
     logger.debug('repo/audit', 'Inserting audit log', { action, userId })
 
     try {
-        if (!playerId) {
-            await db.auditLog.create({
-                data: {
-                    action,
-                    details,
-                    ipAddress,
-                    userAgent,
-                    userId
-                }
-            })
-        } else {
-            await db.auditLog.create({
-                data: {
-                    action,
-                    details,
-                    ipAddress,
-                    userAgent,
-                    userId,
-                    playerId
-                }
-            })
-        }
+        await db.auditLog.create({
+            data: {
+                action,
+                details,
+                ipAddress,
+                userAgent,
+                userId,
+                profileId,
+                requestId
+            }
+        })
 
         return
     } catch (err) {
@@ -61,13 +51,18 @@ export const readAuditLogList = async (offset: number = 0, limit: number = 10) =
 }
 
 export const readAuditLog = async (
-    identifier: 'player' | 'user',
+    identifier: 'profile' | 'user' | 'request',
     value: string,
     offset: number = 0,
     limit: number = 10
 ) => {
     logger.debug('repo/audit', 'Reading audit logs', { identifier, value, offset, limit })
-    const whereField = { [identifier]: value } as unknown as Prisma.AuditLogWhereInput
+    const whereField =
+        identifier === 'user'
+            ? { userId: value }
+            : identifier === 'request'
+              ? { requestId: value }
+              : { profileId: value }
     try {
         const auditLogs = await db.auditLog.findMany({
             where: {
@@ -89,6 +84,6 @@ export const readAuditLogByUser = async (userId: string, offset: number = 0, lim
     return readAuditLog('user', userId, offset, limit)
 }
 
-export const readAuditLogByPlayer = async (playerId: string, offset: number = 0, limit: number = 10) => {
-    return readAuditLog('player', playerId, offset, limit)
+export const readAuditLogByProfile = async (profileId: string, offset: number = 0, limit: number = 10) => {
+    return readAuditLog('profile', profileId, offset, limit)
 }

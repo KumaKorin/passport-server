@@ -4,7 +4,7 @@ import {
     fetchProfileListHandler
 } from '@controller/profile.controller'
 import { sessionHook } from '@plugin/hook/session.hook'
-import { profileChangePrimary } from '@schema/profile.schema'
+import { profileChangePrimaryRequestSchema, profileIdParamsSchema } from '@schema/profile.schema'
 import { FastifyInstance, FastifyPluginOptions } from 'fastify'
 import { ZodTypeProvider } from 'fastify-type-provider-zod'
 
@@ -15,7 +15,7 @@ export const profileRouter = async (fastify: FastifyInstance, _options: FastifyP
     router.addHook('preHandler', sessionHook)
 
     router.get('/list', fetchProfileListHandler)
-    router.get('/id/:profileId', fetchProfileHandler)
+    router.get('/id/:profile_id', { schema: { params: profileIdParamsSchema } }, fetchProfileHandler)
 
-    router.patch('/set-primary', { schema: { body: profileChangePrimary } }, changePrimaryProfileHandler)
+    router.patch('/set-primary', { schema: { body: profileChangePrimaryRequestSchema } }, changePrimaryProfileHandler)
 }

@@ -1,3 +1,14 @@
+// ============================================================
+// Verifier Actions 枚举
+// ============================================================
+
+export enum VerifierActions {
+    Login = 'login',
+    ResetPassword = 'reset_password',
+    BindPlayer = 'bind_player',
+    Conflict = 'conflict'
+}
+
 import { isJSON, structuredReturn } from '@util/common.util'
 import { VerifierPrivateKey } from '@util/getConfig.util'
 import { logger } from '@util/logger.util'

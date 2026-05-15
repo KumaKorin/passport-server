@@ -1,9 +1,9 @@
 import { processSessionGeneration } from '@processor/session.processor'
-import { isPlayerBound } from '@repo/player.repo'
-import { VerifierActions } from '@schema/api/verifier/route.schema'
 import { infoClient } from '@service/infoclient.service'
-import { findPlayer } from '@service/player.service'
+import { isPlayerAbleToBind } from '@service/player.service'
+import { findProfileByPlayerUUID } from '@service/profile.service'
 import { generateBindToken } from '@service/token.service'
+import { VerifierActions } from '@service/verifier.service'
 import { verifierDecryptor } from '@service/verifier.service'
 import { structuredReturn } from '@util/common.util'
 import { appConfig } from '@util/getConfig.util'
@@ -85,12 +85,20 @@ export const processVerifierVerifyData = async (rawBase64: string, hash: string)
         let nextAction: VerifierActions = plainObj.action as VerifierActions
 
         // 检查玩家绑定状态（不管是什么动作，未绑定账号一律强制要求先绑定）
-        const isPlayerBoundResult = await isPlayerBound(plainObj.player_uuid)
+        const isPlayerBoundResult = await isPlayerAbleToBind(plainObj.player_uuid)
         if (!isPlayerBoundResult.status) {
             return structuredReturn(false, 500, 'Error checking player binding status')
         }
 
-        if (isPlayerBoundResult.data === false) {
+        // 玩家是否存在
+        const isPlayerExist = isPlayerBoundResult.data?.isExist
+        // 玩家是否未绑定（可以绑定）
+        const isPlayerAbleToBindValue = isPlayerBoundResult.data?.ableToBind
+        // 是否进入绑定流程
+        // 表现为：玩家不存在 或 玩家存在但没有绑定
+        const needBind = !isPlayerExist || isPlayerAbleToBindValue
+
+        if (needBind) {
             nextAction = VerifierActions.BindPlayer
         }
 
@@ -116,25 +124,29 @@ export const processVerifierVerifyData = async (rawBase64: string, hash: string)
         // 场景 B: 玩家已绑定且动作为登录 -> 免密登入 (Login)
         // ============================================
         if (nextAction === VerifierActions.Login) {
-            const { status: playerDataStatus, data: playerData } = await findPlayer('uuid', plainObj.player_uuid)
-            if (!playerDataStatus || !playerData) {
-                return structuredReturn(false, 500, 'Error retrieving player data')
+            const findProfileResult = await findProfileByPlayerUUID(plainObj.player_uuid)
+            if (!findProfileResult.status || !findProfileResult.data?.profile?.id) {
+                return structuredReturn(
+                    false,
+                    findProfileResult.code || 500,
+                    findProfileResult.message || 'Error retrieving player data'
+                )
             }
 
-            const { status: newSessionStatus, data: newSession } = await processSessionGeneration(
-                'player_uuid',
-                playerData.uuid
-            )
+            const sessionGenerateResult = await processSessionGeneration('profileId', findProfileResult.data.profile.id)
 
-            if (!newSessionStatus || !newSession) {
-                return structuredReturn(false, 500, 'Error generating session for player')
-            }
+            if (!sessionGenerateResult.status || !sessionGenerateResult.data)
+                return structuredReturn(
+                    false,
+                    sessionGenerateResult.code || 500,
+                    sessionGenerateResult.message || 'Error generating session for player'
+                )
 
             return structuredReturn(true, 200, 'Verifier data processed successfully', {
                 next: nextAction,
                 payload: {
                     ...plainObj, // 把原始数据带上（前端可能需要显示玩家名字），并附加 session
-                    session: newSession
+                    session: sessionGenerateResult.data.token
                 }
             })
         }

@@ -119,7 +119,11 @@ export const structuredReturn = <T = null>(status: boolean, code: number, messag
 // 此处得 async 是没有必要的 TODO: 将此函数改为同步函数，直接返回字符串或抛出错误即可，调用方根据需要进行 try-catch 处理
 export const generateHex = (length: number = 32) => {
     try {
-        const token = crypto.randomBytes(length).toString('hex')
+        if (!Number.isInteger(length) || length <= 0) return { status: false }
+        const token = crypto
+            .randomBytes(Math.ceil(length / 2))
+            .toString('hex')
+            .slice(0, length)
         return { status: true, data: token }
     } catch (error) {
         return { status: false }
@@ -160,10 +164,34 @@ export const currentTimestamp: CurrentTimestampFn = (
  * @param data 返回给客户端的核心数据载荷
  * @returns 格式化后的 API 响应体
  */
-type HTTPStatusCode = 200 | 201 | 204 | 300 | 301 | 302 | 304 | 400 | 401 | 403 | 404 | 409 | 410 | 500 | 502 | 503
+type HTTPStatusCode =
+    | 200
+    | 201
+    | 204
+    | 300
+    | 301
+    | 302
+    | 304
+    | 400
+    | 401
+    | 403
+    | 404
+    | 409
+    | 410
+    | 429
+    | 449
+    | 500
+    | 502
+    | 503
 
-export const structuredResponse = <T>(status: boolean, code: HTTPStatusCode, msg: string, data: T | null = null) => {
-    return { status, code, message: msg, data }
+export const structuredResponse = <T>(
+    status: boolean,
+    code: HTTPStatusCode | number,
+    msg: string,
+    data: T | null = null
+) => {
+    const ToSnakeCase = objectToSnakeCase(data)
+    return { status, code, message: msg, data: ToSnakeCase }
 }
 
 /**
@@ -195,26 +223,54 @@ export const waitMS = (ms: number) => {
  * @returns Promise
  */
 export const randomDelay = () => new Promise((resolve) => setTimeout(resolve, randomInt(50, 150))) // 模拟随机延迟，防止暴力破解时的时间差攻击
+/**
+ * 运行时：驼峰 → 下划线
+ * sendOTP     → send_otp
+ * XMLParser   → xml_parser
+ * apiURL      → api_url
+ * playerProfile → player_profile
+ */
+export const toSnakeCaseString = (str: string): string =>
+    str
+        .replace(/([a-z\d])([A-Z])|([A-Z]+)([A-Z][a-z])/g, (_, a, b, c, d) => (a ? `${a}_${b}` : `${c}_${d}`))
+        .toLowerCase()
+
+// ─── 类型层工具 ────────────────────────────────────────────────
+
+type IsUpper<C extends string> = C extends Uppercase<C> ? (C extends Lowercase<C> ? false : true) : false
+
+type IsLower<C extends string> = C extends Lowercase<C> ? (C extends Uppercase<C> ? false : true) : false
 
 /**
- * 高级驼峰转下划线（支持连续大写字母如 API URL 的智能转换）
- * playerProfile -> player_profile
- * apiURL -> api_url
+ * 类型层：驼峰 → 下划线（与运行时逻辑对齐）
+ * 遇到大写字母时往前看一个字符：
+ *   - 下一个是小写 → 新词开头，加 _
+ *   - 下一个也是大写（连续缩写块）→ 不加 _
  */
-export const toSnakeCaseString = (str: string): string => {
-    return str
-        .replace(/([A-Z]+)([A-Z][a-z])/g, '$1_$2')
-        .replace(/([a-z\d])([A-Z])/g, '$1_$2')
-        .toLowerCase()
-}
-
-type CamelToSnake<S extends string> = S extends `${infer First}${infer Rest}`
-    ? `${First extends Capitalize<First> ? (First extends Lowercase<First> ? First : `_${Lowercase<First>}`) : First}${CamelToSnake<Rest>}`
-    : S
+export type CamelToSnake<
+    S extends string,
+    Acc extends string = '',
+    PrevUpper extends boolean = false
+> = S extends `${infer C}${infer Rest}`
+    ? IsUpper<C> extends true
+        ? Rest extends `${infer Next}${string}`
+            ? IsLower<Next> extends true
+                ? // 下一个是小写：新词开头，加 _
+                  CamelToSnake<Rest, Acc extends '' ? Lowercase<C> : `${Acc}_${Lowercase<C>}`, false>
+                : // 下一个也是大写：连续缩写块
+                  // 但如果前一个是小写（PrevUpper=false 且 Acc 非空），也要加 _
+                  PrevUpper extends false
+                  ? CamelToSnake<Rest, Acc extends '' ? Lowercase<C> : `${Acc}_${Lowercase<C>}`, true>
+                  : CamelToSnake<Rest, `${Acc}${Lowercase<C>}`, true>
+            : PrevUpper extends false
+              ? `${Acc extends '' ? '' : `${Acc}_`}${Lowercase<C>}`
+              : `${Acc}${Lowercase<C>}`
+        : CamelToSnake<Rest, `${Acc}${C}`, false>
+    : Acc
 
 type StripLeadingUnderscore<S extends string> = S extends `_${infer R}` ? R : S
 
-export type Simplify<T> = { [KeyType in keyof T]: T[KeyType] } & {}
+export type Simplify<T> = { [K in keyof T]: T[K] } & {}
 
 export type SnakeCaseProps<T> = T extends Date | RegExp | Uint8Array | string | number | boolean | null | undefined
     ? T
@@ -226,25 +282,15 @@ export type SnakeCaseProps<T> = T extends Date | RegExp | Uint8Array | string | 
           }>
         : T
 
-/**
- * 显式用具：递归将对象属性从驼峰转为下划线
- * 可用在 Controller 层特定组装逻辑
- */
 export const objectToSnakeCase = <T>(obj: T): SnakeCaseProps<T> => {
-    if (typeof obj !== 'object' || obj === null) return obj as unknown as SnakeCaseProps<T>
+    if (obj === null || typeof obj !== 'object') return obj as unknown as SnakeCaseProps<T>
     if (obj instanceof Date) return obj as unknown as SnakeCaseProps<T>
-    if (Array.isArray(obj)) return obj.map((item) => objectToSnakeCase(item)) as unknown as SnakeCaseProps<T>
+    if (Array.isArray(obj)) return obj.map(objectToSnakeCase) as unknown as SnakeCaseProps<T>
 
-    return Object.keys(obj as object).reduce(
-        (acc, key) => {
-            const snakeKey = toSnakeCaseString(key)
-            acc[snakeKey as keyof typeof acc] = objectToSnakeCase((obj as Record<string, unknown>)[key])
-            return acc
-        },
-        {} as Record<string, unknown>
+    return Object.fromEntries(
+        Object.entries(obj as object).map(([k, v]) => [toSnakeCaseString(k), objectToSnakeCase(v)])
     ) as SnakeCaseProps<T>
 }
-
 /**
  * 递归剔除对象（含嵌套对象与数组）中指定的键名。
  * 只按键名匹配，不按路径匹配。
@@ -256,13 +302,22 @@ export const objectToSnakeCase = <T>(obj: T): SnakeCaseProps<T> => {
  */
 export function omitDeepKeys<T, K extends readonly PropertyKey[]>(
     value: T,
-    keysToOmit: K
+    keysToOmit: K,
+    seen = new WeakSet<object>() // 新增参数，外部调用不需要传
 ): T extends Record<string, any> ? (K extends readonly (keyof T)[] ? Omit<T, K[number]> : T) : T {
+    // 基础类型 / null 直接返回
     if (value === null || typeof value !== 'object') return value as any
+    // 特殊内置对象不处理
     if (value instanceof Date || value instanceof RegExp || value instanceof Uint8Array) return value as any
 
+    // 循环引用检测
+    if (seen.has(value as object)) {
+        return value as any // 或返回 null，但保留原始引用更安全
+    }
+    seen.add(value as object)
+
     if (Array.isArray(value)) {
-        return value.map((item) => omitDeepKeys(item, keysToOmit)) as any
+        return value.map((item) => omitDeepKeys(item, keysToOmit, seen)) as any
     }
 
     const shouldOmit = new Set(keysToOmit)
@@ -270,7 +325,7 @@ export function omitDeepKeys<T, K extends readonly PropertyKey[]>(
 
     for (const [key, nestedValue] of Object.entries(value as Record<string, unknown>)) {
         if (shouldOmit.has(key)) continue
-        output[key] = omitDeepKeys(nestedValue, keysToOmit)
+        output[key] = omitDeepKeys(nestedValue, keysToOmit, seen)
     }
 
     return output as any

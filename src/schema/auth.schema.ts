@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-export const userRegistrationSchema = z.object({
+export const userRegistrationRequestSchema = z.object({
     data: z.object({
         username: z.string().optional(),
         email: z.email(),
@@ -9,30 +9,30 @@ export const userRegistrationSchema = z.object({
     OTP: z.string().optional()
 })
 
-export type UserRegistration = z.infer<typeof userRegistrationSchema>
-export type UserRegistrationData = UserRegistration['data']
+export type UserRegistrationRequest = z.infer<typeof userRegistrationRequestSchema>
+export type UserRegistrationData = UserRegistrationRequest['data']
 
-export const userLoginSchema = z.object({
+export const userLoginRequestSchema = z.object({
     identifier: z.string(),
     password: z.string()
 })
 
-export type UserLogin = z.infer<typeof userLoginSchema>
+export type UserLoginRequest = z.infer<typeof userLoginRequestSchema>
 
 export const profileSelectRequestSchema = z.object({
+    ticket: z.string(),
     profile_id: z.string()
 })
 
 export type ProfileSelectRequest = z.infer<typeof profileSelectRequestSchema>
 
-export const userLogoutSchema = z.object({
-    logoutAll: z.boolean().optional(),
-    includeCurrent: z.boolean().optional()
+export const userLogoutRequestSchema = z.object({
+    all: z.boolean().optional()
 })
 
-export type UserLogout = z.infer<typeof userLogoutSchema>
+export type UserLogoutRequest = z.infer<typeof userLogoutRequestSchema>
 
-export const userSettingsSchema = z
+export const userSettingsRequestSchema = z
     .object({
         updates: z
             .object({
@@ -72,4 +72,13 @@ export const userSettingsSchema = z
         }
     })
 
-export type UserSettings = z.infer<typeof userSettingsSchema>
+export type UserSettingsRequest = z.infer<typeof userSettingsRequestSchema>
+
+export const findPasswordRequestSchema = z.object({
+    identifier: z.enum(['email', 'username']),
+    value: z.string(),
+    newPasswd: z.string(),
+    OTP: z.string().optional()
+})
+
+export type FindPasswordRequest = z.infer<typeof findPasswordRequestSchema>

@@ -146,6 +146,27 @@ class Cache {
         }
     }
 
+    async increment(key: string, expireSeconds?: number): Promise<number> {
+        try {
+            if (expireSeconds) {
+                // 原子操作：用 pipeline 同时做 INCR 和 EXPIRE
+                const pipeline = cacheInstance.pipeline()
+                pipeline.incr(key)
+                pipeline.expire(key, expireSeconds)
+                const results = await pipeline.exec()
+                // results 格式：[[err, result_of_incr], [err, result_of_expire]]
+                if (results && results[0] && !results[0][0]) {
+                    return results[0][1] as number
+                }
+                return 0
+            }
+            return await cacheInstance.incr(key)
+        } catch (err) {
+            logger.error('repo/redis', `Failed to increment cache key: ${key}`, err)
+            return 0
+        }
+    }
+
     async insertCachePermanently(key: string, value: string | number | Buffer | object): Promise<boolean> {
         try {
             const stringValue = this._serialize(value)
@@ -196,6 +217,47 @@ class Cache {
 
     // --- End Redis Set Operations ---
 
+    // --- Redis Sorted Set Operations ---
+
+    async sortedSetAdd(key: string, score: number, member: string): Promise<boolean> {
+        try {
+            await cacheInstance.zadd(key, score, member)
+            return true
+        } catch (err) {
+            logger.error('repo/redis', `Failed to add member to sorted set: ${key}`, err)
+            return false
+        }
+    }
+
+    async sortedSetRangeByScore(
+        key: string,
+        min: string | number,
+        max: string | number,
+        withScores: boolean = false
+    ): Promise<string[]> {
+        try {
+            if (withScores) {
+                return await cacheInstance.zrangebyscore(key, min, max, 'WITHSCORES')
+            }
+
+            return await cacheInstance.zrangebyscore(key, min, max)
+        } catch (err) {
+            logger.error('repo/redis', `Failed to read sorted set by score: ${key}`, err)
+            return []
+        }
+    }
+
+    async sortedSetRemoveByScore(key: string, min: string | number, max: string | number): Promise<number> {
+        try {
+            return await cacheInstance.zremrangebyscore(key, min, max)
+        } catch (err) {
+            logger.error('repo/redis', `Failed to remove sorted set members by score: ${key}`, err)
+            return 0
+        }
+    }
+
+    // --- End Redis Sorted Set Operations ---
+
     async removeCache(key: string): Promise<boolean> {
         try {
             await cacheInstance.del(key)
@@ -212,6 +274,26 @@ class Cache {
             await cacheInstance.flushdb()
         } catch (err) {
             logger.error('repo/redis', 'Failed to flush db', err)
+        }
+    }
+
+    async lock(key: string, expSeconds: number): Promise<boolean> {
+        try {
+            const result = await cacheInstance.set(key, 'locked', 'EX', expSeconds, 'NX')
+            return result === 'OK'
+        } catch (err) {
+            logger.error('repo/redis', `Failed to set lock: ${key}`, err)
+            return false
+        }
+    }
+
+    async unlock(key: string): Promise<boolean> {
+        try {
+            await cacheInstance.del(key)
+            return true
+        } catch (err) {
+            logger.error('repo/redis', `Failed to release lock: ${key}`, err)
+            return false
         }
     }
 }

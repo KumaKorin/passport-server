@@ -1,3 +1,5 @@
+import type { MailAction, MailPayload, NotificationMailAction, OTPMailAction } from '@passport-types/mail.type'
+import { MAIL_ACTIONS_CONFIG } from '@passport-types/mail.type'
 import { cache } from '@repo/cache.repo'
 import emailTemplates from '@template/mailTemplates'
 import { generateHex, isEmail, structuredReturn } from '@util/common.util'
@@ -41,10 +43,7 @@ transporter.verify((error) => {
     }
 })
 
-export const sendEmail = async (to: string, subject: string, html: string, ignoreCooldown: boolean = false) => {
-    const sendCheck = await isEmailCanSend(to)
-    if (!sendCheck.status && !ignoreCooldown) return structuredReturn(false, sendCheck.code, sendCheck.message)
-
+export const sendEmail = async (to: string, subject: string, html: string) => {
     try {
         await cache.insertCache(`mail:cooldown:${to.toLowerCase()}`, true, 30)
         const result = await transporter.sendMail({
@@ -64,13 +63,34 @@ export const sendEmail = async (to: string, subject: string, html: string, ignor
     }
 }
 
-export const isEmailCanSend = async (email: string) => {
+// 根据 Action 获取配置（返回 payload）
+const getMailActionConfig = <T extends MailAction>(action: T): MailPayload<T> | null => {
+    const parts = action.split('.')
+    let current: Record<string, unknown> = MAIL_ACTIONS_CONFIG as Record<string, unknown>
+    for (const part of parts) {
+        if (current[part] === undefined) return null
+        current = current[part] as Record<string, unknown>
+    }
+    return (current as { payload?: MailPayload<T> })?.payload ?? null
+}
+
+export const isEmailCanSend = async (email: string, action?: MailAction) => {
     try {
         const emailCheck = isEmail(email)
         if (!emailCheck.status) return structuredReturn(false, 400, 'Invalid Email')
 
-        const emailCoolingDown = await cache.readCache<boolean>(`mail:cooldown:${email.toLowerCase()}`)
-        if (emailCoolingDown) return structuredReturn(false, 429, 'Too many requests')
+        // 检查是否使用全局冷却
+        if (action) {
+            const config = getMailActionConfig(action)
+            if (config?.useGlobalCooldown) {
+                const emailCoolingDown = await cache.readCache<boolean>(`mail:cooldown:${email.toLowerCase()}`)
+                if (emailCoolingDown) return structuredReturn(false, 429, 'Too many requests')
+            }
+        } else {
+            // 默认检查全局冷却（向后兼容）
+            const emailCoolingDown = await cache.readCache<boolean>(`mail:cooldown:${email.toLowerCase()}`)
+            if (emailCoolingDown) return structuredReturn(false, 429, 'Too many requests')
+        }
 
         return structuredReturn(true, 200, 'Email can be sent')
     } catch (err) {
@@ -79,24 +99,16 @@ export const isEmailCanSend = async (email: string) => {
     }
 }
 
-const OTPActions = {
-    registration: '注册新账户',
-    password_reset: '重置密码',
-    email_change: '更改邮箱地址',
-    two_factor_setup: '设置双因素认证',
-    two_factor_disable: '禁用双因素认证',
-    sensitive_operation: '执行敏感操作'
+// OTP Action 中文映射（从配置中获取）
+const getOTPActionLabel = (action: OTPMailAction): string => {
+    const config = getMailActionConfig(action)
+    return config?.lang.zh ?? '未知操作'
 }
 
-export const sendOTPEmail = async (
-    to: string,
-    action: keyof typeof OTPActions,
-    expireMinute: number,
-    OTPLength: number = 4
-) => {
+export const sendOTPEmail = async (to: string, action: OTPMailAction, expireMinute: number, OTPLength: number = 4) => {
     logger.debug('util/mailer', 'Sending OTP email', { to, action, expireMinute, OTPLength })
     try {
-        const sendCheck = await isEmailCanSend(to)
+        const sendCheck = await isEmailCanSend(to, action)
         if (!sendCheck.status) return structuredReturn(false, sendCheck.code, sendCheck.message)
 
         const { status: otpStatus, data: OTP } = generateHex(OTPLength)
@@ -108,7 +120,7 @@ export const sendOTPEmail = async (
         const sendResult = await sendEmail(
             to,
             '【MIAOMC】验证你的操作',
-            emailTemplates.verificationEmail({ action: OTPActions[action], OTP, expireMinute })
+            emailTemplates.verificationEmail({ action: getOTPActionLabel(action), OTP, expireMinute })
         )
         if (!sendResult.status)
             return structuredReturn(false, sendResult.code || 500, sendResult.message || 'Internal error')
@@ -120,7 +132,7 @@ export const sendOTPEmail = async (
     }
 }
 
-export const verifyOTP = async (to: string, action: keyof typeof OTPActions, OTP: string) => {
+export const verifyOTP = async (to: string, action: OTPMailAction, OTP: string) => {
     logger.debug('util/mailer', 'Verifying OTP email', { to, action })
     try {
         const cachedOTP = await cache.readCache<string>(`mail:otp:${action}:${to.toLowerCase()}`)
@@ -153,26 +165,22 @@ export const verifyOTP = async (to: string, action: keyof typeof OTPActions, OTP
     }
 }
 
-const NotificationActions = {
-    player_bind: '账户绑定',
-    password_changed: '密码更改',
-    email_changed: '邮箱更改',
-    new_login: '新设备登录',
-    suspicious_activity: '异常活动'
+// Notification Action 中文映射（从配置中获取）
+const getNotificationActionLabel = (action: NotificationMailAction): string => {
+    const config = getMailActionConfig(action)
+    return config?.lang.zh ?? '未知操作'
 }
-export const sendNotificationEmail = async (
-    to: string,
-    action: keyof typeof NotificationActions,
-    ...args: unknown[]
-) => {
+
+export const sendNotificationEmail = async (to: string, action: NotificationMailAction, ...args: unknown[]) => {
     logger.debug('util/mailer', 'Sending notification email', { to, action, args })
     try {
+        const label = getNotificationActionLabel(action)
         const sendResult = await sendEmail(
             to,
-            `【MIAOMC】${NotificationActions[action]}通知`,
+            `【MIAOMC】${label}通知`,
             emailTemplates.notificationEmail({
-                title: NotificationActions[action],
-                message: `我们检测到您的账户有以下操作：${NotificationActions[action]}，如果是您本人操作，请忽略此邮件；如果不是您本人操作，请立即联系MIAOMC Support。`
+                title: label,
+                message: `我们检测到您的账户有以下操作：${label}，如果是您本人操作，请忽略此邮件；如果不是您本人操作，请立即联系MIAOMC Support。`
             })
         )
         if (!sendResult.status)

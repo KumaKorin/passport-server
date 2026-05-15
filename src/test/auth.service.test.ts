@@ -1,8 +1,8 @@
-import { isUserRegistrable, updateUser } from '@repo/user.repo'
+import { isUserRegisterable, updateUser } from '@repo/user.repo'
 import * as authService from '@service/auth.service'
 import { checkPasswd, hashPasswd } from '@service/passwd.service'
 import { findUserPasswd } from '@service/user.service'
-import { isEmail, structuredReturn } from '@util/common.util'
+import { structuredReturn } from '@util/common.util'
 import bcrypt from 'bcrypt'
 
 jest.mock('@service/user.service', () => ({
@@ -15,7 +15,7 @@ jest.mock('@service/passwd.service', () => ({
 }))
 
 jest.mock('@repo/user.repo', () => ({
-    isUserRegistrable: jest.fn(),
+    isUserRegisterable: jest.fn(),
     updateUser: jest.fn()
 }))
 
@@ -23,7 +23,7 @@ jest.mock('@util/common.util', () => {
     const actual = jest.requireActual('@util/common.util')
     return {
         ...actual,
-        isEmail: jest.fn()
+        randomDelay: jest.fn().mockResolvedValue(undefined)
     }
 })
 
@@ -43,9 +43,8 @@ jest.mock('bcrypt', () => ({
 const mockFindUserPasswd = findUserPasswd as jest.MockedFunction<typeof findUserPasswd>
 const mockCheckPasswd = checkPasswd as jest.MockedFunction<typeof checkPasswd>
 const mockHashPasswd = hashPasswd as jest.MockedFunction<typeof hashPasswd>
-const mockIsUserRegistrable = isUserRegistrable as jest.MockedFunction<typeof isUserRegistrable>
+const mockIsUserRegisterable = isUserRegisterable as jest.MockedFunction<typeof isUserRegisterable>
 const mockUpdateUser = updateUser as jest.MockedFunction<typeof updateUser>
-const mockIsEmail = isEmail as jest.MockedFunction<typeof isEmail>
 const mockBcryptCompare = bcrypt.compare as unknown as jest.MockedFunction<
     (passwd: string, hashed: string) => Promise<boolean>
 >
@@ -73,7 +72,9 @@ describe('auth.service', () => {
 
             const result = await authService.verifyPasswd('email', 'user@example.com', 'pass')
 
-            expect(result).toEqual(structuredReturn(false, 404, 'Unable to find user passwd'))
+            expect(result.status).toBe(false)
+            expect(result.code).toBe(404)
+            expect(result.message).toBe('Unable to find user passwd')
         })
 
         it('returns invalid when bcrypt compare fails', async () => {
@@ -102,78 +103,85 @@ describe('auth.service', () => {
 
             expect(result).toEqual(structuredReturn(false, 500, 'Error to verify user password'))
         })
+
+        it('verifies with username identifier', async () => {
+            mockFindUserPasswd.mockResolvedValueOnce(structuredReturn(true, 200, 'ok', 'hashed'))
+            mockBcryptCompare.mockResolvedValueOnce(true)
+
+            const result = await authService.verifyPasswd('username', 'testuser', 'pass')
+
+            expect(result).toEqual(structuredReturn(true, 200, 'Password is valid', { compare: true }))
+            expect(mockFindUserPasswd).toHaveBeenCalledWith('username', 'testuser')
+        })
+
+        it('verifies with id identifier', async () => {
+            mockFindUserPasswd.mockResolvedValueOnce(structuredReturn(true, 200, 'ok', 'hashed'))
+            mockBcryptCompare.mockResolvedValueOnce(true)
+
+            const result = await authService.verifyPasswd('id', 'user-123', 'pass')
+
+            expect(result).toEqual(structuredReturn(true, 200, 'Password is valid', { compare: true }))
+            expect(mockFindUserPasswd).toHaveBeenCalledWith('id', 'user-123')
+        })
     })
 
     describe('updateUserPasswd', () => {
-        it('returns error for invalid email format', async () => {
-            mockIsEmail.mockReturnValueOnce({ status: false })
-
-            const result = await authService.updateUserPasswd('email', 'bad-email', 'Strong@123')
-
-            expect(result).toEqual(structuredReturn(false, 400, 'Invalid email format'))
-            expect(mockCheckPasswd).not.toHaveBeenCalled()
-        })
-
         it('returns error when password validation fails', async () => {
-            mockIsEmail.mockReturnValueOnce({ status: true })
             mockCheckPasswd.mockResolvedValueOnce(structuredReturn(false, 400, 'Password is too weak'))
 
-            const result = await authService.updateUserPasswd('email', 'user@example.com', 'weak')
+            const result = await authService.updateUserPasswd('user-1', 'weak')
 
             expect(result).toEqual(structuredReturn(false, 400, 'Password is too weak'))
+            expect(mockIsUserRegisterable).not.toHaveBeenCalled()
         })
 
-        it('returns error when user registry check fails', async () => {
-            mockIsEmail.mockReturnValueOnce({ status: true })
+        it('returns error when user existence check fails', async () => {
             mockCheckPasswd.mockResolvedValueOnce(structuredReturn(true, 200, 'ok'))
-            mockIsUserRegistrable.mockResolvedValueOnce(structuredReturn(false, 500, 'registry error'))
+            mockIsUserRegisterable.mockResolvedValueOnce(structuredReturn(false, 500, 'registry error'))
 
-            const result = await authService.updateUserPasswd('email', 'user@example.com', 'Strong@123')
+            const result = await authService.updateUserPasswd('user-1', 'Strong@123')
 
             expect(result).toEqual(structuredReturn(false, 500, 'registry error'))
         })
 
         it('returns error when password hashing fails', async () => {
-            mockIsEmail.mockReturnValueOnce({ status: true })
             mockCheckPasswd.mockResolvedValueOnce(structuredReturn(true, 200, 'ok'))
-            mockIsUserRegistrable.mockResolvedValueOnce(structuredReturn(true, 200, 'ok'))
+            mockIsUserRegisterable.mockResolvedValueOnce(structuredReturn(true, 200, 'ok'))
             mockHashPasswd.mockResolvedValueOnce(structuredReturn(false, 500, 'hash error'))
 
-            const result = await authService.updateUserPasswd('email', 'user@example.com', 'Strong@123')
+            const result = await authService.updateUserPasswd('user-1', 'Strong@123')
 
             expect(result).toEqual(structuredReturn(false, 500, 'hash error'))
         })
 
         it('returns error when user update fails', async () => {
-            mockIsEmail.mockReturnValueOnce({ status: true })
             mockCheckPasswd.mockResolvedValueOnce(structuredReturn(true, 200, 'ok'))
-            mockIsUserRegistrable.mockResolvedValueOnce(structuredReturn(true, 200, 'ok'))
+            mockIsUserRegisterable.mockResolvedValueOnce(structuredReturn(true, 200, 'ok'))
             mockHashPasswd.mockResolvedValueOnce(structuredReturn(true, 200, 'ok', 'hashed'))
             mockUpdateUser.mockResolvedValueOnce(structuredReturn(false, 500, 'update error'))
 
-            const result = await authService.updateUserPasswd('email', 'user@example.com', 'Strong@123')
+            const result = await authService.updateUserPasswd('user-1', 'Strong@123')
 
             expect(result).toEqual(structuredReturn(false, 500, 'update error'))
         })
 
-        it('returns success when update succeeds', async () => {
-            mockIsEmail.mockReturnValueOnce({ status: true })
+        it('returns success when password update succeeds', async () => {
             mockCheckPasswd.mockResolvedValueOnce(structuredReturn(true, 200, 'ok'))
-            mockIsUserRegistrable.mockResolvedValueOnce(structuredReturn(true, 200, 'ok'))
+            mockIsUserRegisterable.mockResolvedValueOnce(structuredReturn(true, 200, 'ok'))
             mockHashPasswd.mockResolvedValueOnce(structuredReturn(true, 200, 'ok', 'hashed'))
             mockUpdateUser.mockResolvedValueOnce(structuredReturn(true, 200, 'ok'))
 
-            const result = await authService.updateUserPasswd('email', 'user@example.com', 'Strong@123')
+            const result = await authService.updateUserPasswd('user-1', 'Strong@123')
 
             expect(result).toEqual(structuredReturn(true, 200, 'Password updated successfully'))
+            expect(mockUpdateUser).toHaveBeenCalledWith('user-1', { password: 'hashed' })
         })
 
         it('returns error when unexpected exception occurs', async () => {
-            mockIsEmail.mockReturnValueOnce({ status: true })
             mockCheckPasswd.mockResolvedValueOnce(structuredReturn(true, 200, 'ok'))
-            mockIsUserRegistrable.mockRejectedValueOnce(new Error('boom'))
+            mockIsUserRegisterable.mockRejectedValueOnce(new Error('boom'))
 
-            const result = await authService.updateUserPasswd('email', 'user@example.com', 'Strong@123')
+            const result = await authService.updateUserPasswd('user-1', 'Strong@123')
 
             expect(result).toEqual(structuredReturn(false, 500, 'Error to update user password'))
         })

@@ -1,13 +1,20 @@
 import {
-    checkCurrentSessionHandler,
-    fetchCurrentUserHandler,
-    loginRequestHandler,
-    logoutRequestHandler,
-    registrationRequestsHandler,
-    userSettingsHandler
+    checkIfLoginHandler,
+    fetchCurrentProfileHandler,
+    loginHandler,
+    logoutHandler,
+    registrationHandler,
+    updateUserHandler,
+    userFindPasswdHandler
 } from '@controller/auth.controller'
 import { sessionHook } from '@plugin/hook/session.hook'
-import { userLoginSchema, userLogoutSchema, userRegistrationSchema, userSettingsSchema } from '@schema/auth.schema'
+import {
+    findPasswordRequestSchema,
+    userLoginRequestSchema,
+    userLogoutRequestSchema,
+    userRegistrationRequestSchema,
+    userSettingsRequestSchema
+} from '@schema/auth.schema'
 import { FastifyInstance, FastifyPluginAsync, FastifyPluginOptions } from 'fastify'
 import { ZodTypeProvider } from 'fastify-type-provider-zod'
 
@@ -18,14 +25,15 @@ export const authRouter: FastifyPluginAsync = async (fastify: FastifyInstance, _
     // 该 Hook 会在 req 对象上挂载 req.session 属性
     router.addHook('preHandler', sessionHook)
 
-    router.post('/register', { schema: { body: userRegistrationSchema } }, registrationRequestsHandler)
-    router.post('/login', { schema: { body: userLoginSchema } }, loginRequestHandler)
+    router.post('/register', { schema: { body: userRegistrationRequestSchema } }, registrationHandler)
+    router.post('/login', { schema: { body: userLoginRequestSchema } }, loginHandler)
 
-    router.post('/logout', { schema: { body: userLogoutSchema } }, logoutRequestHandler)
-    router.get('/logout', logoutRequestHandler)
+    router.post('/logout', { schema: { body: userLogoutRequestSchema } }, logoutHandler)
+    router.get('/logout', logoutHandler)
 
-    router.get('/me', fetchCurrentUserHandler)
-    router.get('/check', checkCurrentSessionHandler)
+    router.get('/me', fetchCurrentProfileHandler)
+    router.get('/check', checkIfLoginHandler)
 
-    router.patch('/settings', { schema: { body: userSettingsSchema } }, userSettingsHandler)
+    router.patch('/settings', { schema: { body: userSettingsRequestSchema } }, updateUserHandler)
+    router.patch('/find-password', { schema: { body: findPasswordRequestSchema } }, userFindPasswdHandler)
 }

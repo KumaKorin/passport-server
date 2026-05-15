@@ -1,191 +1,200 @@
-import { Prisma } from '@generated/prisma/browser'
+import { PlayerRole } from '@generated/prisma/enums'
+import { PlayerUpdateInput } from '@generated/prisma/models'
 import { db } from '@repo/index.repo'
 import { structuredReturn } from '@util/common.util'
+import { repoErrorHandler } from '@util/errorHandler'
 import { logger } from '@util/logger.util'
 
-export const insertPlayer = async (playerUUID: string, playerName: string, userId: string, isPrimary?: boolean) => {
-    logger.debug('repo/player', 'Inserting player', { playerUUID, playerName, userId, isPrimary })
+export const insertPlayer = async (playerUUID: string, playerName: string, role?: PlayerRole) => {
+    logger.debug('repo/player', 'Inserting player', { playerUUID, playerName, role })
+
+    const playerRole = (role && { role: role }) || null
 
     try {
         const player = await db.player.create({
             data: {
                 uuid: playerUUID,
                 playerName: playerName,
-                userId: userId,
-                isPrimary: isPrimary
+                ...playerRole
+            }
+        })
+
+        return structuredReturn(true, 200, 'Player inserted successfully', { player })
+    } catch (error) {
+        return repoErrorHandler(error, 'repo/player', 'Error inserting player')
+    }
+}
+
+type UpdatePlayerPatch = Pick<PlayerUpdateInput, 'playerName' | 'role' | 'updatedAt'>
+
+export const updatePlayer = async (identifier: 'id' | 'uuid', value: string, patch: UpdatePlayerPatch) => {
+    logger.debug('repo/player', 'Updating player', { identifier, value, patch })
+
+    try {
+        const whereField = identifier === 'id' ? { id: value } : { uuid: value }
+
+        const dataToUpdate = Object.fromEntries(
+            Object.entries(patch).filter(([, value]) => value !== null && value !== undefined)
+        ) satisfies UpdatePlayerPatch
+
+        const playerUpdateResult = await db.player.update({
+            where: whereField,
+            data: dataToUpdate
+        })
+
+        return structuredReturn(true, 200, 'Player updated successfully', { player: playerUpdateResult })
+    } catch (error) {
+        return repoErrorHandler(error, 'repo/player', 'Error updating player')
+    }
+}
+
+export const readPlayer = async (identifier: 'id' | 'uuid', value: string) => {
+    logger.debug('repo/player', 'Reading player', { identifier, value })
+
+    try {
+        const whereField = identifier === 'id' ? { id: value } : { uuid: value }
+
+        const player = await db.player.findUnique({
+            where: whereField
+        })
+
+        if (!player) {
+            return structuredReturn(true, 404, 'Player not found')
+        }
+
+        return structuredReturn(true, 200, 'Player found successfully', { player })
+    } catch (error) {
+        return repoErrorHandler(error, 'repo/player', 'Error reading player')
+    }
+}
+
+export const readPlayerByPlayerName = async (playerName: string) => {
+    logger.debug('repo/player', 'Reading player by player name', { playerName })
+
+    try {
+        const player = await db.player.findMany({
+            where: {
+                playerName
+            }
+        })
+        if (!player || player.length === 0)
+            return structuredReturn(true, 404, 'Player not found with this player name' + playerName, null)
+
+        return structuredReturn(true, 200, 'Player found', { player })
+    } catch (error) {
+        return repoErrorHandler(error, 'repo/player', 'Error reading player by player name')
+    }
+}
+
+export const readPlayerWithProfile = async (identifier: 'id' | 'uuid', value: string) => {
+    logger.debug('repo/player', 'Reading player with profile', { identifier, value })
+
+    try {
+        const whereField = identifier === 'id' ? { id: value } : { uuid: value }
+
+        const player = await db.player.findUnique({
+            where: whereField,
+            include: {
+                profile: {
+                    where: {
+                        deletedAt: null
+                    }
+                }
             }
         })
 
         if (!player) {
-            logger.error('repo/player', 'Error inserting player', { playerUUID, playerName, userId })
-            return structuredReturn(false, 500, 'Player insertion failed')
+            return structuredReturn(true, 404, 'Player not found')
         }
 
-        return structuredReturn(true, 200, 'Player inserted successfully', player)
+        return structuredReturn(true, 200, 'Player with profiles found successfully', { ...player })
     } catch (error) {
-        logger.error('repo/player', 'Error inserting player', error)
-        return structuredReturn(false, 500, 'Error inserting player')
+        return repoErrorHandler(error, 'repo/player', 'Error reading player with profiles')
     }
 }
 
-export const readPlayer = async (identifier: 'playerName' | 'uuid', value: string | number) => {
-    logger.debug('repo/player', 'Reading player', { identifier, value })
+export const readPlayerByProfile = async (profileId: string) => {
+    logger.debug('repo/player', 'Reading player by profileId', { profileId })
 
-    const whereField = { [identifier]: value, deletedAt: null } as unknown as Prisma.PlayerWhereUniqueInput
     try {
-        const player = await db.player.findFirst({
+        const profile = await db.profile.findUnique({
             where: {
-                ...whereField
+                id: profileId
+            },
+            include: {
+                player: true
             }
         })
-        if (!player) return structuredReturn(false, 404, 'Player not found')
 
-        return structuredReturn(true, 200, 'Player found successfully', player)
+        if (!profile?.player) return structuredReturn(true, 404, 'Player not found for this profileId')
+
+        return structuredReturn(true, 200, 'Player found successfully', profile.player)
     } catch (error) {
-        logger.error('repo/player', 'Error reading player', error)
-        return structuredReturn(false, 500, 'Error reading player')
+        return repoErrorHandler(error, 'repo/player', 'Error reading player by profileId')
     }
 }
 
-export const readPlayerByName = async (playerName: string) => {
-    logger.debug('repo/player', 'Reading Player by Name', { playerName })
-    try {
-        const player = await db.player.findMany({
-            where: {
-                playerName: playerName
-            }
-        })
-        if (!player) return structuredReturn(false, 404, 'Player not found')
+export const listPlayers = async (offset: number, limit: number) => {
+    logger.debug('repo/player', 'Listing players', { offset, limit })
 
-        return structuredReturn(true, 200, 'Player found successfully', player)
-    } catch (err) {
-        logger.error('repo/player', 'Error when reading player by name', err)
-        return structuredReturn(false, 500, 'Error when reading player by name')
-    }
-}
-
-export const readPlayerList = async (offset: number = 0, limit: number = 10) => {
-    logger.debug('repo/player', 'Reading Player List', { offset, limit })
     try {
         const players = await db.player.findMany({
             skip: offset,
             take: limit,
             include: {
-                user: {
+                profile: {
+                    where: {
+                        deletedAt: null
+                    },
                     select: {
                         id: true,
-                        displayName: true
+                        userId: true,
+                        isPrimary: true
                     }
                 }
             }
         })
-        if (players.length < 1) return structuredReturn(true, 200, 'Empty Users', null)
 
-        return structuredReturn(true, 200, 'Successfully read user list', players)
-    } catch (err) {
-        logger.error('repo/player', 'Error when reading player list', err)
-        return structuredReturn(false, 500, 'Error when reading player list')
-    }
-}
-
-export const readPlayersByUserId = async (userId: string) => {
-    logger.debug('repo/player', 'Reading players by userId', { userId })
-
-    try {
-        const players = await db.player.findMany({
-            where: {
-                userId: userId
-            }
-        })
-        if (!players || players.length === 0) return structuredReturn(false, 404, 'No players found for this userId')
-
-        return structuredReturn(true, 200, 'Players found successfully', players)
+        return structuredReturn(true, 200, 'Players listed successfully', players)
     } catch (error) {
-        logger.error('repo/player', 'Error reading players by userId', error)
-        return structuredReturn(false, 500, 'Error reading players by userId')
+        return repoErrorHandler(error, 'repo/player', 'Error listing players')
     }
 }
 
-export const countPlayersByUserId = async (userId: string) => {
-    logger.debug('repo/player', 'Counting players by userId', { userId })
+export const isPlayerExist = async (identifier: 'id' | 'uuid', value: string) => {
+    logger.debug('repo/player', 'Checking if player exists', { identifier, value })
 
     try {
-        const count = await db.player.count({
-            where: {
-                userId: userId
-            }
+        const whereField = identifier === 'id' ? { id: value } : { uuid: value }
+
+        const player = await db.player.count({
+            where: whereField
         })
-        return structuredReturn(true, 200, 'Player count retrieved successfully', count)
+
+        return structuredReturn(true, 200, 'Player existence checked successfully', { exists: player > 0 })
     } catch (error) {
-        logger.error('repo/player', 'Error counting players by userId', error)
-        return structuredReturn(false, 500, 'Error counting players by userId')
+        return repoErrorHandler(error, 'repo/player', 'Error checking if player exists')
     }
 }
 
-export const updatePlayer = async (
-    identifier: 'playerName' | 'uuid',
-    value: string | number,
-    data: Partial<Prisma.PlayerUpdateInput>
-) => {
-    logger.debug('repo/player', 'Updating player', { identifier, value, data })
-
-    if (!data || Object.keys(data).length === 0) return structuredReturn(false, 400, 'No data provided for update')
-
-    const whereField = { [identifier]: value } as unknown as Prisma.PlayerWhereUniqueInput
-
+export const readProfileByPlayerUUID = async (playerUUID: string) => {
+    logger.debug('repo/player', 'Reading profile by playerUUID', { playerUUID })
     try {
-        await db.player.update({
+        const profile = await db.player.findUnique({
             where: {
-                ...whereField
+                uuid: playerUUID
             },
-            data: {
-                ...data
-            }
-        })
-        return structuredReturn(true, 200, 'Player updated successfully')
-    } catch (error) {
-        logger.error('repo/player', 'Error updating player', error)
-        return structuredReturn(false, 500, 'Error updating player')
-    }
-}
-
-export const isPlayerBound = async (playerUUID: string) => {
-    logger.debug('repo/player', 'Checking if player is bound', { playerUUID })
-
-    const readResult = await readPlayer('uuid', playerUUID)
-
-    // 如果返回状态为 true 且找到了玩家，说明已经绑定
-    if (readResult.status && readResult.data?.userId) {
-        return structuredReturn(true, 200, 'Player is bound', true)
-    }
-
-    // 如果没找到（404）表示还没有创建记录 => 所以肯定没绑定
-    if (!readResult.status && readResult.code === 404) {
-        return structuredReturn(true, 200, 'Player is not bound', false)
-    }
-
-    // 如果其他错误导致读取失败
-    return structuredReturn(false, 500, 'Error checking if player is bound')
-}
-
-export const readPlayerEmail = async (playerUUID: string) => {
-    logger.debug('repo/player', 'Reading player email by player UUID', { playerUUID })
-    try {
-        const findResult = await db.player.findUnique({
-            where: { uuid: playerUUID },
             select: {
-                user: {
-                    select: {
-                        email: true
-                    }
-                }
+                profile: true
             }
         })
-        if (!findResult || !findResult.user) return structuredReturn(false, 404, 'Player or user not found')
 
-        return structuredReturn(true, 200, 'Player email retrieved successfully', findResult.user.email)
-    } catch (err) {
-        logger.error('repo/player', 'Error reading player email by player UUID', err)
-        return structuredReturn(false, 500, 'Error reading player email by player UUID')
+        if (!profile?.profile) {
+            return structuredReturn(true, 404, 'Profile not found')
+        }
+
+        return structuredReturn(true, 200, 'Profile found', { ...profile })
+    } catch (error) {
+        return repoErrorHandler(error, 'repo/player', 'Error reading profile by playerUUID')
     }
 }

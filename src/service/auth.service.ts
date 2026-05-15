@@ -1,7 +1,7 @@
-import { isUserRegistrable, updateUser } from '@repo/user.repo'
+import { isUserRegisterable, updateUser } from '@repo/user.repo'
 import { checkPasswd, hashPasswd } from '@service/passwd.service'
 import { findUserPasswd } from '@service/user.service'
-import { isEmail, randomDelay, structuredReturn } from '@util/common.util'
+import { randomDelay, structuredReturn } from '@util/common.util'
 import { logger } from '@util/logger.util'
 import bcrypt from 'bcrypt'
 
@@ -31,17 +31,15 @@ export const verifyPasswd = async (identifier: 'email' | 'username' | 'id', valu
     }
 }
 
-export const updateUserPasswd = async (identifier: 'email' | 'username' | 'id', value: string, newPasswd: string) => {
-    logger.debug('service/passwd', 'Updating user password', { identifier, value })
-
-    if (identifier === 'email' && !isEmail(value).status) return structuredReturn(false, 400, 'Invalid email format')
+export const updateUserPasswd = async (userId: string, newPasswd: string) => {
+    logger.debug('service/passwd', 'Updating user password', { userId })
 
     const checkPasswdResult = await checkPasswd(newPasswd)
     if (!checkPasswdResult.status)
         return structuredReturn(false, checkPasswdResult.code || 500, checkPasswdResult.message || 'Invalid password')
 
     try {
-        const userExistResult = await isUserRegistrable(identifier, value)
+        const userExistResult = await isUserRegisterable('id', userId)
         if (!userExistResult.status)
             return structuredReturn(false, userExistResult.code || 500, userExistResult.message || 'Internal error')
 
@@ -49,7 +47,7 @@ export const updateUserPasswd = async (identifier: 'email' | 'username' | 'id', 
         if (!hashedPasswd.status || !hashedPasswd.data)
             return structuredReturn(false, hashedPasswd.code || 500, hashedPasswd.message || 'Internal error')
 
-        const updateResult = await updateUser(identifier, value, { password: hashedPasswd.data })
+        const updateResult = await updateUser(userId, { password: hashedPasswd.data })
         if (!updateResult.status)
             return structuredReturn(false, updateResult.code || 500, updateResult.message || 'Internal Error')
 

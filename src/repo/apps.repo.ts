@@ -1,6 +1,22 @@
+import { InputJsonValue } from '@generated/prisma/internal/prismaNamespace'
+import { AppModel } from '@generated/prisma/models/App'
+import { AppScope } from '@passport-types/app.type'
 import { db } from '@repo/index.repo'
 import { omitDeepKeys, structuredReturn } from '@util/common.util'
+import { repoErrorHandler } from '@util/errorHandler'
 import { logger } from '@util/logger.util'
+
+export interface AppOptions {
+    is_internal?: boolean
+    required_scopes?: AppScope[]
+    smtp_domains?: string[]
+    pairwise?: {
+        enabled: boolean
+        mail_mask: boolean
+    }
+}
+
+type AppWithTypedOptions = Omit<AppModel, 'options'> & { options: AppOptions }
 
 export interface InsertAppParams {
     appName: string
@@ -9,35 +25,28 @@ export interface InsertAppParams {
     secret: string
     createdByUserId?: string
     appURL?: string
+    appOptions?: AppOptions
 }
 
-export interface UpdateAppParams {
-    appName?: string
-    appDescription?: string | null
-    appIconURL?: string | null
-    secret?: string
-    createdByUserId?: string
-    appURL?: string | null
-}
 export const insertApp = async (params: InsertAppParams) => {
     logger.debug('repo/apps', 'Inserting app', { ...params })
 
     try {
-        const app = await db.apps.create({
+        const app = await db.app.create({
             data: {
                 name: params.appName,
                 description: params.appDescription,
-                appIconURL: params.appIconURL,
+                appIcon: params.appIconURL,
                 createdByUserId: params.createdByUserId || 'system',
-                appURL: params.appURL,
-                secret: params.secret
+                appUrl: params.appURL,
+                secret: params.secret,
+                options: (params.appOptions ?? {}) as InputJsonValue
             }
         })
 
-        return structuredReturn(true, 200, 'App inserted successfully', app)
+        return structuredReturn(true, 200, 'App inserted successfully', app as AppWithTypedOptions)
     } catch (error) {
-        logger.error('repo/apps', 'Error inserting app', error)
-        return structuredReturn(false, 500, 'Error inserting app')
+        return repoErrorHandler(error, 'repo/apps', 'Error inserting app')
     }
 }
 
@@ -46,24 +55,24 @@ export const readApp = async (identifier: 'id' | 'name', value: string) => {
 
     const whereField = { [identifier]: value, deletedAt: null }
     try {
-        const app = await db.apps.findFirst({
+        const app = await db.app.findFirst({
             where: {
-                ...whereField
+                ...whereField,
+                deletedAt: null
             }
         })
         if (!app) return structuredReturn(false, 404, 'App not found')
 
-        return structuredReturn(true, 200, 'App found successfully', app)
+        return structuredReturn(true, 200, 'App found successfully', app as AppWithTypedOptions)
     } catch (error) {
-        logger.error('repo/apps', 'Error reading app', error)
-        return structuredReturn(false, 500, 'Error reading app')
+        return repoErrorHandler(error, 'repo/apps', 'Error reading app')
     }
 }
 
 export const readAppList = async (offset: number = 0, limit: number = 10) => {
     logger.debug('repo/apps', 'Reading app list', { offset, limit })
     try {
-        const apps = await db.apps.findMany({
+        const apps = await db.app.findMany({
             where: {
                 deletedAt: null
             },
@@ -74,40 +83,52 @@ export const readAppList = async (offset: number = 0, limit: number = 10) => {
 
         const safeApps = omitDeepKeys(apps, ['secret'])
 
-        return structuredReturn(true, 200, 'Successfully read app list', safeApps)
+        return structuredReturn(true, 200, 'Successfully read app list', safeApps as AppWithTypedOptions[])
     } catch (error) {
-        logger.error('repo/apps', 'Error reading app list', error)
-        return structuredReturn(false, 500, 'Error reading app list')
+        return repoErrorHandler(error, 'repo/apps', 'Error reading app list')
     }
 }
 
-export const updateApp = async (id: string, params: UpdateAppParams) => {
-    logger.debug('repo/apps', 'Updating app', { id, ...params })
+export interface UpdateAppParams {
+    appName?: string
+    appDescription?: string | null
+    appIconURL?: string | null
+    secret?: string
+    createdByUserId?: string
+    appURL?: string | null
+    appOptions?: AppOptions
+}
 
-    if (Object.keys(params).length === 0) return structuredReturn(false, 400, 'No parameters provided')
+export const updateApp = async (id: string, patch: UpdateAppParams) => {
+    logger.debug('repo/apps', 'Updating app', { id, ...patch })
+
+    if (Object.keys(patch).length === 0) return structuredReturn(false, 400, 'No parameters provided')
+
+    const fieldMap: Record<string, string> = {
+        appName: 'name',
+        appDescription: 'description',
+        appIconURL: 'appIcon',
+        appURL: 'appUrl',
+        appOptions: 'options'
+    }
+
+    const dataToUpdate = Object.fromEntries(
+        Object.entries(patch)
+            .filter(([, value]) => value !== null && value !== undefined)
+            .map(([key, value]) => [fieldMap[key] ?? key, value])
+    )
 
     try {
-        const existingApp = await db.apps.findUnique({
-            where: {
-                id
-            }
-        })
-
-        if (!existingApp || existingApp.deletedAt) return structuredReturn(false, 404, 'App not found')
-
-        const app = await db.apps.update({
+        const app = await db.app.update({
             where: {
                 id
             },
-            data: {
-                ...params
-            }
+            data: dataToUpdate
         })
 
-        return structuredReturn(true, 200, 'App updated successfully', app)
+        return structuredReturn(true, 200, 'App updated successfully', app as AppWithTypedOptions)
     } catch (error) {
-        logger.error('repo/apps', 'Error updating app', error)
-        return structuredReturn(false, 500, 'Error updating app')
+        return repoErrorHandler(error, 'repo/apps', 'Error updating app')
     }
 }
 
@@ -115,20 +136,13 @@ export const deleteApp = async (identifier: 'id', value: string) => {
     logger.debug('repo/apps', 'Deleting app', { identifier, value })
 
     try {
-        const existingApp = await db.apps.findUnique({
-            where: {
-                id: value
-            }
-        })
-
-        if (!existingApp || existingApp.deletedAt) return structuredReturn(false, 404, 'App not found')
-
-        const deleteResult = await db.apps.update({
+        const deleteResult = await db.app.update({
             where: {
                 id: value,
                 deletedAt: null
             },
             data: {
+                status: 'DELETED',
                 deletedAt: new Date()
             }
         })
@@ -137,22 +151,19 @@ export const deleteApp = async (identifier: 'id', value: string) => {
 
         return structuredReturn(true, 200, 'App deleted successfully')
     } catch (error) {
-        logger.error('repo/apps', 'Error deleting app', error)
-        return structuredReturn(false, 500, 'Error deleting app')
+        return repoErrorHandler(error, 'repo/apps', 'Error deleting app')
     }
 }
 
 export const isUserAuthorized = async (userId: string, appId: string) => {
     logger.debug('repo/apps', 'Checking if user is authorized for app', { userId, appId })
     try {
-        const userAuth = await db.userAuthorizedApp.findFirst({
+        const userAuth = await db.userAuthorizedApp.findUnique({
             where: {
-                userId,
-                appId,
-                deletedAt: null
-            },
-            select: {
-                id: true
+                userId_appId: {
+                    userId,
+                    appId
+                }
             }
         })
 
@@ -160,7 +171,62 @@ export const isUserAuthorized = async (userId: string, appId: string) => {
             authorized: !!userAuth
         })
     } catch (error) {
-        logger.error('repo/apps', 'Error checking user authorization for app', error)
-        return structuredReturn(false, 500, 'Error checking user authorization for app')
+        return repoErrorHandler(error, 'repo/apps', 'Error checking user authorization for app')
+    }
+}
+
+export const isProfileAuthorized = async (profileId: string, appId: string) => {
+    logger.debug('repo/apps', 'Checking if profile is authorized for app', { profileId, appId })
+    try {
+        const profileAuth = await db.profileAuthorizedApp.findUnique({
+            where: {
+                profileId_appId: {
+                    profileId,
+                    appId
+                }
+            }
+        })
+
+        return structuredReturn(true, 200, 'Authorization check completed', {
+            authorized: !!profileAuth
+        })
+    } catch (error) {
+        return repoErrorHandler(error, 'repo/apps', 'Error checking profile authorization for app')
+    }
+}
+
+export const deleteUserAuthorizations = async (userId: string, appId: string) => {
+    logger.debug('repo/apps', 'Deleting user authorizations for user', { userId, appId })
+    try {
+        await db.userAuthorizedApp.delete({
+            where: {
+                userId_appId: {
+                    userId,
+                    appId
+                }
+            }
+        })
+
+        return structuredReturn(true, 200, 'User authorizations deleted successfully')
+    } catch (error) {
+        return repoErrorHandler(error, 'repo/apps', 'Error deleting user authorizations for user')
+    }
+}
+
+export const deleteProfileAuthorizations = async (profileId: string, appId: string) => {
+    logger.debug('repo/apps', 'Deleting profile authorizations for profile', { profileId, appId })
+    try {
+        await db.profileAuthorizedApp.delete({
+            where: {
+                profileId_appId: {
+                    profileId,
+                    appId
+                }
+            }
+        })
+
+        return structuredReturn(true, 200, 'Profile authorizations deleted successfully')
+    } catch (error) {
+        return repoErrorHandler(error, 'repo/apps', 'Error deleting profile authorizations for profile')
     }
 }

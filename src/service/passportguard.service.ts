@@ -1,0 +1,413 @@
+import { cache } from '@repo/cache.repo'
+import { ContextService } from '@service/context.service'
+import { logger } from '@util/logger.util'
+
+export const riskyLevel = {
+    NONE: 0,
+    LOW: 1,
+    MEDIUM: 2,
+    HIGH: 3,
+    CRITICAL: 4
+} as const
+
+export type RiskyLevel = (typeof riskyLevel)[keyof typeof riskyLevel]
+
+const WINDOW_TTL = 7200 // 120 minutes
+const CAPTCHA_TTL = 1800 // 30 minutes
+const HISTORY_TTL = 604800 // 7 days
+const HISTORY_WINDOW = 518400 // 144 hours
+
+const banDurations: Partial<Record<RiskyLevel, number>> = {
+    [riskyLevel.HIGH]: 1800,
+    [riskyLevel.CRITICAL]: 5400
+}
+
+const actionPolicies = {
+    session: {
+        rotate: {
+            3: riskyLevel.MEDIUM,
+            6: riskyLevel.HIGH,
+            12: riskyLevel.CRITICAL
+        },
+        verify: {
+            failed: {
+                signed: {
+                    failed: {
+                        3: riskyLevel.MEDIUM,
+                        6: riskyLevel.HIGH,
+                        12: riskyLevel.CRITICAL
+                    }
+                },
+                unsigned: {
+                    failed: {
+                        6: riskyLevel.LOW,
+                        12: riskyLevel.MEDIUM,
+                        24: riskyLevel.HIGH,
+                        32: riskyLevel.CRITICAL
+                    }
+                }
+            }
+        },
+        generate: {
+            attempt: {
+                12: riskyLevel.LOW,
+                24: riskyLevel.MEDIUM,
+                48: riskyLevel.HIGH,
+                96: riskyLevel.CRITICAL
+            },
+            failed: {
+                6: riskyLevel.LOW,
+                12: riskyLevel.MEDIUM,
+                24: riskyLevel.HIGH,
+                32: riskyLevel.CRITICAL
+            }
+        }
+    },
+    user: {
+        login: {
+            attempt: {
+                12: riskyLevel.LOW,
+                24: riskyLevel.MEDIUM,
+                48: riskyLevel.HIGH,
+                96: riskyLevel.CRITICAL
+            },
+            success: {
+                12: riskyLevel.LOW,
+                24: riskyLevel.MEDIUM,
+                48: riskyLevel.HIGH,
+                96: riskyLevel.CRITICAL
+            },
+            failed: {
+                6: riskyLevel.LOW,
+                12: riskyLevel.MEDIUM,
+                24: riskyLevel.HIGH,
+                32: riskyLevel.CRITICAL
+            }
+        },
+        register: {
+            attempt: {
+                2: riskyLevel.LOW,
+                4: riskyLevel.MEDIUM,
+                8: riskyLevel.HIGH,
+                16: riskyLevel.CRITICAL
+            }
+        },
+        sendOTP: {
+            6: riskyLevel.LOW,
+            8: riskyLevel.MEDIUM,
+            16: riskyLevel.HIGH,
+            24: riskyLevel.CRITICAL
+        },
+        profile: {
+            selectThatNotBelongToUser: {
+                1: riskyLevel.LOW,
+                3: riskyLevel.MEDIUM,
+                6: riskyLevel.HIGH,
+                12: riskyLevel.CRITICAL
+            },
+            readThatNotBelongToUser: {
+                1: riskyLevel.LOW,
+                3: riskyLevel.MEDIUM,
+                6: riskyLevel.HIGH,
+                12: riskyLevel.CRITICAL
+            }
+        }
+    },
+    app: {
+        request: {
+            unauthorized: {
+                32: riskyLevel.LOW,
+                48: riskyLevel.MEDIUM,
+                64: riskyLevel.HIGH,
+                72: riskyLevel.CRITICAL
+            }
+        },
+        exchange: {
+            failed: {
+                6: riskyLevel.LOW,
+                12: riskyLevel.MEDIUM,
+                24: riskyLevel.HIGH,
+                32: riskyLevel.CRITICAL
+            }
+        },
+        introspect: {
+            rotate: {
+                3: riskyLevel.MEDIUM,
+                6: riskyLevel.HIGH,
+                12: riskyLevel.CRITICAL
+            },
+            generate: {
+                attempt: {
+                    0: riskyLevel.NONE
+                }
+            },
+            // 传入了非本App 生成的 IntrospectToken，视为攻击行为
+            unmatchedAppId: {
+                2: riskyLevel.LOW,
+                3: riskyLevel.MEDIUM,
+                6: riskyLevel.HIGH,
+                12: riskyLevel.CRITICAL
+            }
+        }
+    }
+} as const
+
+const dimensionPolicies: Record<string, Record<number, RiskyLevel>> = {
+    user: {
+        6: riskyLevel.LOW,
+        12: riskyLevel.MEDIUM,
+        24: riskyLevel.HIGH,
+        40: riskyLevel.CRITICAL
+    },
+    session: {
+        6: riskyLevel.LOW,
+        12: riskyLevel.MEDIUM,
+        24: riskyLevel.HIGH,
+        40: riskyLevel.CRITICAL
+    },
+    app: {
+        6: riskyLevel.LOW,
+        12: riskyLevel.MEDIUM,
+        24: riskyLevel.HIGH,
+        40: riskyLevel.CRITICAL
+    }
+}
+
+const historyDecayWeights = [
+    { maxAge: 86400, weight: 1.0 },
+    { maxAge: 172800, weight: 0.6 },
+    { maxAge: 259200, weight: 0.4 },
+    { maxAge: 518400, weight: 0.2 }
+]
+
+const ipRiskyThresholds: Array<{ min: number; level: RiskyLevel }> = [
+    { min: 13, level: riskyLevel.CRITICAL },
+    { min: 9, level: riskyLevel.HIGH },
+    { min: 5, level: riskyLevel.MEDIUM },
+    { min: 1, level: riskyLevel.LOW },
+    { min: 0, level: riskyLevel.NONE }
+]
+
+// 类型体操
+type IsLeaf<T> = T extends object ? (keyof T extends number ? true : false) : false
+
+type ExtractPaths<T> = T extends object
+    ? {
+          [K in keyof T]-?: K extends string ? (IsLeaf<T[K]> extends true ? K : `${K}.${ExtractPaths<T[K]>}`) : never
+      }[keyof T]
+    : never
+
+export type GuardAction = ExtractPaths<typeof actionPolicies>
+
+export interface GuardState {
+    banned: boolean
+    level: RiskyLevel
+    requiresCaptcha: boolean
+}
+
+export interface GuardDecision extends GuardState {
+    allowed: boolean
+}
+
+// 主要逻辑实现
+class SecureGuardService {
+    private resolveActionPolicy(action: GuardAction): Record<number, RiskyLevel> | null {
+        const parts = action.split('.')
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        let current: any = actionPolicies
+
+        for (const part of parts) {
+            if (current == null) return null
+            current = current[part]
+        }
+
+        if (typeof current !== 'object' || current === null) return null
+        if (!Object.keys(current).every((key) => !Number.isNaN(Number(key)))) return null
+
+        return current as Record<number, RiskyLevel>
+    }
+
+    private scoreFromPolicy(attempts: number, policy: Record<number, RiskyLevel>): RiskyLevel {
+        const thresholds = Object.keys(policy)
+            .map(Number)
+            .sort((a, b) => a - b)
+
+        let level: RiskyLevel = riskyLevel.NONE
+        for (const threshold of thresholds) {
+            if (attempts >= threshold) {
+                level = policy[threshold] as RiskyLevel
+            }
+        }
+
+        return level
+    }
+
+    private getDimension(action: GuardAction): string {
+        return action.split('.')[0]
+    }
+
+    private clampLevel(value: number): RiskyLevel {
+        return Math.min(Math.max(Math.round(value), riskyLevel.NONE), riskyLevel.CRITICAL) as RiskyLevel
+    }
+
+    private toState(level: number): GuardState {
+        const normalizedLevel = this.clampLevel(level)
+
+        return {
+            banned: normalizedLevel >= riskyLevel.HIGH,
+            level: normalizedLevel,
+            requiresCaptcha: normalizedLevel === riskyLevel.LOW || normalizedLevel === riskyLevel.MEDIUM
+        }
+    }
+
+    private toDecision(level: number): GuardDecision {
+        const state = this.toState(level)
+        return {
+            ...state,
+            allowed: !state.banned && !state.requiresCaptcha
+        }
+    }
+
+    private async getHistoricalIpRiskLevel(ip: string): Promise<RiskyLevel> {
+        const historyKey = `passport:guard:ip:${ip}:history`
+        const now = Math.floor(Date.now() / 1000)
+        const windowStart = now - HISTORY_WINDOW
+
+        try {
+            await cache.sortedSetRemoveByScore(historyKey, '-inf', windowStart)
+
+            const records = await cache.sortedSetRangeByScore(historyKey, windowStart, '+inf', true)
+            if (records.length === 0) return riskyLevel.NONE
+
+            let score = 0
+            for (let i = 0; i < records.length; i += 2) {
+                const [levelPart] = records[i].split(':')
+                const level = Number(levelPart)
+                const timestamp = Number(records[i + 1])
+
+                if (!Number.isFinite(level) || !Number.isFinite(timestamp)) continue
+
+                const age = now - timestamp
+                const weight = historyDecayWeights.find((item) => age <= item.maxAge)?.weight ?? 0
+                score += level * weight
+            }
+
+            return ipRiskyThresholds.find((item) => score >= item.min)?.level ?? riskyLevel.NONE
+        } catch (err) {
+            logger.warn('passportguard', 'Failed to compute historical IP risk level', { ip, err })
+            return riskyLevel.NONE
+        }
+    }
+
+    private async recordBanHistory(ip: string, level: RiskyLevel): Promise<void> {
+        const historyKey = `passport:guard:ip:${ip}:history`
+        const now = Math.floor(Date.now() / 1000)
+        const member = `${level}:${now}:${Math.random().toString(36).slice(2, 10)}`
+
+        const inserted = await cache.sortedSetAdd(historyKey, now, member)
+        if (!inserted) {
+            logger.warn('passportguard', 'Failed to append IP ban history', { ip, level })
+            return
+        }
+
+        await cache.resetExpire(historyKey, HISTORY_TTL)
+    }
+
+    public async getGuardState(ip: string): Promise<GuardState> {
+        const banKey = `passport:guard:ip:${ip}:ban`
+        const captchaKey = `passport:guard:ip:${ip}:captcha`
+
+        try {
+            const banLevel = await cache.readCache<string>(banKey)
+            if (banLevel !== null) {
+                return this.toState(Number(banLevel))
+            }
+
+            const captchaLevel = await cache.readCache<string>(captchaKey)
+            if (captchaLevel !== null) {
+                return this.toState(Number(captchaLevel))
+            }
+        } catch (err) {
+            logger.warn('passportguard', 'Failed to read current guard state', { ip, err })
+        }
+
+        return this.toState(riskyLevel.NONE)
+    }
+
+    public async clearCaptchaRequirement(ip: string): Promise<void> {
+        const captchaKey = `passport:guard:ip:${ip}:captcha`
+        await cache.removeCache(captchaKey)
+    }
+
+    public async evaluateAction(action: GuardAction): Promise<GuardDecision> {
+        try {
+            const context = ContextService.getGlobalContext()
+            const ip = context?.ipAddress
+            if (!ip) return this.toDecision(riskyLevel.NONE)
+
+            const currentState = await this.getGuardState(ip)
+            if (currentState.banned) {
+                return { ...currentState, allowed: false }
+            }
+
+            if (currentState.requiresCaptcha && context?.captchaVerified !== true) {
+                return { ...currentState, allowed: false }
+            }
+
+            const actionPolicy = this.resolveActionPolicy(action)
+            if (!actionPolicy) {
+                logger.warn('passportguard', 'No policy found for action', { action })
+                return this.toDecision(riskyLevel.NONE)
+            }
+
+            const actionKey = `passport:guard:ip:${ip}:${action}`
+            const actionAttempts = await cache.increment(actionKey, WINDOW_TTL)
+            const actionLevel = this.scoreFromPolicy(actionAttempts, actionPolicy)
+
+            const dimension = this.getDimension(action)
+            const dimensionKey = `passport:guard:ip:${ip}:dim:${dimension}`
+            const dimensionAttempts = await cache.increment(dimensionKey, WINDOW_TTL)
+            const dimensionPolicy = dimensionPolicies[dimension]
+            const dimensionLevel = dimensionPolicy
+                ? this.scoreFromPolicy(dimensionAttempts, dimensionPolicy)
+                : riskyLevel.NONE
+
+            const baseLevel = this.clampLevel(
+                Math.max(dimensionLevel, actionLevel) * 0.7 + ((dimensionLevel + actionLevel) / 2) * 0.3
+            )
+
+            let finalLevel = baseLevel
+            if (baseLevel >= riskyLevel.MEDIUM) {
+                const historicalLevel = await this.getHistoricalIpRiskLevel(ip)
+                finalLevel = this.clampLevel(baseLevel * (1 + historicalLevel * 0.15))
+            }
+
+            const banKey = `passport:guard:ip:${ip}:ban`
+            const captchaKey = `passport:guard:ip:${ip}:captcha`
+
+            if (finalLevel >= riskyLevel.HIGH) {
+                const ttl = banDurations[finalLevel] ?? banDurations[riskyLevel.HIGH] ?? 1800
+                await cache.insertCache(banKey, finalLevel.toString(), ttl)
+                await cache.removeCache(captchaKey)
+                await this.recordBanHistory(ip, finalLevel)
+            } else if (finalLevel >= riskyLevel.LOW) {
+                await cache.insertCache(captchaKey, finalLevel.toString(), CAPTCHA_TTL)
+            }
+
+            return this.toDecision(finalLevel)
+        } catch (err) {
+            logger.warn('passportguard', 'Failed to evaluate guard action, defaulting to allow', { action, err })
+            return this.toDecision(riskyLevel.NONE)
+        }
+    }
+
+    public async count(action: GuardAction): Promise<void> {
+        try {
+            await this.evaluateAction(action)
+        } catch (err) {
+            logger.warn('passportguard', 'Failed to record guard action', { action, err })
+        }
+    }
+}
+
+export const PassportGuard = new SecureGuardService()

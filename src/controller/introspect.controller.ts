@@ -1,117 +1,72 @@
-import { processIntrospectTokenReading } from '@processor/introspect.processor'
+import { processAppIntrospectRedeem } from '@processor/app.processor'
 import { AuditService } from '@service/audit.service'
-import { rotateIntrospectToken } from '@service/introspect.service'
+import { rotateIntrospect } from '@service/introspect.service'
+import { PassportGuard } from '@service/passportguard.service'
 import { structuredResponse } from '@util/common.util'
+import { controllerErrorHandler } from '@util/errorHandler'
 import { logger } from '@util/logger.util'
 import { FastifyReply, FastifyRequest } from 'fastify'
 
-/** 
-TODO: 设计一个基于HMAC和Ticket机制的Introspect流程，确保安全性和效率
- 
-设计流程：App -(HMAC)-> PassportEndpoint -(Ticket)-> App -> User(With Ticket) -> PassportUserInterface -(Direct)-> App -(HMAC)-> PassportEndpoint(Introspect) -> App
+export const introspectHandler = async (req: FastifyRequest, reply: FastifyReply) => {
+    logger.debug('controller/introspect', 'Introspect handler triggered', { url: req.url, method: req.method })
 
-1. App向PassportEndpoint发送请求，携带HMAC签名，PassportEndpoint验证签名后返回一个Ticket
-2. App使用这个Ticket向PassportUserInterface发送请求，PassportUserInterface验证Ticket后返回用户信息
-3. App需要验证用户信息时，携带HMAC签名和之前获得的Ticket向PassportEndpoint的Introspect接口发送请求，PassportEndpoint验证签名和Ticket后返回用户信息
-
-注意事项：
-- HMAC签名需要包含请求的URL、方法、时间戳等信息，以防止重放攻击
-- Ticket应该有过期时间，并且只能使用一次，使用后立即失效
-- Introspect接口需要验证Ticket的有效性，并且只返回必要的用户信息，避免泄露敏感数据
-*/
-
-export const introspectReadHandler = async (req: FastifyRequest, reply: FastifyReply) => {
-    logger.info('controller/introspect', 'Introspect endpoint called')
-
-    const { token, data } = req.introspect || {}
+    // 验证 App 和 Introspect 是否已被 Hook 验证。
+    const { app, introspect } = req
+    if (!app || !introspect) return reply.status(400).send(structuredResponse(false, 400, 'Request Unauthorized'))
+    if (app.id !== introspect.data.appId) {
+        AuditService.recordSecurityLog({
+            action: 'security.dangerouslyRequest.app.introspectNotGenerateByThisApp',
+            details: { appId: app.id }
+        })
+        PassportGuard.count('app.introspect.unmatchedAppId')
+        return reply.status(400).send(structuredResponse(false, 400, 'Request Unauthorized'))
+    }
 
     try {
-        if (!token || !data) {
-            reply.status(400).send(structuredResponse(false, 400, 'message.introspect.missing_token'))
-            return
-        }
-
-        const processedIntrospectToken = await processIntrospectTokenReading(token)
-        if (!processedIntrospectToken.status || !processedIntrospectToken.data) {
-            await AuditService.recordAudit({
-                action: 'introspect_read_failed',
-                details: { reason: processedIntrospectToken.message || 'processing_error' },
-                ipAddress: req.ip,
-                userAgent: req.headers['user-agent'] || 'unknown',
-                userId: data.user_id,
-                playerId: data.profile?.profile_uuid
-            })
-            return reply.code(500).send(structuredResponse(false, 500, 'message.introspect.processing_error'))
-        }
-
-        await AuditService.recordAudit({
-            action: 'introspect_read_success',
-            details: { needRotate: processedIntrospectToken.data.need_rotate },
-            ipAddress: req.ip,
-            userAgent: req.headers['user-agent'] || 'unknown',
-            userId: data.user_id,
-            playerId: data.profile?.profile_uuid
-        })
+        const processedIntrospectToken = await processAppIntrospectRedeem(introspect.token, app.id)
+        if (!processedIntrospectToken.status || !processedIntrospectToken.data)
+            return reply.code(400).send(structuredResponse(false, 400, 'Invalid introspect token'))
 
         return reply.status(200).send(
-            structuredResponse(true, 200, 'message.introspect.valid', {
-                introspect: token,
+            structuredResponse(true, 200, 'Introspect token is valid', {
                 ...processedIntrospectToken.data
             })
         )
     } catch (error) {
-        logger.error('controller/introspect', 'Error in introspect endpoint', { error })
-        reply.status(500).send(structuredResponse(false, 500, 'error.internal_server_error'))
+        return controllerErrorHandler(error, 'controller/introspect', 'Error processing introspect request', reply)
     }
 }
 
 export const introspectRotateHandler = async (req: FastifyRequest, reply: FastifyReply) => {
-    logger.info('controller/introspect', 'Introspect rotate endpoint called', { url: req.url, method: req.method })
-
-    const { token, data } = req.introspect || {}
+    logger.debug('controller/introspect', 'Introspect rotate handler triggered', { url: req.url, method: req.method })
 
     try {
-        if (!token || !data) {
-            reply.status(400).send(structuredResponse(false, 400, 'message.introspect.missing_token'))
-            return
-        }
-
-        if (!data.need_rotate) {
-            reply.status(400).send(structuredResponse(false, 400, 'message.introspect.rotate.not_needed'))
-            return
-        }
-
-        const rotateResult = await rotateIntrospectToken(token)
-        if (!rotateResult.status || !rotateResult.data || rotateResult.code !== 200) {
-            await AuditService.recordAudit({
-                action: 'introspect_rotate_failed',
-                details: { reason: rotateResult.message || 'rotate_failed' },
-                ipAddress: req.ip,
-                userAgent: req.headers['user-agent'] || 'unknown',
-                userId: data.user_id,
-                playerId: data.profile?.profile_uuid
+        const { app, introspect } = req
+        if (!app || !introspect) return reply.status(400).send(structuredResponse(false, 400, 'Request Unauthorized'))
+        if (app.id !== introspect.data.appId) {
+            AuditService.recordSecurityLog({
+                action: 'security.dangerouslyRequest.app.introspectNotGenerateByThisApp',
+                details: { appId: app.id }
             })
-            reply.status(500).send(structuredResponse(false, 500, 'message.introspect.rotate.failed'))
-            return
+            PassportGuard.count('app.introspect.unmatchedAppId')
+            return reply.status(400).send(structuredResponse(false, 400, 'Request Unauthorized'))
         }
 
-        await AuditService.recordAudit({
-            action: 'introspect_rotate_success',
-            details: { needRotate: true },
-            ipAddress: req.ip,
-            userAgent: req.headers['user-agent'] || 'unknown',
-            userId: data.user_id,
-            playerId: data.profile?.profile_uuid
-        })
+        const processIntrospectResult = await rotateIntrospect(introspect.token)
+        if (!processIntrospectResult.status || !processIntrospectResult.data)
+            return reply.status(400).send(structuredResponse(false, 400, 'Failed to rotate introspect token'))
 
-        reply.status(200).send(
-            structuredResponse(true, 200, 'message.introspect.rotate.success', {
-                introspect: rotateResult.data
+        return reply.status(200).send(
+            structuredResponse(true, 200, 'Introspect token rotated successfully', {
+                ...processIntrospectResult.data
             })
         )
-        return
     } catch (error) {
-        logger.error('controller/introspect', 'Error in introspect rotate endpoint', { error })
-        reply.status(500).send(structuredResponse(false, 500, 'error.internal_server_error'))
+        return controllerErrorHandler(
+            error,
+            'controller/introspect',
+            'Error processing introspect rotate request',
+            reply
+        )
     }
 }

@@ -1,20 +1,60 @@
-import { insertAuditLog, readAuditLogByPlayer, readAuditLogByUser, readAuditLogList } from '@repo/audit.repo'
+import { AuditAction, AuditDetail, SecurityAuditAction, SecurityAuditDetail } from '@passport-types/audit.type'
+import { insertAuditLog, readAuditLogByProfile, readAuditLogByUser, readAuditLogList } from '@repo/audit.repo'
+import { insertSecurityAuditLog } from '@repo/audit.security.repo'
+import { ContextService } from '@service/context.service'
 import { structuredReturn } from '@util/common.util'
+import { logger } from '@util/logger.util'
 
-import { AuditActionType } from '../types/audit.type'
-
-interface AuditRecordData {
-    action: AuditActionType
-    details: object
+interface AuditRecordData<A extends AuditAction = AuditAction> {
+    action: A
+    details: AuditDetail<A>
     ipAddress?: string
     userAgent?: string
     userId?: string
-    playerId?: string
+    profileId?: string
+    operatorId?: string // 允许手动传入覆盖 Context 中的值
+    requestId?: string
 }
 
 class AuditServiceClass {
-    async recordAudit(data: AuditRecordData): Promise<void> {
-        await insertAuditLog(data.action, data.details, data.ipAddress, data.userAgent, data.userId, data.playerId)
+    recordAudit<A extends AuditAction>(data: AuditRecordData<A>): void {
+        const ctx = ContextService.getGlobalContext()
+
+        // 提取最终要写入的字段，优先使用手动传入的 data，其次使用 ctx 中的上下文
+        const ipAddress = data.ipAddress ?? ctx?.ipAddress
+        const userAgent = data.userAgent ?? ctx?.userAgent
+        const userId = data.userId ?? ctx?.userId
+        const profileId = data.profileId ?? ctx?.profileId
+        const operatorId = data.operatorId ?? ctx?.operatorId
+        const requestId = data.requestId ?? ctx?.requestId
+
+        // 自动为管理员操作添加 admin. 前缀：如果 ctx 标记为 admin 操作且提供了 operatorId，但 action 没有 admin. 前缀，则自动拼接
+        let action = data.action as string
+        if (ctx?.isAdminOperation && operatorId && !action.startsWith('admin.')) {
+            action = `admin.${action}`
+        }
+
+        // 强校验：管理员操作必须有 operatorId
+        if (action.startsWith('admin.') || ctx?.isAdminOperation) {
+            if (!operatorId) {
+                logger.critical('service/audit', 'Admin operations require an operatorId', { data, ctx })
+            }
+        }
+
+        // operatorId 通过 details 中的 operatorId 字段或 ctx 自动附加，这里注入到 details 中
+        const details = operatorId ? { ...data.details, operatorId } : data.details
+
+        insertAuditLog(
+            action as AuditAction,
+            details as AuditDetail<A>,
+            ipAddress,
+            userAgent,
+            userId,
+            profileId,
+            requestId
+        ).catch((err) => {
+            logger.error('service/audit', 'Failed to insert audit log', { err, data })
+        })
     }
 
     async findAuditByUser(userId: string, offset: number = 0, limit: number = 10) {
@@ -22,14 +62,32 @@ class AuditServiceClass {
         return await readAuditLogByUser(userId, offset, limit)
     }
 
-    async findAuditByPlayer(playerId: string, offset: number = 0, limit: number = 10) {
+    async findAuditByProfile(profileId: string, offset: number = 0, limit: number = 10) {
         if (limit > 500) return structuredReturn(false, 400, 'Limit cannot exceed 500')
-        return await readAuditLogByPlayer(playerId, offset, limit)
+        return await readAuditLogByProfile(profileId, offset, limit)
     }
 
     async listAudits(offset: number = 0, limit: number = 10) {
         if (limit > 500) return structuredReturn(false, 400, 'Limit cannot exceed 500')
         return await readAuditLogList(offset, limit)
+    }
+
+    recordSecurityLog<A extends SecurityAuditAction>(data: {
+        action: A
+        details: SecurityAuditDetail<A>
+        ipAddress?: string
+        userAgent?: string
+        requestId?: string
+    }): void {
+        const ctx = ContextService.getGlobalContext()
+
+        const ipAddress = data.ipAddress ?? ctx?.ipAddress
+        const userAgent = data.userAgent ?? ctx?.userAgent
+        const requestId = data.requestId ?? ctx?.requestId
+
+        insertSecurityAuditLog(data.action, data.details, ipAddress, userAgent, requestId).catch((err) => {
+            logger.error('service/audit', 'Failed to insert security audit log', { err, data })
+        })
     }
 }
 
