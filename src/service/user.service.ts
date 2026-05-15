@@ -359,3 +359,22 @@ export const recordUserLastLogin = async (userId: string) => {
         return serviceErrorHandler(err, 'service/user', 'Error editing user last login time')
     }
 }
+
+export const isEmailUnique = async (email: string) => {
+    logger.debug('service/user', 'Checking if email is unique', { email })
+
+    try {
+        const findResult = await readUser('email', email)
+        if (!findResult.status) {
+            return structuredReturn(
+                false,
+                findResult.code || 500,
+                findResult.message || 'Failed to check email uniqueness'
+            )
+        }
+
+        return structuredReturn(true, 200, 'Email uniqueness checked successfully', { isUnique: !findResult.data })
+    } catch (err) {
+        return serviceErrorHandler(err, 'service/user', 'Error checking email uniqueness')
+    }
+}

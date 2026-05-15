@@ -284,10 +284,10 @@ export const rotateIntrospect = async (introspectToken: string) => {
             ...findResult,
             isRotate: true,
             rotatedAt: current,
-            expiredAt: current + 5 * 60
+            expiredAt: current + 30 // 旧 token 继续保持 30 秒的过期时间，给用户足够的时间完成新 token 的切换
         }
 
-        await cache.updateCache(oldCacheKey, updatedOldData, 5 * 60)
+        await cache.updateCache(oldCacheKey, updatedOldData, 30)
 
         // 从用户映射中移除旧 token（新 token 已在上面自动加入映射）
         const userId = findResult.internalData?.userId

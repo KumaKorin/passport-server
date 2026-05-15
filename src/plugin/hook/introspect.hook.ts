@@ -39,11 +39,12 @@ export const introspectHook = async (req: FastifyRequest<{ Headers: IntrospectHe
     if (expiredAtNum - currentTimestamp() > 60 * 60)
         return reply.code(400).send(structuredResponse(false, 400, 'ExpiredAt value is too far in the future'))
 
+    // 允许 60 秒的时钟偏差容忍
+    if (expiredAtNum < currentTimestamp() - 60)
+        return reply.code(400).send(structuredResponse(false, 400, 'Signature expired'))
+
     if (appNonce.length > 256 || signature.length > 256)
         return reply.code(400).send(structuredResponse(false, 400, 'Nonce or signature value is too long'))
-
-    if (expiredAtNum < currentTimestamp())
-        return reply.code(400).send(structuredResponse(false, 400, 'Signature expired'))
 
     const verifyResult = await verifyAppSignature({ appId, appNonce, expiredAt: expiredAtNum }, signature)
     if (!verifyResult.status) return reply.code(401).send(structuredResponse(false, 401, 'Invalid Signature'))

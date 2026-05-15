@@ -222,7 +222,7 @@ describe('auth.processor', () => {
             )
             mockSendEmail.mockResolvedValueOnce(structuredReturn(true, 200, 'ok'))
             mockCreateSession.mockResolvedValueOnce(
-                structuredReturn(true, 200, 'ok', { token: 'session-token', expiredAt: 999 })
+                structuredReturn(true, 200, 'ok', { token: 'session-token', tokenData: {} as any, expiredAt: 999 })
             )
 
             const result = await processUserRegister(validUserData, '123456')
@@ -290,7 +290,7 @@ describe('auth.processor', () => {
             mockVerifyPasswd.mockResolvedValueOnce(structuredReturn(true, 200, 'ok', { compare: true }))
             mockFindUser.mockResolvedValueOnce(structuredReturn(true, 200, 'ok', fullUser))
             mockCreateSession.mockResolvedValueOnce(
-                structuredReturn(true, 200, 'ok', { token: 'session-token', expiredAt: 999 })
+                structuredReturn(true, 200, 'ok', { token: 'session-token', tokenData: {} as any, expiredAt: 999 })
             )
 
             const result = await processUserLogin('email', 'user@example.com', 'pass')

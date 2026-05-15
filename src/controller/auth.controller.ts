@@ -12,7 +12,8 @@ import {
     ProfileSelectRequest,
     UserLoginRequest,
     UserLogoutRequest,
-    UserRegistrationRequest
+    UserRegistrationRequest,
+    UserSettingsRequest
 } from '@schema/auth.schema'
 import { revokeAllIntrospectsForUser } from '@service/introspect.service'
 import { checkPasswd } from '@service/passwd.service'
@@ -129,7 +130,7 @@ export const logoutHandler = async (req: FastifyRequest<{ Body?: UserLogoutReque
             return reply.status(401).send(structuredResponse(false, 401, 'User is not logged in'))
 
         if (all) {
-            const [revokeSessionResult, revokeIntrospectResult] = await Promise.all([
+            const [revokeIntrospectResult, revokeSessionResult] = await Promise.all([
                 revokeAllIntrospectsForUser(req.session.data.userId),
                 revokeAllSessionsForUser(req.session.data.userId)
             ])
@@ -245,7 +246,7 @@ export const checkIfLoginHandler = async (req: FastifyRequest, reply: FastifyRep
     try {
         const { session } = req
         if (!session || !session.data)
-            return reply.status(401).send(structuredResponse(false, 200, 'User is not logged in', { isLogin: false }))
+            return reply.status(200).send(structuredResponse(false, 401, 'User is not logged in', { isLogin: false }))
 
         return reply.status(200).send(structuredResponse(true, 200, 'User is logged in', { isLogin: true }))
     } catch (error) {
@@ -253,7 +254,7 @@ export const checkIfLoginHandler = async (req: FastifyRequest, reply: FastifyRep
     }
 }
 
-export const updateUserHandler = async (req: FastifyRequest<{ Body: ProcessUserUpdatePatch }>, reply: FastifyReply) => {
+export const updateUserHandler = async (req: FastifyRequest<{ Body: UserSettingsRequest }>, reply: FastifyReply) => {
     logger.debug('controller/auth', 'Update user handler triggered', { url: req.url, method: req.method })
 
     const { session } = req
@@ -261,19 +262,25 @@ export const updateUserHandler = async (req: FastifyRequest<{ Body: ProcessUserU
     if (!session || !session.data || !session.data.userId)
         return reply.status(401).send(structuredResponse(false, 401, 'Unauthorized Request'))
 
-    const allowedToUpdate = ['email', 'username', 'password'] satisfies Partial<keyof ProcessUserUpdatePatch>[]
+    const { updates, credentials } = req.body
 
-    const dataToArray = Object.entries(req.body).filter(([key]) =>
+    const allowedToUpdate = ['email', 'password', 'display_name'] as const
+    const updateEntries = updates ? Object.entries(updates).filter(([, v]) => v !== undefined) : []
+    const validEntries = updateEntries.filter(([key]) =>
         allowedToUpdate.includes(key as (typeof allowedToUpdate)[number])
     )
 
-    if (dataToArray.length === 0 || dataToArray.length > 1)
+    if (validEntries.length === 0 || validEntries.length > 1)
         return reply.status(400).send(structuredResponse(false, 400, 'Invalid update fields provided'))
 
-    const { email, username, password } = req.body
+    const patch: ProcessUserUpdatePatch = {
+        ...(updates?.email && { email: updates.email }),
+        ...(updates?.password && { password: updates.password }),
+        ...(updates?.display_name && { displayName: updates.display_name })
+    }
 
     try {
-        const processResult = await processUserUpdate(session.data.userId, { email, username, password })
+        const processResult = await processUserUpdate(session.data.userId, patch, credentials)
         if (!processResult.status || !processResult.data)
             return reply
                 .status(processResult.code || 500)
@@ -307,9 +314,12 @@ export const userFindPasswdHandler = async (
         const processResult = await processUserFindPasswd(identifier, value, newPasswd, OTP)
 
         if (!processResult.status || !processResult.data)
-            return reply
-                .status(processResult.code || 500)
-                .send(structuredResponse(false, processResult.code || 500, 'Failed to find user password'))
+            // 故意返回 200 状态码，避免暴露用户是否存在的信息
+            return reply.status(200).send(
+                structuredResponse(false, 200, 'OTP sent successfully. Please check your email.', {
+                    sentOTP: true
+                })
+            )
 
         if ('sentOTP' in processResult.data && processResult.data.sentOTP) {
             return reply.status(200).send(

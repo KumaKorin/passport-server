@@ -31,7 +31,6 @@ export const authRouter: FastifyPluginAsync = async (fastify: FastifyInstance, _
     router.post('/logout', { schema: { body: userLogoutRequestSchema } }, logoutHandler)
     router.get('/logout', logoutHandler)
 
-    // TODO: 需要添加权限验证，确保用户只能访问自己的资料
     router.get('/me', fetchCurrentProfileHandler)
     router.get('/check', checkIfLoginHandler)
 

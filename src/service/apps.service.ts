@@ -41,8 +41,11 @@ interface AppSignatureData {
 export const verifyAppSignature = async (data: AppSignatureData, signature: string) => {
     logger.debug('service/apps', 'verifying app signature', { appId: data.appId })
 
-    if (data.expiredAt < Math.floor(Date.now() / 1000)) return structuredReturn(false, 400, 'Signature expired')
     const current = currentTimestamp()
+    if (data.expiredAt < current) return structuredReturn(false, 400, 'Signature expired')
+    if (data.expiredAt - current > 60 * 60)
+        return structuredReturn(false, 400, 'ExpiredAt value is too far in the future')
+
     const nonceKey = `app:${data.appId}:signature:${data.appNonce}_${signature}:lock`
     try {
         const appSecretResult = await findAppSecret(data.appId)

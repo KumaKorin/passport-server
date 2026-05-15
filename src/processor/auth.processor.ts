@@ -10,9 +10,9 @@ import { isEmailCanSend, sendEmail, sendOTPEmail, verifyOTP } from '@service/mai
 import { PassportGuard } from '@service/passportguard.service'
 import { checkPasswd } from '@service/passwd.service'
 import { findPrimaryProfileByUser, findProfile, findProfileListByUser } from '@service/profile.service'
-import { createSession, SessionData } from '@service/session.service'
+import { createSession, revokeAllSessionsForUser, SessionData } from '@service/session.service'
 import { findTicket, updateTicketData } from '@service/ticket.service'
-import { editUser, recordUserLastLogin } from '@service/user.service'
+import { editUser, isEmailUnique, recordUserLastLogin } from '@service/user.service'
 import { createUser, findUser } from '@service/user.service'
 import emailTemplates from '@template/mailTemplates'
 import { omitDeepKeys, structuredReturn } from '@util/common.util'
@@ -90,19 +90,14 @@ export const processUserRegister = async (userData: UserRegistrationData, OTP?: 
             lastLoginAt: registrationResult.data.lastLoginAt
         }
 
-        AuditService.recordAudit({
-            action: 'user.account.register.success',
-            userId: registrationResult.data.id,
-            details: {
-                userId: registrationResult.data.id
-            }
-        })
+        // 注册成功审计已由 createUser 内部记录，此处不再重复
 
         const sendWelcome = await sendEmail(
             userData.email,
             '[MIAOMC] 欢迎加入 MIAOMC！',
             emailTemplates.welcomeEmail({ username: registrationResult.data.username })
         )
+
         if (!sendWelcome.status)
             logger.warn('processor/auth', 'Failed to send welcome email after registration', {
                 userId: registrationResult.data.id
@@ -304,6 +299,9 @@ export const processReadCurrent = async (sessionData: SessionData) => {
 
         let finalData: { isPrimary: boolean } & ({ profiles: Profile[] } | { primaryProfile: Profile })
 
+        // isPrimary 语义：primary session 由登录/注册直接创建，代表用户本人操作，因此返回全部 profiles；
+        // 非 primary session（如通过 profileId 从 verifier 生成）仅返回主要 profile，
+        // 供前端展示"你应该用哪个 Profile 登录"的安全提示。
         if (sessionData.isPrimary) {
             const myProfiles = await findProfileListByUser(userId)
             if (!myProfiles.status || !myProfiles.data)
@@ -371,6 +369,13 @@ export const processUserUpdate = async (
                     checkPasswdResult.code || 400,
                     checkPasswdResult.message || 'Password does not meet complexity requirements'
                 )
+        }
+
+        if (patch.email) {
+            const checkUniqueResult = await isEmailUnique(patch.email)
+            if (!checkUniqueResult.status && checkUniqueResult.data?.isUnique === false) {
+                return structuredReturn(false, checkUniqueResult.code, checkUniqueResult.message)
+            }
         }
 
         let needCredential = { password: false, OTP: false }
@@ -464,6 +469,9 @@ export const processUserFindPasswd = async (
                 updateUserPasswd.code || 500,
                 updateUserPasswd.message || 'Failed to update user password'
             )
+
+        // 密码已更改，撤销该用户所有已有 Session 和 Introspect，防止旧凭据继续有效
+        await revokeAllSessionsForUser(userData.id)
 
         return structuredReturn(true, 200, 'Password found successfully')
     } catch (error) {

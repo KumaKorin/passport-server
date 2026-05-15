@@ -32,7 +32,7 @@ export const processIntrospectGeneration = async (profileId: string, appId: stri
                 'Too many introspect token generation attempts. Please try again later.'
             )
 
-        const generateResult = await createIntrospect(profileId, appId)
+        const generateResult = await createIntrospect(appId, profileId)
         if (!generateResult.status || !generateResult.data)
             return structuredReturn(
                 false,

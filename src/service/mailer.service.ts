@@ -43,10 +43,7 @@ transporter.verify((error) => {
     }
 })
 
-export const sendEmail = async (to: string, subject: string, html: string, ignoreCooldown: boolean = false) => {
-    const sendCheck = await isEmailCanSend(to)
-    if (!sendCheck.status && !ignoreCooldown) return structuredReturn(false, sendCheck.code, sendCheck.message)
-
+export const sendEmail = async (to: string, subject: string, html: string) => {
     try {
         await cache.insertCache(`mail:cooldown:${to.toLowerCase()}`, true, 30)
         const result = await transporter.sendMail({
@@ -120,12 +117,10 @@ export const sendOTPEmail = async (to: string, action: OTPMailAction, expireMinu
         const cacheResult = await cache.insertCache(`mail:otp:${action}:${to.toLowerCase()}`, OTP, expireMinute * 60)
         if (!cacheResult) return structuredReturn(false, 500, 'Failed to cache OTP')
 
-        // 冷却已在 isEmailCanSend 中检查，这里跳过
         const sendResult = await sendEmail(
             to,
             '【MIAOMC】验证你的操作',
-            emailTemplates.verificationEmail({ action: getOTPActionLabel(action), OTP, expireMinute }),
-            true
+            emailTemplates.verificationEmail({ action: getOTPActionLabel(action), OTP, expireMinute })
         )
         if (!sendResult.status)
             return structuredReturn(false, sendResult.code || 500, sendResult.message || 'Internal error')

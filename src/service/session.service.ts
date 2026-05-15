@@ -133,6 +133,7 @@ export const createSession = async (
 
             return structuredReturn(true, 200, 'Session created successfully', {
                 token,
+                tokenData: sessionData,
                 expiredAt: sessionData.expiredAt
             })
         }
@@ -295,6 +296,7 @@ export const rotateSession = async (sessionToken: string) => {
                 createResult.message || 'Failed to create new session during rotation'
             )
 
+        const newSessionData = createResult.data.tokenData
         const newSessionToken = createResult.data.token
 
         // 第二步：标记旧的 Session 已轮换（但不删除，保持旧 Session 仍然有效直到过期，以避免用户体验上的突变）
@@ -304,7 +306,7 @@ export const rotateSession = async (sessionToken: string) => {
             isRotate: true,
             rotatedAt: currentTimestamp()
         }
-        const updateOldSessionResult = await cache.insertCache(oldSessionCacheKey, updatedOldSessionData, 60 * 5, false) // 旧 Session 继续保持 5 分钟的过期时间，给用户足够的时间完成新 Session 的切换
+        const updateOldSessionResult = await cache.insertCache(oldSessionCacheKey, updatedOldSessionData, 30, false) // 旧 Session 保持 30 秒的过期时间，仅用于并发请求的平滑切换
         if (!updateOldSessionResult) return structuredReturn(false, 500, 'Failed to update old session during rotation')
 
         // 从用户映射中移除旧 token（新 token 已在 createSession 中自动加入映射）
@@ -313,7 +315,7 @@ export const rotateSession = async (sessionToken: string) => {
 
         return structuredReturn(true, 200, 'Session rotated successfully', {
             token: newSessionToken,
-            tokenData: updatedOldSessionData,
+            tokenData: newSessionData,
             expiredAt: createResult.data.expiredAt
         })
     } catch (err) {

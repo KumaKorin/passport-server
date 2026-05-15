@@ -1,5 +1,5 @@
 import { verifyAppSignature } from '@service/apps.service'
-import { convertToNumber, structuredResponse } from '@util/common.util'
+import { convertToNumber, currentTimestamp, structuredResponse } from '@util/common.util'
 import { logger } from '@util/logger.util'
 import { FastifyReply, FastifyRequest } from 'fastify'
 
@@ -24,22 +24,22 @@ export const appHook = async (req: FastifyRequest<{ Headers: RequestHeader }>, r
         return reply.code(400).send(structuredResponse(false, 400, 'Missing required app authentication headers'))
     }
 
+    const current = currentTimestamp()
     const expiredAtNum = convertToNumber(expiredAt)
 
     // 验证 expiredAt 是否为有效的数字
     if (expiredAtNum === null) return reply.code(400).send(structuredResponse(false, 400, 'Invalid expiredAt header'))
 
     // 过期时间不能太远，防止重放攻击和过期数据被滥用
-    if (expiredAtNum - Math.floor(Date.now() / 1000) > 60 * 60)
+    if (expiredAtNum - current > 60 * 60)
         return reply.code(400).send(structuredResponse(false, 400, 'ExpiredAt value is too far in the future'))
+
+    // 过期时间不能太早，允许 30 秒的时钟偏差容忍
+    if (expiredAtNum < current - 30) return reply.code(400).send(structuredResponse(false, 400, 'Signature expired'))
 
     // 限制 nonce 和 signature 的长度，防止过长的值导致性能问题或潜在的 DoS 攻击
     if (appNonce.length > 256 || signature.length > 256)
         return reply.code(400).send(structuredResponse(false, 400, 'Nonce or signature value is too long'))
-
-    // 验证签名是否过期
-    if (expiredAtNum < Math.floor(Date.now() / 1000))
-        return reply.code(400).send(structuredResponse(false, 400, 'Signature expired'))
 
     // 验证签名的有效性
     const verifyResult = await verifyAppSignature({ appId, appNonce, expiredAt: expiredAtNum }, signature)
