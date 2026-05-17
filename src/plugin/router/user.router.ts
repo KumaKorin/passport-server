@@ -1,6 +1,6 @@
 import { fetchCurrentProfileHandler, updateUserHandler } from '@controller/user.controller'
 import { sessionHook } from '@plugin/hook/session.hook'
-import { userSettingsRequestSchema } from '@schema/auth.schema'
+import { userSettingsRequestSchema } from '@schema/user.schema'
 import { FastifyInstance, FastifyPluginAsync, FastifyPluginOptions } from 'fastify'
 import { ZodTypeProvider } from 'fastify-type-provider-zod'
 

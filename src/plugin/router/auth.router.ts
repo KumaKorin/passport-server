@@ -7,10 +7,10 @@ import {
 } from '@controller/auth.controller'
 import { sessionHook } from '@plugin/hook/session.hook'
 import {
-    findPasswordRequestSchema,
-    userLoginRequestSchema,
-    userLogoutRequestSchema,
-    userRegistrationRequestSchema
+    authFindPasswordRequestSchema,
+    AuthLoginRequestSchema,
+    AuthLogoutRequestSchema,
+    authRegistrationRequestSchema
 } from '@schema/auth.schema'
 import { FastifyInstance, FastifyPluginAsync, FastifyPluginOptions } from 'fastify'
 import { ZodTypeProvider } from 'fastify-type-provider-zod'
@@ -22,13 +22,13 @@ export const authRouter: FastifyPluginAsync = async (fastify: FastifyInstance, _
     // 该 Hook 会在 req 对象上挂载 req.session 属性
     router.addHook('preHandler', sessionHook)
 
-    router.post('/register', { schema: { body: userRegistrationRequestSchema } }, registrationHandler)
-    router.post('/login', { schema: { body: userLoginRequestSchema } }, loginHandler)
+    router.post('/register', { schema: { body: authRegistrationRequestSchema } }, registrationHandler)
+    router.post('/login', { schema: { body: AuthLoginRequestSchema } }, loginHandler)
 
-    router.post('/logout', { schema: { body: userLogoutRequestSchema } }, logoutHandler)
+    router.post('/logout', { schema: { body: AuthLogoutRequestSchema } }, logoutHandler)
     router.get('/logout', logoutHandler)
 
     router.get('/check', checkIfLoginHandler)
 
-    router.post('/find-password', { schema: { body: findPasswordRequestSchema } }, userFindPasswdHandler)
+    router.post('/find-password', { schema: { body: authFindPasswordRequestSchema } }, userFindPasswdHandler)
 }

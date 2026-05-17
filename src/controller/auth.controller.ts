@@ -5,12 +5,12 @@ import {
     processUserRegister
 } from '@processor/auth.processor'
 import {
-    FindPasswordRequest,
-    ProfileSelectRequest,
-    UserLoginRequest,
-    UserLogoutRequest,
-    UserRegistrationRequest
+    AuthFindPasswordRequest,
+    AuthLoginRequest,
+    AuthLogoutRequest,
+    AuthRegistrationRequest
 } from '@schema/auth.schema'
+import { ProfileSelectRequest } from '@schema/profile.schema'
 import { revokeAllIntrospectsForUser } from '@service/introspect.service'
 import { checkPasswd } from '@service/passwd.service'
 import { findProfileListByUser } from '@service/profile.service'
@@ -22,7 +22,7 @@ import { logger } from '@util/logger.util'
 import { FastifyReply, FastifyRequest } from 'fastify'
 
 export const registrationHandler = async (
-    req: FastifyRequest<{ Body: UserRegistrationRequest }>,
+    req: FastifyRequest<{ Body: AuthRegistrationRequest }>,
     reply: FastifyReply
 ) => {
     logger.debug('controller/auth', 'User registration handler triggered', { url: req.url, method: req.method })
@@ -94,7 +94,7 @@ export const registrationHandler = async (
     }
 }
 
-export const loginHandler = async (req: FastifyRequest<{ Body: UserLoginRequest }>, reply: FastifyReply) => {
+export const loginHandler = async (req: FastifyRequest<{ Body: AuthLoginRequest }>, reply: FastifyReply) => {
     logger.debug('controller/auth', 'Login handler triggered', { url: req.url, method: req.method })
 
     const { identifier, password } = req.body
@@ -127,7 +127,7 @@ export const loginHandler = async (req: FastifyRequest<{ Body: UserLoginRequest 
     }
 }
 
-export const logoutHandler = async (req: FastifyRequest<{ Body?: UserLogoutRequest }>, reply: FastifyReply) => {
+export const logoutHandler = async (req: FastifyRequest<{ Body?: AuthLogoutRequest }>, reply: FastifyReply) => {
     logger.debug('controller/auth', 'Logout handler triggered', { url: req.url, method: req.method })
 
     const { all } = req.body || {}
@@ -234,7 +234,7 @@ export const checkIfLoginHandler = async (req: FastifyRequest, reply: FastifyRep
 }
 
 export const userFindPasswdHandler = async (
-    req: FastifyRequest<{ Body: FindPasswordRequest }>,
+    req: FastifyRequest<{ Body: AuthFindPasswordRequest }>,
     reply: FastifyReply
 ) => {
     logger.debug('controller/auth', 'User find password handler triggered', { url: req.url, method: req.method })

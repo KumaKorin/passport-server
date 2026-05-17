@@ -1,6 +1,6 @@
 import { processUserRegister } from '@processor/auth.processor'
 import { runInTransaction } from '@repo/index.repo'
-import { PlayerBindRequest } from '@schema/bind.schema'
+import { BindPlayerRequest } from '@schema/bind.schema'
 import { verifyPasswd } from '@service/auth.service'
 import { createPlayer, isPlayerAbleToBind } from '@service/player.service'
 import { createProfile } from '@service/profile.service'
@@ -12,7 +12,7 @@ import { logger } from '@util/logger.util'
 
 // CRITICAL TODO：使用 PassportGuard 判断 绑定流程 是否安全
 // TODO：后续实现 传入 sessionData 来直接完成绑定流程，无需前端再次请求登录接口
-export const processProfileBind = async (payload: PlayerBindRequest, bindContext: BindTokenData) => {
+export const processProfileBind = async (payload: BindPlayerRequest, bindContext: BindTokenData) => {
     const { type, player, args } = payload
     logger.debug('processor/bind', 'Processing profile bind', { type, player, args, bindContext })
 

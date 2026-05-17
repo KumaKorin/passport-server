@@ -11,3 +11,10 @@ export const profileChangePrimaryRequestSchema = z.object({
 })
 
 export type ProfileChangePrimaryRequest = z.infer<typeof profileChangePrimaryRequestSchema>
+
+export const profileSelectRequestSchema = z.object({
+    ticket: z.string(),
+    profile_id: z.string()
+})
+
+export type ProfileSelectRequest = z.infer<typeof profileSelectRequestSchema>

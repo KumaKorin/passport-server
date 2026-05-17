@@ -42,35 +42,6 @@ export const authLogoutResponseSchema = z.object({
 export type AuthLogoutResponse = z.infer<typeof authLogoutResponseSchema>
 
 // ============================================================
-// GET /api/v1/auth/me
-// ============================================================
-
-const authMeProfileSchema = z.object({
-    uuid: z.string(),
-    player_name: z.string(),
-    role: z.string(),
-    is_primary: z.boolean(),
-    created_at: z.string(),
-    user_id: z.string(),
-    avatar: z.url().nullable().optional()
-})
-
-const authMePrimarySessionSchema = z.object({
-    is_primary: z.literal(true),
-    profiles: z.array(authMeProfileSchema)
-})
-
-const authMeNonPrimarySessionSchema = z.object({
-    is_primary: z.literal(false),
-    primary_profile: authMeProfileSchema
-})
-
-/** 获取当前用户信息 */
-export const authMeResponseSchema = z.union([authMePrimarySessionSchema, authMeNonPrimarySessionSchema])
-
-export type AuthMeResponse = z.infer<typeof authMeResponseSchema>
-
-// ============================================================
 // GET /api/v1/auth/check
 // ============================================================
 
@@ -81,26 +52,7 @@ export const authCheckResponseSchema = z.object({
 export type AuthCheckResponse = z.infer<typeof authCheckResponseSchema>
 
 // ============================================================
-// PATCH /api/v1/auth/settings
-// ============================================================
-
-/** 修改 Email 时会触发 OTP 发送 */
-export const authSettingsOTPSentResponseSchema = z.object({
-    sent_otp: z.literal(true)
-})
-
-/** 修改其他字段成功 */
-export const authSettingsUpdatedResponseSchema = z.record(z.string(), z.unknown())
-
-export const authSettingsResponseSchema = z.union([
-    authSettingsOTPSentResponseSchema,
-    authSettingsUpdatedResponseSchema
-])
-
-export type AuthSettingsResponse = z.infer<typeof authSettingsResponseSchema>
-
-// ============================================================
-// PATCH /api/v1/auth/find-password
+// POST /api/v1/auth/find-password
 // ============================================================
 
 export const authFindPasswordOTPSentResponseSchema = z.object({
@@ -111,13 +63,3 @@ export const authFindPasswordOTPSentResponseSchema = z.object({
 export const authFindPasswordResponseSchema = z.union([authFindPasswordOTPSentResponseSchema, z.null()])
 
 export type AuthFindPasswordResponse = z.infer<typeof authFindPasswordResponseSchema>
-
-// ============================================================
-// POST /api/v1/auth/select-profile
-// ============================================================
-
-export const authSelectProfileResponseSchema = z.object({
-    redirect: z.string().optional()
-})
-
-export type AuthSelectProfileResponse = z.infer<typeof authSelectProfileResponseSchema>

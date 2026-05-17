@@ -4,7 +4,7 @@ import {
     processAppTicketInitialization,
     processAppTicketRedemption
 } from '@processor/app.processor'
-import { AppInitializeTicketRequest, AppRedeemTicketRequest, CreateAppRequest } from '@schema/app.schema'
+import { AppCreateRequest, AppInitializeTicketRequest, AppRedeemTicketRequest } from '@schema/app.schema'
 import { CreateAppParams, findAppListByUser } from '@service/apps.service'
 import { PassportGuard } from '@service/passportguard.service'
 import { structuredResponse } from '@util/common.util'
@@ -109,7 +109,7 @@ export const appIntrospectRedeemHandler = async (req: FastifyRequest, reply: Fas
     }
 }
 
-export const createAppHandler = async (req: FastifyRequest<{ Body: CreateAppRequest }>, reply: FastifyReply) => {
+export const createAppHandler = async (req: FastifyRequest<{ Body: AppCreateRequest }>, reply: FastifyReply) => {
     logger.debug('controller/app', 'Creating app', { url: req.url, method: req.method })
 
     const { session } = req

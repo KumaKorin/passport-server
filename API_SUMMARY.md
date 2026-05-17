@@ -73,11 +73,14 @@ Controller (路由处理) → Processor (业务编排) → Service (领域逻辑
 | `GET`   | `/api/v1/profile/list`           | 获取当前用户的 Profile 列表                 | ✅ Session |
 | `GET`   | `/api/v1/profile/id/:profile_id` | 根据 ID 获取 Profile 详情（含 Player 信息） | ✅ Session |
 | `PATCH` | `/api/v1/profile/set-primary`    | 设置主 Profile                              | ✅ Session |
+| `POST`  | `/api/v1/profile/select`         | 选择 Profile（需提供 Ticket）               | ✅ Session |
 
-### 4. 应用 Ticket 模块 (`/app`)
+### 4. 应用管理与 Ticket 模块 (`/app`)
 
 | 方法   | 路径                            | 说明                               | 认证                |
 | ------ | ------------------------------- | ---------------------------------- | ------------------- |
+| `POST` | `/api/v1/app/create`            | 创建新应用                         | ✅ Session          |
+| `GET`  | `/api/v1/app/list`              | 获取当前用户的应用列表             | ✅ Session          |
 | `POST` | `/api/v1/app/ticket/generate`   | 生成 App Ticket（需 App 身份认证） | ✅ App              |
 | `POST` | `/api/v1/app/ticket/redeem`     | 兑换 App Ticket（需 App 身份认证） | ✅ App              |
 | `GET`  | `/api/v1/app/introspect/redeem` | 验证 Introspect Token 有效性       | ✅ App + Introspect |
@@ -138,6 +141,25 @@ Controller (路由处理) → Processor (业务编排) → Service (领域逻辑
 
 - **Body**: `{ updates: { email?, password?, display_name? }, credentials }`
 - 每次只能更新一个字段，敏感字段变更需 OTP 验证
+
+### Profile — 选择 Profile `/api/v1/profile/select`
+
+- **Body**: `{ ticket, profile_id }`
+- **认证**: Session
+- **流程**: 用户在子应用授权跳转时选择本次使用的 Profile，将 `profile_id` 写入 Ticket 后返回重定向 URL
+- **返回**: `{ redirect: "..." }`，前端据此执行跳转
+
+### App — 创建应用 `/api/v1/app/create`
+
+- **Body**: `{ name, url, description, iconURL? }`
+- **认证**: Session
+- **限制**: 仅 `MODERATOR` 及以上角色可创建，每个用户最多 5 个应用
+- **返回**: 创建的 App 信息（含 `id` 和 `secret`）
+
+### App — 应用列表 `/api/v1/app/list`
+
+- **认证**: Session
+- **返回**: 当前用户名下的应用列表（最多 20 条）
 
 ### App — Ticket 生成 `/api/v1/app/ticket/generate`
 

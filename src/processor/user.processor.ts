@@ -14,8 +14,30 @@ export const processReadCurrent = async (sessionData: SessionData) => {
 
     try {
         const userId = sessionData.userId
+        const findUserResult = await findUser('id', userId)
+        if (!findUserResult.status || !findUserResult.data)
+            return structuredReturn(false, findUserResult.code || 404, findUserResult.message || 'User not found')
 
-        let finalData: { isPrimary: boolean } & ({ profiles: Profile[] } | { primaryProfile: Profile })
+        const userData = findUserResult.data
+
+        type DisplayUserData = Pick<
+            User,
+            'id' | 'status' | 'statusReason' | 'email' | 'username' | 'displayName' | 'lastLoginAt'
+        >
+
+        const displayUserData: DisplayUserData = {
+            id: userData.id,
+            status: userData.status,
+            statusReason: userData.statusReason,
+            email: userData.email,
+            username: userData.username,
+            displayName: userData.displayName,
+            lastLoginAt: userData.lastLoginAt
+        }
+
+        let finalData: { isPrimary: boolean } & ({ profiles: Profile[] } | { primaryProfile: Profile }) & {
+                user: DisplayUserData
+            }
 
         // isPrimary 语义：primary session 由登录/注册直接创建，代表用户本人操作，因此返回全部 profiles；
         // 非 primary session（如通过 profileId 从 verifier 生成）仅返回主要 profile，
@@ -32,6 +54,7 @@ export const processReadCurrent = async (sessionData: SessionData) => {
 
             finalData = {
                 isPrimary: true,
+                user: displayUserData,
                 profiles: safeProfiles
             }
         } else {
@@ -46,6 +69,7 @@ export const processReadCurrent = async (sessionData: SessionData) => {
             const safeProfile = omitDeepKeys(findResult.data, ['deletedAt'])
             finalData = {
                 isPrimary: false,
+                user: displayUserData,
                 primaryProfile: safeProfile
             }
         }

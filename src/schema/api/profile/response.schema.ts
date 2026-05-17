@@ -47,3 +47,13 @@ export type ProfileDetailResponse = z.infer<typeof profileDetailResponseSchema>
 export const profileSetPrimaryResponseSchema = z.null()
 
 export type ProfileSetPrimaryResponse = z.infer<typeof profileSetPrimaryResponseSchema>
+
+// ============================================================
+// POST /api/v1/profile/select
+// ============================================================
+
+export const profileSelectResponseSchema = z.object({
+    redirect: z.string().optional()
+})
+
+export type ProfileSelectResponse = z.infer<typeof profileSelectResponseSchema>

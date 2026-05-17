@@ -14,7 +14,7 @@ import {
     readUserWithPasswd,
     updateUser
 } from '@repo/user.repo'
-import { UserRegistrationData } from '@schema/auth.schema'
+import { AuthRegistrationData } from '@schema/auth.schema'
 import { AuditService } from '@service/audit.service'
 import { ContextService } from '@service/context.service'
 import { checkPasswd, hashPasswd } from '@service/passwd.service'
@@ -24,7 +24,7 @@ import { serviceErrorHandler } from '@util/errorHandler'
 import { logger } from '@util/logger.util'
 import { generateUsername } from '@util/user.util'
 
-export const createUser = async (userData: UserRegistrationData) => {
+export const createUser = async (userData: AuthRegistrationData) => {
     logger.debug('service/user', 'Creating user', { email: userData.email, username: userData.username })
 
     const { password, email } = userData

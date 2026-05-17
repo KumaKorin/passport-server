@@ -1,6 +1,6 @@
 import { processIntrospectGeneration } from '@processor/introspect.processor'
 import { cache } from '@repo/cache.repo'
-import { UserRegistrationData } from '@schema/auth.schema'
+import { AuthRegistrationData } from '@schema/auth.schema'
 import { TicketData } from '@schema/ticket.schema'
 import { isProfileAuthorizedThisApp } from '@service/apps.service'
 import { AuditService } from '@service/audit.service'
@@ -18,7 +18,7 @@ import { omitDeepKeys, structuredReturn, waitMS } from '@util/common.util'
 import { serviceErrorHandler } from '@util/errorHandler'
 import { logger } from '@util/logger.util'
 
-export const processUserRegister = async (userData: UserRegistrationData, OTP?: string) => {
+export const processUserRegister = async (userData: AuthRegistrationData, OTP?: string) => {
     logger.debug('processor/auth', 'Processing user registration', omitDeepKeys(userData, ['password']))
 
     const lockKey = `user:${userData.email.toLowerCase()}:lock:registering`

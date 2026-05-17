@@ -5,8 +5,11 @@ import {
     fetchProfileListHandler
 } from '@controller/profile.controller'
 import { sessionHook } from '@plugin/hook/session.hook'
-import { profileSelectRequestSchema } from '@schema/auth.schema'
-import { profileChangePrimaryRequestSchema, profileIdParamsSchema } from '@schema/profile.schema'
+import {
+    profileChangePrimaryRequestSchema,
+    profileIdParamsSchema,
+    profileSelectRequestSchema
+} from '@schema/profile.schema'
 import { FastifyInstance, FastifyPluginOptions } from 'fastify'
 import { ZodTypeProvider } from 'fastify-type-provider-zod'
 

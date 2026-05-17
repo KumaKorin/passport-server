@@ -1,0 +1,61 @@
+import z from 'zod'
+
+// ============================================================
+// GET /api/v1/user/me
+// ============================================================
+
+const displayUserDataSchema = z.object({
+    id: z.string(),
+    status: z.string(),
+    status_reason: z.string().nullable(),
+    email: z.email(),
+    username: z.string(),
+    display_name: z.string(),
+    last_login_at: z.date().nullable()
+})
+
+const profileItemSchema = z.object({
+    id: z.string(),
+    status: z.string(),
+    status_reason: z.string().nullable(),
+    user_id: z.string(),
+    player_id: z.string().nullable(),
+    is_primary: z.boolean(),
+    created_at: z.date()
+})
+
+const userMePrimarySessionSchema = z.object({
+    is_primary: z.literal(true),
+    user: displayUserDataSchema,
+    profiles: z.array(profileItemSchema)
+})
+
+const userMeNonPrimarySessionSchema = z.object({
+    is_primary: z.literal(false),
+    user: displayUserDataSchema,
+    primary_profile: profileItemSchema
+})
+
+/** 获取当前用户信息 */
+export const userMeResponseSchema = z.union([userMePrimarySessionSchema, userMeNonPrimarySessionSchema])
+
+export type UserMeResponse = z.infer<typeof userMeResponseSchema>
+
+// ============================================================
+// PATCH /api/v1/user/settings
+// ============================================================
+
+/** 更新成功 */
+const userSettingsUpdatedSchema = z.object({
+    updated: z.literal(true)
+})
+
+/** 已发送 OTP 验证码 */
+const userSettingsOTPSchema = z.object({
+    sent_otp: z.literal(true)
+})
+
+/** 更新用户设置返回：更新成功 或 OTP 已发送 */
+export const userSettingsResponseSchema = z.union([userSettingsUpdatedSchema, userSettingsOTPSchema])
+
+export type UserSettingsResponse = z.infer<typeof userSettingsResponseSchema>

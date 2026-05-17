@@ -1,5 +1,5 @@
 import { processReadCurrent, processUserUpdate, ProcessUserUpdatePatch } from '@processor/user.processor'
-import { UserSettingsRequest } from '@schema/auth.schema'
+import { UserSettingsRequest } from '@schema/user.schema'
 import { structuredResponse } from '@util/common.util'
 import { controllerErrorHandler } from '@util/errorHandler'
 import { logger } from '@util/logger.util'

@@ -1,10 +1,10 @@
 import z from 'zod'
 
-export const generateTicketRequestSchema = z.object({
+export const ticketGenerateRequestSchema = z.object({
     redirect_url: z.url().optional()
 })
 
-export type GenerateTicketRequest = z.infer<typeof generateTicketRequestSchema>
+export type TicketGenerateRequest = z.infer<typeof ticketGenerateRequestSchema>
 
 export const ticketSchema = z.object({
     appId: z.string(),
