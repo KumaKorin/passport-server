@@ -98,3 +98,11 @@ export const changePrimaryProfileHandler = async (
         )
     }
 }
+
+// Todo: 明天完成这个接口，当 Select Ticket 时，检测当前 Profile 是否首选给了 App 如果没有则跳转到授权界面，让用户选择授权后，再继续完成 Select Ticket 的流程
+// export const authorizeAppWithProfileHandler = async (
+//     req: FastifyRequest<{ Body: AppAuthorizeRequest }>,
+//     reply: FastifyReply
+// ) => {
+//     logger.debug('controller/profile', 'Received app authorization request', req.session?.token.slice(-4))
+// }

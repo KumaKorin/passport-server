@@ -152,6 +152,9 @@ export const processUserLogin = async (identifier: 'email' | 'username', value: 
 
     try {
         const guardDecision = await PassportGuard.evaluateAction('user.login.attempt')
+        logger.debug('processor/auth', 'PassportGuard decision for user login attempt', {
+            ...guardDecision
+        })
         if (!guardDecision.allowed)
             return structuredReturn(false, 429, 'Too many login attempts. Please try again later.')
 

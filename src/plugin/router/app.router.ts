@@ -21,22 +21,29 @@ import { ZodTypeProvider } from 'fastify-type-provider-zod'
 export const appRouter = async (fastify: FastifyInstance, _options: FastifyPluginOptions) => {
     const router = fastify.withTypeProvider<ZodTypeProvider>()
 
-    // 使用 register 防止 sessionHook 对其他路由造成影响
+    // session 相关路由
     router.register(async (router) => {
         router.addHook('preHandler', sessionHook)
         router.post('/create', { schema: { body: appCreateRequestSchema } }, createAppHandler)
-
         router.get('/list', listAppHandler)
-        // TODO: 更新 App 接口后面再加上去
     })
 
-    router.addHook('preHandler', appHook)
-    router.post('/ticket/generate', { schema: { body: appInitializeTicketRequestSchema } }, InitializeAppTicketHandler)
-    router.post('/ticket/redeem', { schema: { body: appRedeemTicketRequestSchema } }, RedeemAppTicketHandler)
+    // app ticket 相关路由
+    router.register(async (router) => {
+        router.addHook('preHandler', appHook)
+        router.post(
+            '/ticket/generate',
+            { schema: { body: appInitializeTicketRequestSchema } },
+            InitializeAppTicketHandler
+        )
+        router.post('/ticket/redeem', { schema: { body: appRedeemTicketRequestSchema } }, RedeemAppTicketHandler)
+    })
 
-    // Introspect 相关操作
-    router.addHook('preHandler', introspectHook)
-
-    router.get('/introspect/redeem', appIntrospectRedeemHandler)
-    router.get('/introspect/rotate', introspectRotateHandler)
+    // introspect 相关路由
+    router.register(async (router) => {
+        router.addHook('preHandler', appHook)
+        router.addHook('preHandler', introspectHook)
+        router.get('/introspect/redeem', appIntrospectRedeemHandler)
+        router.get('/introspect/rotate', introspectRotateHandler)
+    })
 }

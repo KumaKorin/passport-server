@@ -144,7 +144,7 @@ interface CommonAuditActionTypes {
     system: {
         process: {
             error: Detail<{
-                type: 'processError' | 'dataInconsistency' | 'unexpectedInput' | 'other'
+                type: 'processError' | 'dataInconsistency' | 'unexpectedInput' | 'other' | 'remoteServiceError'
                 scope: string
                 errorMessage: string
                 context?: Record<string, AuditValue>

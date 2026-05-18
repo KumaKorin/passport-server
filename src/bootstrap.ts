@@ -1,5 +1,6 @@
 import fastifyCookie from '@fastify/cookie'
 import cors from '@fastify/cors'
+import { captchaHook } from '@plugin/hook/captcha.hook'
 import { globalHook } from '@plugin/hook/global.hook'
 import { mainRouter } from '@plugin/router/main.router'
 import { appConfig, verifyCriticalConfigs } from '@util/getConfig.util'
@@ -17,6 +18,8 @@ export const bootstrapPassport = async () => {
     app.register(fastifyCookie, { secret: secret, hook: 'onRequest' })
 
     app.addHook('onRequest', globalHook)
+    app.addHook('onRequest', captchaHook)
+
     app.register(cors, {
         origin: '*',
         credentials: true,

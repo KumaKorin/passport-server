@@ -343,14 +343,18 @@ class SecureGuardService {
         try {
             const context = ContextService.getGlobalContext()
             const ip = context?.ipAddress
+            const captchaVerified = context?.captchaVerified === true
+
             if (!ip) return this.toDecision(riskyLevel.NONE)
 
             const currentState = await this.getGuardState(ip)
             if (currentState.banned) {
+                logger.debug('service/passportguard', 'IP is currently banned', { ip })
                 return { ...currentState, allowed: false }
             }
 
-            if (currentState.requiresCaptcha && context?.captchaVerified !== true) {
+            if (currentState.requiresCaptcha && !captchaVerified) {
+                logger.debug('service/passportguard', 'IP requires captcha verification', { ip })
                 return { ...currentState, allowed: false }
             }
 
@@ -394,7 +398,11 @@ class SecureGuardService {
                 await cache.insertCache(captchaKey, finalLevel.toString(), CAPTCHA_TTL)
             }
 
-            return this.toDecision(finalLevel)
+            const state = this.toState(finalLevel)
+            return {
+                ...state,
+                allowed: !state.banned && (!state.requiresCaptcha || captchaVerified)
+            }
         } catch (err) {
             logger.warn('passportguard', 'Failed to evaluate guard action, defaulting to allow', { action, err })
             return this.toDecision(riskyLevel.NONE)
