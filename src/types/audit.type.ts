@@ -283,6 +283,9 @@ export interface SecurityAuditActionTypes {
             app: {
                 introspectNotGenerateByThisApp: Detail<{ appId: string }>
             }
+            user: {
+                profileThatNotBelongToUser: Detail<{ userId: string; profileId: string }>
+            }
         }
     }
 }

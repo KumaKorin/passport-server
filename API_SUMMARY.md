@@ -74,6 +74,7 @@ Controller (路由处理) → Processor (业务编排) → Service (领域逻辑
 | `GET`   | `/api/v1/profile/id/:profile_id` | 根据 ID 获取 Profile 详情（含 Player 信息） | ✅ Session |
 | `PATCH` | `/api/v1/profile/set-primary`    | 设置主 Profile                              | ✅ Session |
 | `POST`  | `/api/v1/profile/select`         | 选择 Profile（需提供 Ticket）               | ✅ Session |
+| `POST`  | `/api/v1/profile/authorize`      | 授权应用访问 Profile                        | ✅ Session |
 
 ### 4. 应用管理与 Ticket 模块 (`/app`)
 

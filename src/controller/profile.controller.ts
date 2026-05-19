@@ -1,6 +1,6 @@
 import { Profile } from '@generated/prisma/browser'
+import { processProfileAuthorizeApp } from '@processor/profile.processor'
 import { ProfileAuthorizeAppRequest, ProfileChangePrimaryRequest, ProfileIdParams } from '@schema/profile.schema'
-import { authorizeApp } from '@service/apps.service'
 import { PassportGuard } from '@service/passportguard.service'
 import { findProfileListByUser, findProfileWithPlayer, transferPrimaryProfile } from '@service/profile.service'
 import { omitDeepKeys, structuredResponse } from '@util/common.util'
@@ -114,8 +114,8 @@ export const profileAuthorizeAppHandler = async (
     const redirectTo = req.body.redirect_url
     try {
         // 这里直接调用 service 层的授权函数，service 层会处理重复授权的情况
-        const authResult = await authorizeApp('profile', profile_id, app_id)
-        if (!authResult.status || !authResult.data)
+        const authResult = await processProfileAuthorizeApp(profile_id, app_id, session.data)
+        if (!authResult.status)
             return reply
                 .status(authResult.code || 500)
                 .send(structuredResponse(false, authResult.code || 500, authResult.message))
