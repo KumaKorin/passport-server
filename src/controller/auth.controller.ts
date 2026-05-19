@@ -218,13 +218,20 @@ export const selectProfileHandler = async (
                         selectResult.data
                     )
                 )
+        let FinalData = null
+
+        if ('redirect' in selectResult.data && selectResult.data.redirect)
+            FinalData = {
+                redirect: selectResult.data.redirect
+            }
+
+        if ('notAuthorized' in selectResult.data && selectResult.data.notAuthorized)
+            FinalData = {
+                not_authorized: selectResult.data.notAuthorized
+            }
 
         // 返回包含重定向 URL 的 JSON 响应，交由前端执行跳转
-        return reply.status(200).send(
-            structuredResponse(true, 200, 'Profile selected successfully', {
-                redirect: selectResult.data.redirect
-            })
-        )
+        return reply.status(200).send(structuredResponse(true, 200, 'Profile selected successfully', FinalData))
     } catch (error) {
         return controllerErrorHandler(error, 'controller/auth', 'Error processing profile selection', reply)
     }

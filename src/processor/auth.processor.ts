@@ -245,19 +245,17 @@ export const processProfileSelect = async (userId: string, profileId: string, ti
 
         // 这里不做 Guard 评估了，毕竟已经登录了，选个配置文件而已，过于严格反而不好
         const isProfileAllowed = await isProfileAuthorizedThisApp(profileId, appId)
-        if (!isProfileAllowed) {
-            AuditService.recordAudit({
-                action: 'client.introspect.generate.failed',
-                details: {
-                    profileId,
-                    appId,
-                    errorReason: 'Profile not authorized for this app'
-                },
-                userId,
-                profileId: profileId
+        if (!isProfileAllowed.status)
+            return structuredReturn(
+                false,
+                isProfileAllowed.code || 500,
+                isProfileAllowed.message || 'Failed to check if profile is authorized for this app'
+            )
+
+        if (!isProfileAllowed.data?.authorized)
+            return structuredReturn(false, 403, 'This profile is not authorized to use this app', {
+                not_authorized: true
             })
-            return structuredReturn(false, 403, 'This profile is not authorized to use this app')
-        }
 
         const createIntrospectResult = await processIntrospectGeneration(profileId, appId)
         if (!createIntrospectResult.status || !createIntrospectResult.data)

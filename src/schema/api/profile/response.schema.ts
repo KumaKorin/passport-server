@@ -52,8 +52,9 @@ export type ProfileSetPrimaryResponse = z.infer<typeof profileSetPrimaryResponse
 // POST /api/v1/profile/select
 // ============================================================
 
-export const profileSelectResponseSchema = z.object({
-    redirect: z.string().optional()
-})
+export const profileSelectResponseSchema = z.union([
+    z.object({ redirect: z.string() }),
+    z.object({ not_authorized: z.boolean() })
+])
 
 export type ProfileSelectResponse = z.infer<typeof profileSelectResponseSchema>
