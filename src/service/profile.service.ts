@@ -359,6 +359,9 @@ export const findProfileByPlayerUUID = async (playerUUID: string) => {
     }
 }
 
+/**
+ * @deprecated This function is deprecated and will be removed in future versions. Please use syncPlayerGroupFromServer directly where needed.
+ */
 export const syncProfileRoleFromRemoteByUser = async (userId: string) => {
     logger.debug('service/profile', 'Syncing profile role from remote by user', { userId })
 

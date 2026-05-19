@@ -1,5 +1,6 @@
 import { Profile } from '@generated/prisma/browser'
-import { ProfileChangePrimaryRequest, ProfileIdParams } from '@schema/profile.schema'
+import { ProfileAuthorizeAppRequest, ProfileChangePrimaryRequest, ProfileIdParams } from '@schema/profile.schema'
+import { authorizeApp } from '@service/apps.service'
 import { PassportGuard } from '@service/passportguard.service'
 import { findProfileListByUser, findProfileWithPlayer, transferPrimaryProfile } from '@service/profile.service'
 import { omitDeepKeys, structuredResponse } from '@util/common.util'
@@ -99,10 +100,44 @@ export const changePrimaryProfileHandler = async (
     }
 }
 
-// Todo: 明天完成这个接口，当 Select Ticket 时，检测当前 Profile 是否首选给了 App 如果没有则跳转到授权界面，让用户选择授权后，再继续完成 Select Ticket 的流程
-// export const authorizeAppWithProfileHandler = async (
-//     req: FastifyRequest<{ Body: AppAuthorizeRequest }>,
-//     reply: FastifyReply
-// ) => {
-//     logger.debug('controller/profile', 'Received app authorization request', req.session?.token.slice(-4))
-// }
+export const profileAuthorizeAppHandler = async (
+    req: FastifyRequest<{ Body: ProfileAuthorizeAppRequest }>,
+    reply: FastifyReply
+) => {
+    logger.debug('controller/profile', 'Received app authorization request', req.session?.token.slice(-4))
+    const { session } = req
+    if (!session || !session.data) return reply.status(401).send(structuredResponse(false, 401, 'Request Unauthorized'))
+
+    const { profile_id, app_id } = req.body
+    if (!profile_id || !app_id)
+        return reply.status(400).send(structuredResponse(false, 400, 'Invalid Request: Missing profile ID or app ID'))
+    const redirectTo = req.body.redirect_url
+    try {
+        // 这里直接调用 service 层的授权函数，service 层会处理重复授权的情况
+        const authResult = await authorizeApp('profile', profile_id, app_id)
+        if (!authResult.status || !authResult.data)
+            return reply
+                .status(authResult.code || 500)
+                .send(structuredResponse(false, authResult.code || 500, authResult.message))
+
+        return reply.send(
+            structuredResponse(
+                true,
+                200,
+                'Profile authorized for app successfully',
+                redirectTo
+                    ? {
+                          redirect_url: redirectTo
+                      }
+                    : undefined
+            )
+        )
+    } catch (error) {
+        return controllerErrorHandler(
+            error,
+            'controller/profile',
+            'Error processing profile app authorization request',
+            reply
+        )
+    }
+}

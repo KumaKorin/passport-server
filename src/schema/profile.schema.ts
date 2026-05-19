@@ -18,3 +18,11 @@ export const profileSelectRequestSchema = z.object({
 })
 
 export type ProfileSelectRequest = z.infer<typeof profileSelectRequestSchema>
+
+export const profileAuthorizeAppRequestSchema = z.object({
+    app_id: z.string(),
+    profile_id: z.string(),
+    redirect_url: z.url().optional()
+})
+
+export type ProfileAuthorizeAppRequest = z.infer<typeof profileAuthorizeAppRequestSchema>
