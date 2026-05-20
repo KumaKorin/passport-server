@@ -223,6 +223,10 @@ export const processProfileSelect = async (userId: string, profileId: string, ti
         if (!ticketData.status || !ticketData.data)
             return structuredReturn(false, ticketData.code || 400, ticketData.message || 'Invalid ticket')
 
+        // 如果 ticket 已经被处理过（已 select），不允许再次 select
+        if (ticketData.data.isProcessed)
+            return structuredReturn(false, 409, 'This ticket has already been used to select a profile')
+
         appId = ticketData.data.appId
 
         const profileData = await findProfile(profileId)
