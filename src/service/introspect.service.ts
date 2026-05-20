@@ -17,7 +17,6 @@ const IntrospectCacheKey = {
 
 export interface IntrospectTokenData {
     appId: string
-    userId: string
 
     profileId: string
     pairwised: boolean
@@ -33,6 +32,7 @@ export interface IntrospectTokenData {
     // 仅内部使用，不对外暴露
     internalData?: {
         userId: string
+        originalProfileId: string
     }
 }
 
@@ -74,7 +74,6 @@ export const createIntrospect = async (appId: string, profileId: string) => {
 
         const structuredData: IntrospectTokenData = {
             appId,
-            userId: profile.userId,
 
             profileId: pairwisedId ? pairwisedId : profile.id,
             pairwised: !!pairwisedId,
@@ -88,7 +87,8 @@ export const createIntrospect = async (appId: string, profileId: string) => {
             rotatedAt: null,
 
             internalData: {
-                userId: profile.userId
+                userId: profile.userId,
+                originalProfileId: profile.id
             }
         }
 
@@ -143,9 +143,10 @@ export const findIntrospect = async (introspectToken: string) => {
         const findResult = await cache.readCache<IntrospectTokenData>(introspectCacheKey)
         if (!findResult) return structuredReturn(false, 404, 'Introspect token not found')
 
+        const needRotate: boolean = findResult.expiredAt - current <= INTROSPECT_ROTATE_SECONDS
         if (findResult.expiredAt < current) return structuredReturn(false, 401, 'Introspect token has expired')
 
-        return structuredReturn(true, 200, 'Introspect token found successfully', findResult)
+        return structuredReturn(true, 200, 'Introspect token found successfully', { ...findResult, needRotate })
     } catch (error) {
         return serviceErrorHandler(error, 'service/introspect', 'Error finding introspect token')
     }

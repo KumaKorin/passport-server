@@ -135,9 +135,7 @@ export const createAppHandler = async (req: FastifyRequest<{ Body: AppCreateRequ
                 .send(structuredResponse(false, processResult.code || 500, processResult.message))
         }
 
-        return reply
-            .status(201)
-            .send(structuredResponse(true, 201, 'App created successfully', { app: processResult.data }))
+        return reply.status(201).send(structuredResponse(true, 201, 'App created successfully', processResult.data))
     } catch (error) {
         return controllerErrorHandler(error, 'controller/app', 'Error creating app', reply)
     }

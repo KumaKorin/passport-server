@@ -1,16 +1,10 @@
-import {
-    processProfileSelect,
-    processUserFindPasswd,
-    processUserLogin,
-    processUserRegister
-} from '@processor/auth.processor'
+import { processUserFindPasswd, processUserLogin, processUserRegister } from '@processor/auth.processor'
 import {
     AuthFindPasswordRequest,
     AuthLoginRequest,
     AuthLogoutRequest,
     AuthRegistrationRequest
 } from '@schema/auth.schema'
-import { ProfileSelectRequest } from '@schema/profile.schema'
 import { revokeAllIntrospectsForUser } from '@service/introspect.service'
 import { checkPasswd } from '@service/passwd.service'
 import { findProfileListByUser } from '@service/profile.service'
@@ -189,51 +183,6 @@ export const fetchUserProfileListHandler = async (req: FastifyRequest, reply: Fa
             .send(structuredResponse(true, 200, 'User profile list fetched successfully', safeProfiles))
     } catch (error) {
         return controllerErrorHandler(error, 'controller/auth', 'Error fetching user profile list', reply)
-    }
-}
-
-export const selectProfileHandler = async (
-    req: FastifyRequest<{ Body?: ProfileSelectRequest }>,
-    reply: FastifyReply
-) => {
-    logger.debug('controller/auth', 'Select profile handler triggered', { url: req.url, method: req.method })
-
-    const { ticket, profile_id } = req.body || {}
-
-    // 检查凭据完整性：没有 Session 不允许消费 Ticket，防止未登录用户滥用 Ticket 进行 Profile 选择
-    const userId = req.session?.data?.userId
-    if (!ticket || !profile_id) return reply.status(400).send(structuredResponse(false, 400, 'Missing required fields'))
-    if (!userId) return reply.status(401).send(structuredResponse(false, 401, 'Unauthorized Request'))
-
-    try {
-        const selectResult = await processProfileSelect(userId, profile_id, ticket)
-        if (!selectResult.status || !selectResult.data)
-            return reply
-                .status(selectResult.code || 500)
-                .send(
-                    structuredResponse(
-                        false,
-                        500,
-                        selectResult.message || 'Failed to select profile',
-                        selectResult.data
-                    )
-                )
-        let FinalData = null
-
-        if ('redirect' in selectResult.data && selectResult.data.redirect)
-            FinalData = {
-                redirect: selectResult.data.redirect
-            }
-
-        if ('notAuthorized' in selectResult.data && selectResult.data.notAuthorized)
-            FinalData = {
-                not_authorized: selectResult.data.notAuthorized
-            }
-
-        // 返回包含重定向 URL 的 JSON 响应，交由前端执行跳转
-        return reply.status(200).send(structuredResponse(true, 200, 'Profile selected successfully', FinalData))
-    } catch (error) {
-        return controllerErrorHandler(error, 'controller/auth', 'Error processing profile selection', reply)
     }
 }
 

@@ -269,7 +269,7 @@ export const processProfileSelect = async (userId: string, profileId: string, ti
         const it = createIntrospectResult.data.token
 
         const ticketDataToUpdate = {
-            userId: itData.userId,
+            userId: itData.internalData?.userId,
             profileId: itData.profileId,
             appId: itData.appId,
             introspectToken: it,
@@ -293,8 +293,8 @@ export const processProfileSelect = async (userId: string, profileId: string, ti
                 appId: itData.appId,
                 introspectToken: it.slice(0, 8) + '....'
             },
-            userId: itData.userId,
-            profileId: itData.profileId
+            userId: itData.internalData?.userId,
+            profileId: itData.internalData?.originalProfileId ?? itData.profileId
         })
         return structuredReturn(true, 200, 'Profile selected successfully', { redirect: ticketData.data.redirectUrl })
     } catch (error) {

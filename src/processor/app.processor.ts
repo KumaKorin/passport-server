@@ -125,8 +125,11 @@ export const processAppIntrospectRedeem = async (itToken: string, appId: string)
             return structuredReturn(false, 403, 'Introspect token does not match the app')
         }
 
-        // 检查用户是否授权了当前 App
-        const isAuthorized = await isProfileAuthorizedThisApp(introspectData.profileId, appId)
+        // 检查用户是否授权了当前 App（使用原始 profileId 而非 pairwise ID）
+        const isAuthorized = await isProfileAuthorizedThisApp(
+            introspectData.internalData?.originalProfileId || introspectData.profileId,
+            appId
+        )
 
         if (!isAuthorized.data?.authorized) {
             return structuredReturn(

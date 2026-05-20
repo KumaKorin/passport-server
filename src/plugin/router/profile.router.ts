@@ -1,15 +1,17 @@
-import { selectProfileHandler } from '@controller/auth.controller'
 import {
     changePrimaryProfileHandler,
     fetchProfileHandler,
     fetchProfileListHandler,
-    profileAuthorizeAppHandler
+    profileAuthorizeAppHandler,
+    selectProfileFetchListHandler,
+    selectProfileHandler
 } from '@controller/profile.controller'
 import { sessionHook } from '@plugin/hook/session.hook'
 import {
     profileAuthorizeAppRequestSchema,
     profileChangePrimaryRequestSchema,
     profileIdParamsSchema,
+    profileSelectFetchListRequestSchema,
     profileSelectRequestSchema
 } from '@schema/profile.schema'
 import { FastifyInstance, FastifyPluginOptions } from 'fastify'
@@ -28,7 +30,11 @@ export const profileRouter = async (fastify: FastifyInstance, _options: FastifyP
 
     // Profile 选择接口，需要提供 Ticket
     router.post('/select', { schema: { body: profileSelectRequestSchema } }, selectProfileHandler)
-
+    router.get(
+        '/select/fetch-list',
+        { schema: { querystring: profileSelectFetchListRequestSchema } },
+        selectProfileFetchListHandler
+    )
     // Profile 授权 App 接口
     router.post('/authorize', { schema: { body: profileAuthorizeAppRequestSchema } }, profileAuthorizeAppHandler)
 }

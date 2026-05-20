@@ -1,20 +1,28 @@
+import { Player, Profile } from '@generated/prisma/browser'
 import { authorizeApp, findApp, isProfileAuthorizedThisApp } from '@service/apps.service'
 import { AuditService } from '@service/audit.service'
 import { PassportGuard } from '@service/passportguard.service'
-import { findProfile } from '@service/profile.service'
+import { findProfile, findProfileListByUser, findProfileWithPlayer } from '@service/profile.service'
 import { SessionData } from '@service/session.service'
+import { findTicket } from '@service/ticket.service'
 import { structuredReturn } from '@util/common.util'
 import { serviceErrorHandler } from '@util/errorHandler'
 import { logger } from '@util/logger.util'
 
-export const processProfileAuthorizeApp = async (appId: string, profileId: string, sessionData: SessionData) => {
+export const processProfileAuthorizeApp = async (ticket: string, profileId: string, sessionData: SessionData) => {
     logger.debug('processor/profile', 'Processing profile app authorization', {
-        appId,
+        ticket,
         profileId,
         userId: sessionData.userId
     })
 
     try {
+        const findTicketResult = await findTicket(ticket)
+        if (!findTicketResult.status || !findTicketResult.data)
+            return structuredReturn(false, findTicketResult.code || 404, findTicketResult.message || 'Ticket not found')
+
+        const appId = findTicketResult.data.appId
+
         const checkIfAlreadyAuthorized = await isProfileAuthorizedThisApp(profileId, appId)
         if (!checkIfAlreadyAuthorized.status)
             return structuredReturn(false, checkIfAlreadyAuthorized.code, checkIfAlreadyAuthorized.message)
@@ -51,5 +59,72 @@ export const processProfileAuthorizeApp = async (appId: string, profileId: strin
         return structuredReturn(true, 200, 'Profile authorized for app successfully', authorizeResult.data)
     } catch (error) {
         return serviceErrorHandler(error, 'processor/profile', 'Error processing profile app authorization')
+    }
+}
+
+export const processProfileSelectFetchList = async (sessionData: SessionData, ticket: string) => {
+    logger.debug('processor/profile', 'Processing profile select - fetch list', { userId: sessionData.userId })
+
+    try {
+        const findTicketResult = await findTicket(ticket)
+        if (!findTicketResult.status || !findTicketResult.data)
+            return structuredReturn(false, findTicketResult.code || 404, findTicketResult.message || 'Ticket not found')
+
+        const appId = findTicketResult.data.appId
+        // 如果不是 Primary Session 则直接授权绑定的次要 Profile
+        if (!sessionData.isPrimary) {
+            if (!sessionData.currentProfile)
+                return structuredReturn(false, 400, 'Current session does not have an associated profile')
+
+            const findProfileResult = await findProfileWithPlayer(sessionData.currentProfile.profileId)
+            if (!findProfileResult.status || !findProfileResult.data)
+                return structuredReturn(false, findProfileResult.code, findProfileResult.message)
+
+            const isProfileAuthorizedResult = await isProfileAuthorizedThisApp(
+                sessionData.currentProfile.profileId,
+                appId
+            )
+
+            if (!isProfileAuthorizedResult.status)
+                return structuredReturn(false, isProfileAuthorizedResult.code, isProfileAuthorizedResult.message)
+
+            return structuredReturn(true, 200, 'Non-primary session - returning current profile only', {
+                is_primary: false,
+                profiles: [
+                    { ...findProfileResult.data, isAuthorized: isProfileAuthorizedResult.data?.authorized || false }
+                ]
+            })
+        }
+
+        type ProfileWithAuth = Profile & { isAuthorized: boolean } & { player: Player | null }
+        let finalData: ProfileWithAuth[] = []
+
+        // 获取用户的 Profile 列表
+        const profileListResult = await findProfileListByUser(sessionData.userId)
+
+        // 如果出错或者没有数据都当作失败处理，因为正常情况下用户至少应该有一个 Profile
+        if (!profileListResult.status || !profileListResult.data)
+            return structuredReturn(false, profileListResult.code, profileListResult.message)
+
+        // 获取每个 Profile 是否授权了当前 App
+        for (const profile of profileListResult.data) {
+            const isAuthorizedResult = await isProfileAuthorizedThisApp(profile.id, appId)
+            if (!isAuthorizedResult.status)
+                return structuredReturn(false, isAuthorizedResult.code, isAuthorizedResult.message)
+
+            finalData.push({
+                ...profile,
+                isAuthorized: isAuthorizedResult.data?.authorized || false
+            })
+        }
+
+        return structuredReturn(
+            true,
+            200,
+            'Primary session - returning all profiles with authorization status',
+            finalData
+        )
+    } catch (error) {
+        return serviceErrorHandler(error, 'processor/profile', 'Error processing profile select - fetch list')
     }
 }

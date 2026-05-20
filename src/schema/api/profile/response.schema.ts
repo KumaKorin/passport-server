@@ -58,3 +58,40 @@ export const profileSelectResponseSchema = z.union([
 ])
 
 export type ProfileSelectResponse = z.infer<typeof profileSelectResponseSchema>
+
+// ============================================================
+// POST /api/v1/profile/select/fetch-list
+// ============================================================
+
+const profileWithAuthSchema = profileItemSchema.extend({
+    is_authorized: z.boolean()
+})
+
+const profileFetchListPrimarySessionSchema = z.object({
+    is_primary: z.literal(true),
+    profiles: z.array(profileWithAuthSchema)
+})
+
+const profileFetchListNonPrimarySessionSchema = z.object({
+    is_primary: z.literal(false),
+    profiles: z.array(profileWithAuthSchema)
+})
+
+export const profileSelectFetchListResponseSchema = z.union([
+    profileFetchListPrimarySessionSchema,
+    profileFetchListNonPrimarySessionSchema
+])
+
+export type ProfileSelectFetchListResponse = z.infer<typeof profileSelectFetchListResponseSchema>
+
+// ============================================================
+// POST /api/v1/profile/authorize
+// ============================================================
+
+export const profileAuthorizeResponseSchema = z
+    .object({
+        redirect_url: z.string().optional()
+    })
+    .optional()
+
+export type ProfileAuthorizeResponse = z.infer<typeof profileAuthorizeResponseSchema>
