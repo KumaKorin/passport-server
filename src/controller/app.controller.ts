@@ -4,10 +4,16 @@ import {
     processAppTicketInitialization,
     processAppTicketRedemption
 } from '@processor/app.processor'
-import { AppCreateRequest, AppInitializeTicketRequest, AppRedeemTicketRequest } from '@schema/app.schema'
-import { CreateAppParams, findAppListByUser } from '@service/apps.service'
+import {
+    AppCreateRequest,
+    AppInitializeTicketRequest,
+    AppReadTicketQuery,
+    AppRedeemTicketRequest
+} from '@schema/app.schema'
+import { CreateAppParams, findApp, findAppListByUser } from '@service/apps.service'
 import { PassportGuard } from '@service/passportguard.service'
-import { structuredResponse } from '@util/common.util'
+import { findTicket } from '@service/ticket.service'
+import { omitDeepKeys, structuredResponse } from '@util/common.util'
 import { controllerErrorHandler } from '@util/errorHandler'
 import { logger } from '@util/logger.util'
 import { FastifyReply, FastifyRequest } from 'fastify'
@@ -138,6 +144,41 @@ export const createAppHandler = async (req: FastifyRequest<{ Body: AppCreateRequ
         return reply.status(201).send(structuredResponse(true, 201, 'App created successfully', processResult.data))
     } catch (error) {
         return controllerErrorHandler(error, 'controller/app', 'Error creating app', reply)
+    }
+}
+
+export const readAppTicketHandler = async (
+    req: FastifyRequest<{ Querystring: AppReadTicketQuery }>,
+    reply: FastifyReply
+) => {
+    logger.debug('controller/app', 'Reading app info via ticket', { url: req.url, method: req.method })
+
+    const { session } = req
+    if (!session || !session.data) return reply.status(401).send(structuredResponse(false, 401, 'Request Unauthorized'))
+
+    const { ticket } = req.query
+    if (!ticket) return reply.status(400).send(structuredResponse(false, 400, 'Ticket is required'))
+
+    try {
+        const ticketResult = await findTicket(ticket)
+        if (!ticketResult.status || !ticketResult.data)
+            return reply
+                .status(ticketResult.code || 404)
+                .send(structuredResponse(false, ticketResult.code || 404, ticketResult.message || 'Ticket not found'))
+
+        const appId = ticketResult.data.appId
+        const appResult = await findApp('id', appId)
+        if (!appResult.status || !appResult.data)
+            return reply
+                .status(appResult.code || 404)
+                .send(structuredResponse(false, appResult.code || 404, appResult.message || 'App not found'))
+
+        const safeApp = omitDeepKeys(appResult.data, ['secret', 'deletedAt'])
+        return reply
+            .status(200)
+            .send(structuredResponse(true, 200, 'App info retrieved successfully', { app: safeApp }))
+    } catch (error) {
+        return controllerErrorHandler(error, 'controller/app', 'Error reading app info via ticket', reply)
     }
 }
 

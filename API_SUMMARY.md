@@ -83,6 +83,7 @@ Controller (路由处理) → Processor (业务编排) → Service (领域逻辑
 | ------ | ------------------------------- | ---------------------------------- | ------------------- |
 | `POST` | `/api/v1/app/create`            | 创建新应用                         | ✅ Session          |
 | `GET`  | `/api/v1/app/list`              | 获取当前用户的应用列表             | ✅ Session          |
+| `GET`  | `/api/v1/app/read-ticket`       | 通过 Ticket 获取关联的 App 信息    | ✅ Session          |
 | `POST` | `/api/v1/app/ticket/generate`   | 生成 App Ticket（需 App 身份认证） | ✅ App              |
 | `POST` | `/api/v1/app/ticket/redeem`     | 兑换 App Ticket（需 App 身份认证） | ✅ App              |
 | `GET`  | `/api/v1/app/introspect/redeem` | 验证 Introspect Token 有效性       | ✅ App + Introspect |
@@ -162,6 +163,13 @@ Controller (路由处理) → Processor (业务编排) → Service (领域逻辑
 
 - **认证**: Session
 - **返回**: 当前用户名下的应用列表（最多 20 条）
+
+### App — 通过 Ticket 获取 App 信息 `/api/v1/app/read-ticket`
+
+- **Query**: `{ ticket }`
+- **认证**: Session
+- **流程**: 通过 Ticket 查找关联的 App，返回 App 基本信息（不含 secret）
+- **返回**: `{ app: { id, status, name, description, app_icon, app_url, scopes, options, ... } }`
 
 ### App — Ticket 生成 `/api/v1/app/ticket/generate`
 
