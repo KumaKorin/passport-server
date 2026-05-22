@@ -50,6 +50,7 @@ export const processProfileAuthorizeApp = async (ticket: string, profileId: stri
                     userId: sessionData.userId
                 }
             })
+            return structuredReturn(false, 403, 'You can only authorize profiles that belong to your account')
         }
 
         // 执行授权

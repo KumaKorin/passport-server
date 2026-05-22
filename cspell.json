@@ -15,6 +15,7 @@
         "cooldown",
         "Decrypto",
         "Decryptor",
+        "HMAC",
         "infoclient",
         "mailmask",
         "MCAVATAR",

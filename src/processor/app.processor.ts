@@ -9,7 +9,11 @@ import { findTicket, generateTicket, revokeTicket } from '@service/ticket.servic
 import { findUser } from '@service/user.service'
 import { currentTimestamp, structuredReturn } from '@util/common.util'
 import { serviceErrorHandler } from '@util/errorHandler'
+import { appConfig } from '@util/getConfig.util'
 import { logger } from '@util/logger.util'
+
+const BASE_URL: string = appConfig('DOMAIN', 'string', 'https://passport.miaomc.cn') as string
+const PASSPORT_AUTHORIZE_URL = `${BASE_URL.endsWith('/') ? BASE_URL.slice(0, -1) : BASE_URL}/authorize?ticket={ticket}`
 
 export const processAppTicketInitialization = async (appId: string, redirectUrl: string) => {
     logger.debug('processor/app', 'Initializing app ticket', { appId })
@@ -38,9 +42,14 @@ export const processAppTicketInitialization = async (appId: string, redirectUrl:
             return structuredReturn(false, ticketCreateResult.code, 'Failed to generate ticket')
         }
 
+        const redirectTo = PASSPORT_AUTHORIZE_URL.replace('{ticket}', ticketCreateResult.data)
+
         logger.info('processor/app', 'App ticket initialized successfully', { appId, ticket: ticketCreateResult.data })
 
-        return structuredReturn(true, 200, 'Ticket initialized successfully', { ticket: ticketCreateResult.data })
+        return structuredReturn(true, 200, 'Ticket initialized successfully', {
+            ticket: ticketCreateResult.data,
+            redirectTo
+        })
     } catch (error) {
         return serviceErrorHandler(error, 'processor/app', 'Error initializing app ticket')
     }
@@ -113,7 +122,7 @@ export const processAppIntrospectRedeem = async (itToken: string, appId: string)
     try {
         const findIntrospectResult = await findIntrospect(itToken)
         if (!findIntrospectResult.status || !findIntrospectResult.data) {
-            return structuredReturn(false, 500, 'Failed to fetch introspect data')
+            return structuredReturn(false, 404, 'Failed to fetch introspect data')
         }
 
         const introspectData = findIntrospectResult.data

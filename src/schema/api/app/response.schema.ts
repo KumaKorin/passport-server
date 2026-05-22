@@ -64,7 +64,8 @@ export type AppListResponse = z.infer<typeof appListResponseSchema>
 // ============================================================
 
 export const appGenerateTicketResponseSchema = z.object({
-    ticket: z.string()
+    ticket: z.string(),
+    redirect_to: z.string()
 })
 
 export type AppGenerateTicketResponse = z.infer<typeof appGenerateTicketResponseSchema>
@@ -105,7 +106,8 @@ export const appIntrospectRedeemResponseSchema = z.object({
         created_at: z.number(),
         expired_at: z.number(),
         is_rotate: z.boolean(),
-        rotated_at: z.number().nullable()
+        rotated_at: z.number().nullable(),
+        need_rotate: z.boolean()
     })
 })
 

@@ -13,7 +13,7 @@ import {
 import { CreateAppParams, findApp, findAppListByUser } from '@service/apps.service'
 import { PassportGuard } from '@service/passportguard.service'
 import { findTicket } from '@service/ticket.service'
-import { omitDeepKeys, structuredResponse } from '@util/common.util'
+import { structuredResponse } from '@util/common.util'
 import { controllerErrorHandler } from '@util/errorHandler'
 import { logger } from '@util/logger.util'
 import { FastifyReply, FastifyRequest } from 'fastify'
@@ -24,21 +24,21 @@ export const InitializeAppTicketHandler = async (
 ) => {
     logger.debug('controller/app', 'Initializing app ticket', { url: req.url, method: req.method })
     try {
-        const { id: appId } = req.app!
-        const { redirect_url: redirectUrl } = req.body
+        const { id } = req.app!
+        const { redirect_url } = req.body
 
-        if (!appId) {
+        if (!id) {
             logger.warn('controller/app', 'App ID is missing in request context')
             PassportGuard.count('app.request.unauthorized')
             return reply.status(403).send(structuredResponse(false, 403, 'Request Unauthorized!'))
         }
 
-        if (!redirectUrl) {
+        if (!redirect_url) {
             logger.warn('controller/app', 'Redirect URL is missing in request body')
             return reply.status(400).send(structuredResponse(false, 400, 'Redirect URL is required'))
         }
 
-        const processResult = await processAppTicketInitialization(appId, redirectUrl)
+        const processResult = await processAppTicketInitialization(id, redirect_url)
 
         if (!processResult.status || !processResult.data)
             return reply
@@ -59,10 +59,10 @@ export const RedeemAppTicketHandler = async (
 ) => {
     logger.debug('controller/app', 'Redeeming app ticket', { url: req.url, method: req.method })
     try {
-        const { id: appId } = req.app!
+        const { id } = req.app!
         const { ticket } = req.body
 
-        if (!appId) {
+        if (!id) {
             logger.warn('controller/app', 'App ID is missing in request context')
             PassportGuard.count('app.request.unauthorized')
             return reply.status(403).send(structuredResponse(false, 403, 'Request Unauthorized!'))
@@ -73,7 +73,7 @@ export const RedeemAppTicketHandler = async (
             return reply.status(400).send(structuredResponse(false, 400, 'Ticket is required'))
         }
 
-        const processResult = await processAppTicketRedemption(ticket, appId)
+        const processResult = await processAppTicketRedemption(ticket, id)
 
         if (!processResult.status || !processResult.data)
             return reply.status(500).send(structuredResponse(false, 500, 'Error redeeming app ticket'))
@@ -89,17 +89,17 @@ export const RedeemAppTicketHandler = async (
 export const appIntrospectRedeemHandler = async (req: FastifyRequest, reply: FastifyReply) => {
     logger.debug('controller/app', 'Introspecting app ticket', { url: req.url, method: req.method })
 
-    const { id: appId } = req.app!
+    const { id } = req.app!
     const { token: itToken, data: itData } = req.introspect || {}
 
-    if (!appId || !itToken || !itData) {
+    if (!id || !itToken || !itData) {
         PassportGuard.count('app.request.unauthorized')
 
         return reply.status(403).send(structuredResponse(false, 403, 'Request Unauthorized!'))
     }
 
     try {
-        const processResult = await processAppIntrospectRedeem(itToken, appId)
+        const processResult = await processAppIntrospectRedeem(itToken, id)
         if (!processResult.status || !processResult.data) {
             return reply
                 .status(processResult.code || 500)
@@ -173,7 +173,14 @@ export const readAppTicketHandler = async (
                 .status(appResult.code || 404)
                 .send(structuredResponse(false, appResult.code || 404, appResult.message || 'App not found'))
 
-        const safeApp = omitDeepKeys(appResult.data, ['secret', 'deletedAt'])
+        const safeApp = {
+            id: appResult.data.id,
+            name: appResult.data.name,
+            description: appResult.data.description,
+            appIcon: appResult.data.appIcon,
+            scopes: appResult.data.scopes
+        } satisfies Partial<typeof appResult.data>
+
         return reply
             .status(200)
             .send(structuredResponse(true, 200, 'App info retrieved successfully', { app: safeApp }))
