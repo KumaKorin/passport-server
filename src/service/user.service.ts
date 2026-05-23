@@ -232,7 +232,7 @@ export const editUser = async (userId: string, patch: UpdateUserData) => {
                         : [
                               key,
                               {
-                                  former: userData[key as keyof typeof userData] ?? null,
+                                  former: (userData[key as keyof typeof userData] as AuditValue) ?? null,
                                   current: value as AuditValue
                               }
                           ]
