@@ -1,11 +1,71 @@
 import z from 'zod'
 
 // ============================================================
+// GET /api/v1/app/read-ticket
+// ============================================================
+
+const appInfoSchema = z.object({
+    id: z.string(),
+    status: z.string(),
+    name: z.string(),
+    description: z.string().nullable(),
+    app_icon: z.string().nullable(),
+    app_url: z.string().nullable(),
+    scopes: z.array(z.string()),
+    options: z.record(z.string(), z.unknown()),
+    created_at: z.date(),
+    updated_at: z.date(),
+    created_by_user_id: z.string().nullable()
+})
+
+export const appReadTicketResponseSchema = z.object({
+    app: appInfoSchema
+})
+
+export type AppReadTicketResponse = z.infer<typeof appReadTicketResponseSchema>
+
+// ============================================================
+// POST /api/v1/app/create
+// ============================================================
+
+export const appCreateResponseSchema = z.object({
+    app_id: z.string(),
+    secret: z.string()
+})
+
+export type AppCreateResponse = z.infer<typeof appCreateResponseSchema>
+
+// ============================================================
+// GET /api/v1/app/list
+// ============================================================
+
+const appItemSchema = z.object({
+    id: z.string(),
+    status: z.string(),
+    name: z.string(),
+    description: z.string().nullable(),
+    app_icon: z.string().nullable(),
+    app_url: z.string().nullable(),
+    scopes: z.array(z.string()),
+    options: z.record(z.string(), z.unknown()),
+    created_at: z.date(),
+    updated_at: z.date(),
+    created_by_user_id: z.string().nullable()
+})
+
+export const appListResponseSchema = z.object({
+    apps: z.array(appItemSchema)
+})
+
+export type AppListResponse = z.infer<typeof appListResponseSchema>
+
+// ============================================================
 // POST /api/v1/app/ticket/generate
 // ============================================================
 
 export const appGenerateTicketResponseSchema = z.object({
-    ticket: z.string()
+    ticket: z.string(),
+    redirect_to: z.string()
 })
 
 export type AppGenerateTicketResponse = z.infer<typeof appGenerateTicketResponseSchema>
@@ -46,7 +106,8 @@ export const appIntrospectRedeemResponseSchema = z.object({
         created_at: z.number(),
         expired_at: z.number(),
         is_rotate: z.boolean(),
-        rotated_at: z.number().nullable()
+        rotated_at: z.number().nullable(),
+        need_rotate: z.boolean()
     })
 })
 

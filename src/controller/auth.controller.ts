@@ -1,16 +1,10 @@
-import {
-    processProfileSelect,
-    processUserFindPasswd,
-    processUserLogin,
-    processUserRegister
-} from '@processor/auth.processor'
+import { processUserFindPasswd, processUserLogin, processUserRegister } from '@processor/auth.processor'
 import {
     AuthFindPasswordRequest,
     AuthLoginRequest,
     AuthLogoutRequest,
     AuthRegistrationRequest
 } from '@schema/auth.schema'
-import { ProfileSelectRequest } from '@schema/profile.schema'
 import { revokeAllIntrospectsForUser } from '@service/introspect.service'
 import { checkPasswd } from '@service/passwd.service'
 import { findProfileListByUser } from '@service/profile.service'
@@ -106,6 +100,17 @@ export const loginHandler = async (req: FastifyRequest<{ Body: AuthLoginRequest 
         const identifierType = isEmailIdentifier ? 'email' : 'username'
 
         const loginResult = await processUserLogin(identifierType, identifier, password)
+
+        if (loginResult.code === 429)
+            return reply
+                .status(429)
+                .send(
+                    structuredResponse(
+                        false,
+                        429,
+                        loginResult.message || 'Too many login attempts. Please try again later.'
+                    )
+                )
         if (!loginResult.status || !loginResult.data)
             return reply.status(401).send(structuredResponse(false, 401, 'Invalid credentials'))
         const { token, expiredAt } = loginResult.data
@@ -178,44 +183,6 @@ export const fetchUserProfileListHandler = async (req: FastifyRequest, reply: Fa
             .send(structuredResponse(true, 200, 'User profile list fetched successfully', safeProfiles))
     } catch (error) {
         return controllerErrorHandler(error, 'controller/auth', 'Error fetching user profile list', reply)
-    }
-}
-
-export const selectProfileHandler = async (
-    req: FastifyRequest<{ Body?: ProfileSelectRequest }>,
-    reply: FastifyReply
-) => {
-    logger.debug('controller/auth', 'Select profile handler triggered', { url: req.url, method: req.method })
-
-    const { ticket, profile_id } = req.body || {}
-
-    // 检查凭据完整性：没有 Session 不允许消费 Ticket，防止未登录用户滥用 Ticket 进行 Profile 选择
-    const userId = req.session?.data?.userId
-    if (!ticket || !profile_id) return reply.status(400).send(structuredResponse(false, 400, 'Missing required fields'))
-    if (!userId) return reply.status(401).send(structuredResponse(false, 401, 'Unauthorized Request'))
-
-    try {
-        const selectResult = await processProfileSelect(userId, profile_id, ticket)
-        if (!selectResult.status || !selectResult.data)
-            return reply
-                .status(selectResult.code || 500)
-                .send(
-                    structuredResponse(
-                        false,
-                        500,
-                        selectResult.message || 'Failed to select profile',
-                        selectResult.data
-                    )
-                )
-
-        // 返回包含重定向 URL 的 JSON 响应，交由前端执行跳转
-        return reply.status(200).send(
-            structuredResponse(true, 200, 'Profile selected successfully', {
-                redirect: selectResult.data.redirect
-            })
-        )
-    } catch (error) {
-        return controllerErrorHandler(error, 'controller/auth', 'Error processing profile selection', reply)
     }
 }
 

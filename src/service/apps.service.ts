@@ -2,7 +2,10 @@ import {
     deleteApp,
     insertApp,
     InsertAppParams,
+    insertProfileAuthorization,
+    insertUserAuthorization,
     isProfileAuthorized,
+    isUserAuthorized,
     readApp,
     readAppList,
     readAppListByUser,
@@ -284,5 +287,39 @@ export const findAppListByUser = async (userId: string, offset: number = 0, limi
         return structuredReturn(true, 200, 'App list retrieved successfully', result.data)
     } catch (error) {
         return serviceErrorHandler(error, 'service/apps', 'Error listing apps by user ID')
+    }
+}
+
+export const authorizeApp = async (type: 'user' | 'profile', identifier: string, appId: string) => {
+    logger.debug('service/apps', 'authorizing app', { type, identifier, appId })
+    try {
+        const appResult = await readApp('id', appId)
+        if (!appResult.status || !appResult.data) return structuredReturn(false, appResult.code, appResult.message)
+
+        let authResult
+        if (type === 'user') {
+            const userAuthorizedResult = await isUserAuthorized(identifier, appId)
+            if (!userAuthorizedResult.status || userAuthorizedResult.data?.authorized === undefined)
+                return structuredReturn(false, userAuthorizedResult.code, userAuthorizedResult.message)
+
+            if (userAuthorizedResult.data.authorized)
+                return structuredReturn(true, 200, 'User is already authorized for this app')
+
+            authResult = await insertUserAuthorization(identifier, appId)
+        } else {
+            const profileAuthorizedResult = await isProfileAuthorized(identifier, appId)
+            if (!profileAuthorizedResult.status || profileAuthorizedResult.data?.authorized === undefined)
+                return structuredReturn(false, profileAuthorizedResult.code, profileAuthorizedResult.message)
+
+            if (profileAuthorizedResult.data.authorized)
+                return structuredReturn(true, 200, 'Profile is already authorized for this app')
+            authResult = await insertProfileAuthorization(identifier, appId)
+        }
+
+        if (!authResult.status) return structuredReturn(false, authResult.code, authResult.message)
+
+        return structuredReturn(true, 200, 'App authorized successfully')
+    } catch (error) {
+        return serviceErrorHandler(error, 'service/apps', 'Error authorizing app')
     }
 }

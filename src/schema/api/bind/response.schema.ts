@@ -28,4 +28,4 @@ export const bindProcessBindResponseSchema = z.object({
     profile: bindProfileSchema.optional()
 })
 
-export type BindProcessBindResponse = z.infer<typeof bindProcessBindResponseSchema>
+export type BindPlayerResponse = z.infer<typeof bindProcessBindResponseSchema>

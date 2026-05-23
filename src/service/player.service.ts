@@ -300,9 +300,7 @@ export const isPlayerAbleToBind = async (playerUUID: string) => {
 
     try {
         const readResult = await readPlayerWithProfile('uuid', playerUUID)
-        if (!readResult.status) {
-            return structuredReturn(false, 500, 'Error reading player data')
-        }
+        if (!readResult.status) return structuredReturn(false, 500, 'Error reading player data')
 
         const readData = readResult.data
         let response = {
@@ -316,5 +314,35 @@ export const isPlayerAbleToBind = async (playerUUID: string) => {
         return structuredReturn(true, 200, 'Player bindability checked successfully', response)
     } catch (err) {
         return serviceErrorHandler(err, 'service/player', 'Error checking if player is able to bind')
+    }
+}
+
+export const syncPlayerGroupFromServer = async (playerUUID: string) => {
+    logger.debug('service/player', 'Syncing player data from MIAOMC', { playerUUID })
+    const lockKey = `player:${playerUUID}:lock:syncGroup`
+    try {
+        const lockOperation = await cache.lock(lockKey, 30)
+        if (!lockOperation) return structuredReturn(false, 429, 'Player data sync is already in progress. Please wait.')
+
+        const findPlayerResult = await readPlayer('uuid', playerUUID)
+        if (!findPlayerResult.status || !findPlayerResult.data)
+            return structuredReturn(false, 500, 'Failed to read player data from database')
+
+        const remoteResult = await infoClient.getPlayerGroup(playerUUID)
+        if (!remoteResult.status || !remoteResult.data)
+            return structuredReturn(false, 500, 'Failed to fetch player data from MIAOMC')
+
+        const remoteGroup = remoteResult.data
+
+        if (remoteGroup !== findPlayerResult.data.player.role) {
+            const updateResult = await updatePlayer('uuid', playerUUID, { role: remoteGroup })
+            if (!updateResult.status) return structuredReturn(false, 500, 'Failed to update player group in database')
+        }
+
+        return structuredReturn(true, 200, 'Player data synced from MIAOMC successfully')
+    } catch (err) {
+        return serviceErrorHandler(err, 'service/player', 'Error syncing player data from MIAOMC')
+    } finally {
+        await cache.unlock(lockKey)
     }
 }

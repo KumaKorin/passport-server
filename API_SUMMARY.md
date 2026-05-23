@@ -68,12 +68,14 @@ Controller (路由处理) → Processor (业务编排) → Service (领域逻辑
 
 ### 3. Profile 模块 (`/profile`)
 
-| 方法    | 路径                             | 说明                                        | 认证       |
-| ------- | -------------------------------- | ------------------------------------------- | ---------- |
-| `GET`   | `/api/v1/profile/list`           | 获取当前用户的 Profile 列表                 | ✅ Session |
-| `GET`   | `/api/v1/profile/id/:profile_id` | 根据 ID 获取 Profile 详情（含 Player 信息） | ✅ Session |
-| `PATCH` | `/api/v1/profile/set-primary`    | 设置主 Profile                              | ✅ Session |
-| `POST`  | `/api/v1/profile/select`         | 选择 Profile（需提供 Ticket）               | ✅ Session |
+| 方法    | 路径                                | 说明                                        | 认证       |
+| ------- | ----------------------------------- | ------------------------------------------- | ---------- |
+| `GET`   | `/api/v1/profile/list`              | 获取当前用户的 Profile 列表                 | ✅ Session |
+| `GET`   | `/api/v1/profile/id/:profile_id`    | 根据 ID 获取 Profile 详情（含 Player 信息） | ✅ Session |
+| `PATCH` | `/api/v1/profile/set-primary`       | 设置主 Profile                              | ✅ Session |
+| `POST`  | `/api/v1/profile/select`            | 选择 Profile（需提供 Ticket）               | ✅ Session |
+| `GET`   | `/api/v1/profile/select/fetch-list` | 获取可选的 Profile 列表                     | ✅ Session |
+| `POST`  | `/api/v1/profile/authorize`         | 授权应用访问 Profile                        | ✅ Session |
 
 ### 4. 应用管理与 Ticket 模块 (`/app`)
 
@@ -81,6 +83,7 @@ Controller (路由处理) → Processor (业务编排) → Service (领域逻辑
 | ------ | ------------------------------- | ---------------------------------- | ------------------- |
 | `POST` | `/api/v1/app/create`            | 创建新应用                         | ✅ Session          |
 | `GET`  | `/api/v1/app/list`              | 获取当前用户的应用列表             | ✅ Session          |
+| `GET`  | `/api/v1/app/read-ticket`       | 通过 Ticket 获取关联的 App 信息    | ✅ Session          |
 | `POST` | `/api/v1/app/ticket/generate`   | 生成 App Ticket（需 App 身份认证） | ✅ App              |
 | `POST` | `/api/v1/app/ticket/redeem`     | 兑换 App Ticket（需 App 身份认证） | ✅ App              |
 | `GET`  | `/api/v1/app/introspect/redeem` | 验证 Introspect Token 有效性       | ✅ App + Introspect |
@@ -161,6 +164,13 @@ Controller (路由处理) → Processor (业务编排) → Service (领域逻辑
 - **认证**: Session
 - **返回**: 当前用户名下的应用列表（最多 20 条）
 
+### App — 通过 Ticket 获取 App 信息 `/api/v1/app/read-ticket`
+
+- **Query**: `{ ticket }`
+- **认证**: Session
+- **流程**: 通过 Ticket 查找关联的 App，返回 App 基本信息（不含 secret）
+- **返回**: `{ app: { id, status, name, description, app_icon, app_url, scopes, options, ... } }`
+
 ### App — Ticket 生成 `/api/v1/app/ticket/generate`
 
 - **Body**: `{ redirect_url }`
@@ -176,7 +186,7 @@ Controller (路由处理) → Processor (业务编排) → Service (领域逻辑
 ### App — Introspect 验证 `/api/v1/app/introspect/redeem`
 
 - **认证**: App Hook + Introspect Hook
-- **返回**: Introspect Token 关联的用户数据
+- **返回**: Introspect Token 关联的用户数据，包含 `need_rotate`（布尔值，标识 Token 是否即将过期需要轮换）
 
 ### App — Introspect 轮换 `/api/v1/app/introspect/rotate`
 
@@ -220,6 +230,41 @@ Controller (路由处理) → Processor (业务编排) → Service (领域逻辑
   "data": { ... }
 }
 ```
+
+## 签名与哈希机制
+
+### HMAC-SHA256 签名（App 请求签名）
+
+用于 App 服务端向 Passport 发起请求时的身份与防重放验证。
+
+**算法**: `HMAC-SHA256`，密钥为 App 的 `secret`
+
+#### Introspect 请求签名
+
+- **拼接格式**: `{client_name}:{expires}:{introspectToken}`
+- **签名公式**: `HMAC-SHA256(client_name + ":" + expires + ":" + introspectToken, app_secret)`
+- **验证逻辑**:
+    1. 服务端按相同规则拼接并计算 HMAC，使用 `timingSafeEqual` 防止时序攻击
+    2. 检查 `expires` 是否过期
+    3. 检查该签名是否已被使用过（Redis 去重，防重放）
+
+#### Token 请求签名
+
+- **拼接格式**: `{client_name}:{expires}`
+- **签名公式**: `HMAC-SHA256(client_name + ":" + expires, app_secret)`
+- **验证逻辑**: 同上（不含重放检查）
+
+### Verifier 回调哈希校验
+
+用于 Minecraft 插件回调时的数据完整性校验。
+
+- **拼接格式**: `{plainBase64}{verifierToken}{VERIFIER_SALT}`
+    - `plainBase64` — Base64 编码的原始 JSON 数据（再 Base64 一次）
+    - `verifierToken` — 通过 `token_uuid` 从 InfoClient 获取的验证令牌
+    - `VERIFIER_SALT` — 服务端配置的盐值
+- **哈希公式**: `SHA-256(plainBase64 + verifierToken + VERIFIER_SALT)`
+
+---
 
 ## 安全机制
 

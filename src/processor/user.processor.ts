@@ -1,3 +1,4 @@
+import { Player } from '@generated/prisma/browser'
 import { Profile, User } from '@generated/prisma/client'
 import { verifyPasswd } from '@service/auth.service'
 import { isEmailCanSend, sendOTPEmail, verifyOTP } from '@service/mailer.service'
@@ -20,24 +21,39 @@ export const processReadCurrent = async (sessionData: SessionData) => {
 
         const userData = findUserResult.data
 
+        type CurrentSessionData = SessionData['currentProfile']
+
         type DisplayUserData = Pick<
             User,
-            'id' | 'status' | 'statusReason' | 'email' | 'username' | 'displayName' | 'lastLoginAt'
+            | 'id'
+            | 'status'
+            | 'statusReason'
+            | 'email'
+            | 'username'
+            | 'displayName'
+            | 'lastLoginAt'
+            | 'createdAt'
+            | 'globalRole'
         >
 
         const displayUserData: DisplayUserData = {
             id: userData.id,
             status: userData.status,
             statusReason: userData.statusReason,
+            globalRole: userData.globalRole,
             email: userData.email,
             username: userData.username,
             displayName: userData.displayName,
-            lastLoginAt: userData.lastLoginAt
+            lastLoginAt: userData.lastLoginAt,
+            createdAt: userData.createdAt
         }
 
-        let finalData: { isPrimary: boolean } & ({ profiles: Profile[] } | { primaryProfile: Profile }) & {
+        let finalData: { isPrimary: boolean } & (
+            | { profiles: (Profile & { player?: Player | null })[] }
+            | { primaryProfile: Profile & { player?: Player | null } }
+        ) & {
                 user: DisplayUserData
-            }
+            } & { session: CurrentSessionData | null }
 
         // isPrimary 语义：primary session 由登录/注册直接创建，代表用户本人操作，因此返回全部 profiles；
         // 非 primary session（如通过 profileId 从 verifier 生成）仅返回主要 profile，
@@ -55,7 +71,8 @@ export const processReadCurrent = async (sessionData: SessionData) => {
             finalData = {
                 isPrimary: true,
                 user: displayUserData,
-                profiles: safeProfiles
+                profiles: safeProfiles,
+                session: sessionData.currentProfile ? (sessionData.currentProfile as CurrentSessionData) : null
             }
         } else {
             const findResult = await findPrimaryProfileByUser(userId)
@@ -70,7 +87,8 @@ export const processReadCurrent = async (sessionData: SessionData) => {
             finalData = {
                 isPrimary: false,
                 user: displayUserData,
-                primaryProfile: safeProfile
+                primaryProfile: safeProfile,
+                session: sessionData.currentProfile ? (sessionData.currentProfile as CurrentSessionData) : null
             }
         }
 

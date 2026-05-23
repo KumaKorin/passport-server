@@ -8,10 +8,21 @@ const displayUserDataSchema = z.object({
     id: z.string(),
     status: z.string(),
     status_reason: z.string().nullable(),
+    global_role: z.string(),
     email: z.email(),
     username: z.string(),
     display_name: z.string(),
-    last_login_at: z.date().nullable()
+    last_login_at: z.date().nullable(),
+    created_at: z.date()
+})
+
+const playerSchema = z.object({
+    id: z.string(),
+    uuid: z.string(),
+    player_name: z.string(),
+    role: z.string(),
+    created_at: z.date(),
+    updated_at: z.date()
 })
 
 const profileItemSchema = z.object({
@@ -21,19 +32,34 @@ const profileItemSchema = z.object({
     user_id: z.string(),
     player_id: z.string().nullable(),
     is_primary: z.boolean(),
-    created_at: z.date()
+    created_at: z.date(),
+    player: playerSchema.nullable().optional()
+})
+
+const associatedPlayerSchema = z.object({
+    player_id: z.string(),
+    player_name: z.string(),
+    player_role: z.string()
+})
+
+const currentSessionSchema = z.object({
+    profile_id: z.string(),
+    is_primary: z.boolean().optional(),
+    associated_player: associatedPlayerSchema.optional()
 })
 
 const userMePrimarySessionSchema = z.object({
     is_primary: z.literal(true),
     user: displayUserDataSchema,
-    profiles: z.array(profileItemSchema)
+    profiles: z.array(profileItemSchema),
+    session: currentSessionSchema.nullable()
 })
 
 const userMeNonPrimarySessionSchema = z.object({
     is_primary: z.literal(false),
     user: displayUserDataSchema,
-    primary_profile: profileItemSchema
+    primary_profile: profileItemSchema,
+    session: currentSessionSchema.nullable()
 })
 
 /** 获取当前用户信息 */

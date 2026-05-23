@@ -152,6 +152,9 @@ export const processUserLogin = async (identifier: 'email' | 'username', value: 
 
     try {
         const guardDecision = await PassportGuard.evaluateAction('user.login.attempt')
+        logger.debug('processor/auth', 'PassportGuard decision for user login attempt', {
+            ...guardDecision
+        })
         if (!guardDecision.allowed)
             return structuredReturn(false, 429, 'Too many login attempts. Please try again later.')
 
@@ -220,6 +223,10 @@ export const processProfileSelect = async (userId: string, profileId: string, ti
         if (!ticketData.status || !ticketData.data)
             return structuredReturn(false, ticketData.code || 400, ticketData.message || 'Invalid ticket')
 
+        // 如果 ticket 已经被处理过（已 select），不允许再次 select
+        if (ticketData.data.isProcessed)
+            return structuredReturn(false, 409, 'This ticket has already been used to select a profile')
+
         appId = ticketData.data.appId
 
         const profileData = await findProfile(profileId)
@@ -242,19 +249,17 @@ export const processProfileSelect = async (userId: string, profileId: string, ti
 
         // 这里不做 Guard 评估了，毕竟已经登录了，选个配置文件而已，过于严格反而不好
         const isProfileAllowed = await isProfileAuthorizedThisApp(profileId, appId)
-        if (!isProfileAllowed) {
-            AuditService.recordAudit({
-                action: 'client.introspect.generate.failed',
-                details: {
-                    profileId,
-                    appId,
-                    errorReason: 'Profile not authorized for this app'
-                },
-                userId,
-                profileId: profileId
+        if (!isProfileAllowed.status)
+            return structuredReturn(
+                false,
+                isProfileAllowed.code || 500,
+                isProfileAllowed.message || 'Failed to check if profile is authorized for this app'
+            )
+
+        if (!isProfileAllowed.data?.authorized)
+            return structuredReturn(false, 403, 'This profile is not authorized to use this app', {
+                not_authorized: true
             })
-            return structuredReturn(false, 403, 'This profile is not authorized to use this app')
-        }
 
         const createIntrospectResult = await processIntrospectGeneration(profileId, appId)
         if (!createIntrospectResult.status || !createIntrospectResult.data)
@@ -268,7 +273,7 @@ export const processProfileSelect = async (userId: string, profileId: string, ti
         const it = createIntrospectResult.data.token
 
         const ticketDataToUpdate = {
-            userId: itData.userId,
+            userId: itData.internalData?.userId,
             profileId: itData.profileId,
             appId: itData.appId,
             introspectToken: it,
@@ -292,8 +297,8 @@ export const processProfileSelect = async (userId: string, profileId: string, ti
                 appId: itData.appId,
                 introspectToken: it.slice(0, 8) + '....'
             },
-            userId: itData.userId,
-            profileId: itData.profileId
+            userId: itData.internalData?.userId,
+            profileId: itData.internalData?.originalProfileId ?? itData.profileId
         })
         return structuredReturn(true, 200, 'Profile selected successfully', { redirect: ticketData.data.redirectUrl })
     } catch (error) {

@@ -107,7 +107,7 @@ class Loggers {
             return
         }
         const timestamp = new Date().toISOString()
-        const domainStr = this.appDebug ? ` [${domain}] ` : ' '
+        const domainStr = domain ? ` [${domain}] ` : ' '
         const formattedMessage = `[${timestamp}] [${level}]${domainStr}${message} ${arg ? `${arg}` : ''}`
         const color = Loggers.logColors[level as keyof typeof Loggers.logColors] || '\x1b[0m'
         console.log(color + formattedMessage + '\x1b[0m')

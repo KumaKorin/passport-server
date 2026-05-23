@@ -51,7 +51,7 @@ class InfoClientService {
 
         const hash = await crypto
             .createHmac('sha256', this.apiSecret)
-            .update(`${method}:${path}:${payloadToBase64}@${timestamp}\n${nonce}\n${expireAt}\n${this.salt}`)
+            .update(`${method}:${path}//${payloadToBase64}@${timestamp}\n${nonce}\n${expireAt}\n${this.salt}`)
             .digest('hex')
 
         return {

@@ -31,3 +31,9 @@ export const appCreateRequestSchema = z.object({
 })
 
 export type AppCreateRequest = z.infer<typeof appCreateRequestSchema>
+
+export const appReadTicketQuerySchema = z.object({
+    ticket: z.string()
+})
+
+export type AppReadTicketQuery = z.infer<typeof appReadTicketQuerySchema>

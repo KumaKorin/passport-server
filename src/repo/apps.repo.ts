@@ -233,6 +233,38 @@ export const isProfileAuthorized = async (profileId: string, appId: string) => {
     }
 }
 
+export const insertUserAuthorization = async (userId: string, appId: string) => {
+    logger.debug('repo/apps', 'Inserting user authorization for app', { userId, appId })
+    try {
+        await db.userAuthorizedApp.create({
+            data: {
+                userId,
+                appId
+            }
+        })
+
+        return structuredReturn(true, 200, 'User authorized for app successfully')
+    } catch (error) {
+        return repoErrorHandler(error, 'repo/apps', 'Error inserting user authorization for app')
+    }
+}
+
+export const insertProfileAuthorization = async (profileId: string, appId: string) => {
+    logger.debug('repo/apps', 'Inserting profile authorization for app', { profileId, appId })
+    try {
+        await db.profileAuthorizedApp.create({
+            data: {
+                profileId,
+                appId
+            }
+        })
+
+        return structuredReturn(true, 200, 'Profile authorized for app successfully')
+    } catch (error) {
+        return repoErrorHandler(error, 'repo/apps', 'Error inserting profile authorization for app')
+    }
+}
+
 export const deleteUserAuthorizations = async (userId: string, appId: string) => {
     logger.debug('repo/apps', 'Deleting user authorizations for user', { userId, appId })
     try {
