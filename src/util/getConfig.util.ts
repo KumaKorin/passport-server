@@ -1,12 +1,10 @@
 import dotenv from 'dotenv'
 import fs from 'fs'
 import path from 'path'
-import { fileURLToPath } from 'url'
-
-const __filename = fileURLToPath(import.meta.url)
-const __dirname = path.dirname(__filename)
 
 dotenv.config()
+
+const projectRoot = path.resolve(process.cwd())
 
 export const appConfig = (
     configName: string,
@@ -72,8 +70,9 @@ export const appConfigs = (configMap: Record<string, ConfigDefinition>) => {
     return result
 }
 
+// 🔥 修复在这里！！！
 export const getPrivateKey = () => {
-    const privateKeyPath = path.join(__dirname, '../../keys/private.key')
+    const privateKeyPath = path.join(projectRoot, 'keys/private.key') // 🔥 直接从根目录找
     if (!fs.existsSync(privateKeyPath)) {
         console.error(
             '\x1b[35m' +
