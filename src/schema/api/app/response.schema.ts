@@ -122,3 +122,13 @@ export const appIntrospectRotateResponseSchema = z.object({
 })
 
 export type AppIntrospectRotateResponse = z.infer<typeof appIntrospectRotateResponseSchema>
+
+// ============================================================
+// GET /api/v1/app/pairwise/resolve-email
+// ============================================================
+
+export const appPairwiseResolveMaskResponseSchema = z.object({
+    email: z.string()
+})
+
+export type AppPairwiseResolveMaskResponse = z.infer<typeof appPairwiseResolveMaskResponseSchema>

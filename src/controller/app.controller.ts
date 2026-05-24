@@ -7,10 +7,12 @@ import {
 import {
     AppCreateRequest,
     AppInitializeTicketRequest,
+    AppPairwiseResolveMaskRequest,
     AppReadTicketQuery,
     AppRedeemTicketRequest
 } from '@schema/app.schema'
 import { CreateAppParams, findApp, findAppListByUser } from '@service/apps.service'
+import { findRealEmailByMailMask } from '@service/pairwise.service'
 import { PassportGuard } from '@service/passportguard.service'
 import { findTicket } from '@service/ticket.service'
 import { structuredResponse } from '@util/common.util'
@@ -210,5 +212,45 @@ export const listAppHandler = async (req: FastifyRequest, reply: FastifyReply) =
             .send(structuredResponse(true, 200, 'Apps listed successfully', { apps: findResult.data }))
     } catch (error) {
         return controllerErrorHandler(error, 'controller/app', 'Error listing apps', reply)
+    }
+}
+
+export const appPairwiseResolveMaskHandler = async (
+    req: FastifyRequest<{ Querystring: AppPairwiseResolveMaskRequest }>,
+    reply: FastifyReply
+) => {
+    logger.debug('controller/app', 'Resolving pairwise identifier mask')
+    if (!req.app || !req.app.id) return reply.status(403).send(structuredResponse(false, 403, 'Request Unauthorized!'))
+    if (!req.query.mask) return reply.status(400).send(structuredResponse(false, 400, 'Mask is required'))
+
+    let cleanMask: string
+
+    cleanMask = req.query.mask.includes('@') ? req.query.mask.split('@')[0].trim() : req.query.mask.trim()
+
+    try {
+        const resolveResult = await findRealEmailByMailMask(cleanMask)
+
+        if (!resolveResult.status || !resolveResult.data)
+            return reply
+                .status(resolveResult.code || 404)
+                .send(structuredResponse(false, resolveResult.code || 404, resolveResult.message || 'Mask not found'))
+
+        const resolveData = resolveResult.data
+
+        // Ensure the mask belongs to the requesting app
+        if (resolveData.appId !== req.app!.id) {
+            logger.warn('controller/app', 'App attempted to resolve a mask that belongs to another app', {
+                requesterApp: req.app!.id,
+                maskAppId: resolveData.appId,
+                mask: cleanMask
+            })
+            return reply.status(403).send(structuredResponse(false, 403, 'Request Unauthorized!'))
+        }
+
+        return reply
+            .status(200)
+            .send(structuredResponse(true, 200, 'Real email resolved successfully', { email: resolveData.realEmail }))
+    } catch (error) {
+        return controllerErrorHandler(error, 'controller/app', 'Error resolving pairwise identifier mask', reply)
     }
 }

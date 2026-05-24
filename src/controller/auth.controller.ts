@@ -99,7 +99,7 @@ export const loginHandler = async (req: FastifyRequest<{ Body: AuthLoginRequest 
         const isEmailIdentifier = isEmail(identifier).status
         const identifierType = isEmailIdentifier ? 'email' : 'username'
 
-        const loginResult = await processUserLogin(identifierType, identifier, password)
+        const loginResult = await processUserLogin(identifierType, identifier.trim(), password.trim())
 
         if (loginResult.code === 429)
             return reply

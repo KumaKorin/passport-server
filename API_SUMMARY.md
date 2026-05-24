@@ -79,15 +79,16 @@ Controller (路由处理) → Processor (业务编排) → Service (领域逻辑
 
 ### 4. 应用管理与 Ticket 模块 (`/app`)
 
-| 方法   | 路径                            | 说明                               | 认证                |
-| ------ | ------------------------------- | ---------------------------------- | ------------------- |
-| `POST` | `/api/v1/app/create`            | 创建新应用                         | ✅ Session          |
-| `GET`  | `/api/v1/app/list`              | 获取当前用户的应用列表             | ✅ Session          |
-| `GET`  | `/api/v1/app/read-ticket`       | 通过 Ticket 获取关联的 App 信息    | ✅ Session          |
-| `POST` | `/api/v1/app/ticket/generate`   | 生成 App Ticket（需 App 身份认证） | ✅ App              |
-| `POST` | `/api/v1/app/ticket/redeem`     | 兑换 App Ticket（需 App 身份认证） | ✅ App              |
-| `GET`  | `/api/v1/app/introspect/redeem` | 验证 Introspect Token 有效性       | ✅ App + Introspect |
-| `GET`  | `/api/v1/app/introspect/rotate` | 轮换 Introspect Token              | ✅ App + Introspect |
+| 方法   | 路径                                 | 说明                                       | 认证                |
+| ------ | ------------------------------------ | ------------------------------------------ | ------------------- |
+| `POST` | `/api/v1/app/create`                 | 创建新应用                                 | ✅ Session          |
+| `GET`  | `/api/v1/app/list`                   | 获取当前用户的应用列表                     | ✅ Session          |
+| `GET`  | `/api/v1/app/read-ticket`            | 通过 Ticket 获取关联的 App 信息            | ✅ Session          |
+| `POST` | `/api/v1/app/ticket/generate`        | 生成 App Ticket（需 App 身份认证）         | ✅ App              |
+| `POST` | `/api/v1/app/ticket/redeem`          | 兑换 App Ticket（需 App 身份认证）         | ✅ App              |
+| `GET`  | `/api/v1/app/introspect/redeem`      | 验证 Introspect Token 有效性               | ✅ App + Introspect |
+| `GET`  | `/api/v1/app/introspect/rotate`      | 轮换 Introspect Token                      | ✅ App + Introspect |
+| `GET`  | `/api/v1/app/pairwise/resolve-email` | 解析 Pairwise 标识获取真实邮箱（隐私保护） | ✅ App              |
 
 ### 5. 玩家绑定模块 (`/bind`)
 

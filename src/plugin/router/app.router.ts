@@ -1,5 +1,6 @@
 import {
     appIntrospectRedeemHandler,
+    appPairwiseResolveMaskHandler,
     createAppHandler,
     InitializeAppTicketHandler,
     listAppHandler,
@@ -13,6 +14,7 @@ import { sessionHook } from '@plugin/hook/session.hook'
 import {
     appCreateRequestSchema,
     appInitializeTicketRequestSchema,
+    appPairwiseResolveMaskRequestSchema,
     appReadTicketQuerySchema,
     appRedeemTicketRequestSchema
 } from '@schema/app.schema'
@@ -31,7 +33,7 @@ export const appRouter = async (fastify: FastifyInstance, _options: FastifyPlugi
         router.get('/list', listAppHandler)
     })
 
-    // app ticket 相关路由
+    // app ticket 需要 app hook 的相关路由
     router.register(async (router) => {
         router.addHook('preHandler', appHook)
         router.post(
@@ -40,6 +42,11 @@ export const appRouter = async (fastify: FastifyInstance, _options: FastifyPlugi
             InitializeAppTicketHandler
         )
         router.post('/ticket/redeem', { schema: { body: appRedeemTicketRequestSchema } }, RedeemAppTicketHandler)
+        router.get(
+            '/pairwise/resolve-email',
+            { schema: { querystring: appPairwiseResolveMaskRequestSchema } },
+            appPairwiseResolveMaskHandler
+        )
     })
 
     // introspect 相关路由
