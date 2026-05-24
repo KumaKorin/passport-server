@@ -3,6 +3,7 @@ import { VerifierPrivateKey } from '@util/getConfig.util'
 import { logger } from '@util/logger.util'
 import crypto, { createDecipheriv } from 'crypto'
 
+// 记得同步修改 src/schema/api/verifier/response.schema.ts
 export enum VerifierActions {
     Login = 'login',
     ResetPassword = 'reset_password',

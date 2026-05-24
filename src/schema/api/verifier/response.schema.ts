@@ -1,5 +1,11 @@
-import { VerifierActions } from '@service/verifier.service'
 import z from 'zod'
+
+export enum VerifierActions {
+    Login = 'login',
+    ResetPassword = 'reset_password',
+    BindPlayer = 'bind_player',
+    Conflict = 'conflict'
+}
 
 // ============================================================
 // GET /api/v1/verifier
