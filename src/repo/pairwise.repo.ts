@@ -1,15 +1,7 @@
 import { db } from '@repo/index.repo'
 import { structuredReturn } from '@util/common.util'
 import { repoErrorHandler } from '@util/errorHandler'
-import { appConfig } from '@util/getConfig.util'
 import { logger } from '@util/logger.util'
-
-const EMAIL_MASK_DOMAIN = appConfig('MAILMASK_DOMAIN', 'string', 'passport.miaomc.com')
-
-export const withMaskedEmail = <T extends { mailMask?: string | null }>(data: T) => ({
-    ...data,
-    maskedEmail: data.mailMask ? `${data.mailMask}@${EMAIL_MASK_DOMAIN}` : undefined
-})
 
 export const insertPairwise = async (profileId: string, appId: string, mailMask?: string) => {
     logger.debug('repo/pairwise', 'Inserting pairwise', { profileId, appId, mailMask })
@@ -41,7 +33,7 @@ export const readPairwiseByProfile = async (profileId: string, appId: string) =>
 
         if (!pairwise) return structuredReturn(true, 404, 'Pairwise not found for the given profile and app')
 
-        return structuredReturn(true, 200, 'Pairwise found', withMaskedEmail(pairwise))
+        return structuredReturn(true, 200, 'Pairwise found', pairwise)
     } catch (error) {
         return repoErrorHandler(error, 'repo/pairwise', 'Error reading pairwise by profile')
     }
@@ -60,7 +52,7 @@ export const deletePairwise = async (pairwiseId: string) => {
             }
         })
 
-        return structuredReturn(true, 200, 'Pairwise deleted successfully', withMaskedEmail(deleteResult))
+        return structuredReturn(true, 200, 'Pairwise deleted successfully', deleteResult)
     } catch (error) {
         return repoErrorHandler(error, 'repo/pairwise', 'Error deleting pairwise')
     }
@@ -81,7 +73,7 @@ export const readMailMaskedPairwise = async (mailMask: string) => {
 
         if (!pairwise) return structuredReturn(true, 404, 'Pairwise not found for the given mail mask')
 
-        return structuredReturn(true, 200, 'Pairwise found', withMaskedEmail(pairwise))
+        return structuredReturn(true, 200, 'Pairwise found', pairwise)
     } catch (error) {
         return repoErrorHandler(error, 'repo/pairwise', 'Error reading pairwise by mail mask')
     }
