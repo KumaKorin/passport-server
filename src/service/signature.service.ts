@@ -4,6 +4,9 @@ import { appConfig } from '@util/getConfig.util'
 import { logger } from '@util/logger.util'
 import { createHmac, timingSafeEqual } from 'crypto'
 
+/**
+ * @deprecated This service is deprecated and will be removed in future versions.
+ */
 class SignatureService {
     private appSecret: string
     constructor() {
