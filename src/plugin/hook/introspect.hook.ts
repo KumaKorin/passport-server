@@ -27,12 +27,12 @@ export const introspectHook = async (req: FastifyRequest<{ Headers: IntrospectHe
     const appId = req.app!.id
 
     // Introspect Token 状态获取
-    const { status, data } = await findIntrospect(introspectToken)
+    const { status, code, message, data } = await findIntrospect(introspectToken)
 
     // 若获取失败或无数据则清除 Introspect Token
     if (!status || !data) {
         await revokeIntrospect(introspectToken)
-        return reply.code(400).send(structuredResponse(false, 400, 'Invalid arguments'))
+        return reply.code(code).send(structuredResponse(false, code, message || 'Invalid arguments'))
     }
 
     // 判断 app ID 是否一致

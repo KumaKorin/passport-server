@@ -21,7 +21,7 @@ export const bootstrapPassport = async () => {
     app.addHook('onRequest', captchaHook)
 
     app.register(cors, {
-        origin: '*',
+        origin: [/\.miaomc\.cn$/, /\.miaomc.com$/],
         credentials: true,
         methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
         allowedHeaders: '*'

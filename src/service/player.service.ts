@@ -317,12 +317,31 @@ export const isPlayerAbleToBind = async (playerUUID: string) => {
     }
 }
 
+export const deletePlayerGroupCache = async (playerUUID: string) => {
+    logger.debug('service/player', 'Deleting player group cache', { playerUUID })
+
+    const cacheKey = `player:${playerUUID}:group`
+    try {
+        await cache.removeCache(cacheKey)
+        return structuredReturn(true, 200, 'Player group cache deleted successfully')
+    } catch (err) {
+        return serviceErrorHandler(err, 'service/player', 'Error deleting player group cache')
+    }
+}
+
 export const syncPlayerGroupFromServer = async (playerUUID: string) => {
     logger.debug('service/player', 'Syncing player data from MIAOMC', { playerUUID })
     const lockKey = `player:${playerUUID}:lock:syncGroup`
+    const cacheKey = `player:${playerUUID}:group`
     try {
         const lockOperation = await cache.lock(lockKey, 30)
         if (!lockOperation) return structuredReturn(false, 429, 'Player data sync is already in progress. Please wait.')
+
+        // findCache
+        const cachedGroup = await cache.readCache(cacheKey)
+        if (cachedGroup) {
+            return structuredReturn(true, 200, 'Player group fetched from cache successfully', cachedGroup)
+        }
 
         const findPlayerResult = await readPlayer('uuid', playerUUID)
         if (!findPlayerResult.status || !findPlayerResult.data)
@@ -338,6 +357,8 @@ export const syncPlayerGroupFromServer = async (playerUUID: string) => {
             const updateResult = await updatePlayer('uuid', playerUUID, { role: remoteGroup })
             if (!updateResult.status) return structuredReturn(false, 500, 'Failed to update player group in database')
         }
+
+        void cache.insertCache(cacheKey, remoteGroup, 15 * 60)
 
         return structuredReturn(true, 200, 'Player data synced from MIAOMC successfully')
     } catch (err) {
