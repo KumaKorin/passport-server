@@ -178,6 +178,7 @@ export const readAppTicketHandler = async (
         const safeApp = {
             id: appResult.data.id,
             name: appResult.data.name,
+            appUrl: appResult.data.appUrl,
             description: appResult.data.description,
             appIcon: appResult.data.appIcon,
             scopes: appResult.data.scopes
