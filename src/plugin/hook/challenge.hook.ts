@@ -5,19 +5,22 @@ import { clearSecureCookie, readSecureCookie } from '@util/cookie.util'
 import { logger } from '@util/logger.util'
 import { FastifyReply, FastifyRequest } from 'fastify'
 
-export const captchaHook = async (req: FastifyRequest, reply: FastifyReply) => {
+export const challengeHook = async (req: FastifyRequest, reply: FastifyReply) => {
+    // 子路由可通过 addHook('onRequest', (req) => { req.challenge = { enabled: false } }) 关闭
+    const challengeEnabled = req.challenge?.enabled !== false
+    ContextService.setGlobalContext({ challengeEnabled })
+
+    if (!challengeEnabled) {
+        return
+    }
+
     const guardState = req.passportGuard
 
-    if (!guardState?.requiresCaptcha) {
+    if (!guardState?.requiresChallenge) {
         return
     }
 
-    // Challenge 接口本身不需要 captcha 验证，否则死锁
-    if (req.url === '/api/v1/challenge' || req.url.startsWith('/api/v1/challenge?')) {
-        return
-    }
-
-    logger.debug('hook/captcha', 'Captcha verification required for current request', {
+    logger.debug('hook/challenge', 'Challenge verification required for current request', {
         url: req.url,
         method: req.method,
         ip: req.ip,
@@ -27,19 +30,19 @@ export const captchaHook = async (req: FastifyRequest, reply: FastifyReply) => {
     // 读取 passKey cookie
     const passKey = readSecureCookie(req, 'passport-challenge-passkey')
     if (!passKey) {
-        logger.debug('hook/captcha', 'No captcha passKey cookie found, returning 999')
-        return reply.status(999).send(structuredResponse(false, 999, 'CAPTCHA REQUIRED'))
+        logger.debug('hook/challenge', 'No challenge passKey cookie found, returning 999')
+        return reply.status(999).send(structuredResponse(false, 999, 'CHALLENGE REQUIRED'))
     }
 
     // 验证 passKey 有效性 + IP 绑定
     const passKeyResult = await findChallengePassKey(passKey, req.ip)
     if (!passKeyResult.status) {
-        logger.debug('hook/captcha', 'Captcha passKey validation failed, returning 999', {
+        logger.debug('hook/challenge', 'Challenge passKey validation failed, returning 999', {
             message: passKeyResult.message
         })
         clearSecureCookie(reply, { name: 'passport-challenge-passkey' })
         return reply.status(999).send(structuredResponse(false, 999, 'CHALLENGE REQUIRED'))
     }
 
-    ContextService.setGlobalContext({ captchaVerified: true })
+    ContextService.setGlobalContext({ challengeVerified: true })
 }
