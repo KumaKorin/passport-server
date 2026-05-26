@@ -95,7 +95,8 @@ export const verifyCriticalConfigs = () => {
         'APP_CACHE_TYPE',
         'APP_REDIS_HOST',
         'APP_REDIS_PORT',
-        'APP_REDIS_DB'
+        'APP_REDIS_DB',
+        'APP_VERIFIER_SALT'
     ]
 
     for (const config of criticalConfigs) {

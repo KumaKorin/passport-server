@@ -10,7 +10,7 @@ import { appConfig } from '@util/getConfig.util'
 import { logger } from '@util/logger.util'
 import crypto from 'crypto'
 
-const appSalt = appConfig('VERIFIER_SALT', 'string', 'abc123')
+const appSalt = appConfig('VERIFIER_SALT', 'string')
 
 interface VerifierDataPayload {
     token_uuid: string

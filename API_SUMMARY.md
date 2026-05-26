@@ -102,6 +102,13 @@ Controller (路由处理) → Processor (业务编排) → Service (领域逻辑
 | ----- | ------------------ | ------------------------------------------------------- | ---- |
 | `GET` | `/api/v1/verifier` | 验证 Minecraft 服务端回调数据（自动登录或触发绑定流程） | ❌   |
 
+### 7. Challenge / Captcha 模块 (`/challenge`)
+
+| 方法   | 路径                | 说明                                                 | 认证 |
+| ------ | ------------------- | ---------------------------------------------------- | ---- |
+| `GET`  | `/api/v1/challenge` | 获取 PoW 挑战（根据 PassportGuard 风险等级调整难度） | ❌   |
+| `POST` | `/api/v1/challenge` | 提交挑战答案，验证通过后下发 passKey Cookie          | ❌   |
+
 ---
 
 ## 接口详细说明
@@ -244,18 +251,57 @@ Controller (路由处理) → Processor (业务编排) → Service (领域逻辑
     ```
 - **返回**: 绑定结果，已有账号绑定时会设置 `passport-session` Cookie
 
+### Challenge — 获取挑战 `/api/v1/challenge` (GET)
+
+- **认证**: ❌
+- **流程**:
+    1. 根据 `PassportGuard` 评估的当前风险等级选择挑战难度
+        - `LOW` → difficult: 2
+        - `MEDIUM` → difficult: 3
+        - `HIGH` → difficult: 4
+        - `CRITICAL` → difficult: 5
+        - `NONE` → 直接返回 `{ required: false }`，无需挑战
+    2. 生成随机 challenge ticket，存储挑战数据到 Redis（含 required 前缀、创建时间、过期时间）
+    3. 设置 `passport-challenge-ticket` Cookie（60 秒有效期）
+- **返回**:
+    - 无需挑战: `{ required: false }`
+    - 需要挑战: `{ required: true, requirement: { difficult, expires_at } }`
+
+### Challenge — 提交答案 `/api/v1/challenge` (POST)
+
+- **Body**: `{ answer: number }`
+- **认证**: ❌
+- **流程**:
+    1. 读取 `passport-challenge-ticket` Cookie 获取挑战票据
+    2. 拼接 `{ticket}:{answer}` 计算 SHA-256，验证前 N 位是否全为零（N = difficult）
+    3. 通过后生成 `passKey` 并存储到 Redis（绑定请求 IP，600 秒有效期）
+    4. 设置 `passport-challenge-passkey` Cookie
+    5. 清除已消费的 `passport-challenge-ticket` Cookie
+- **返回**: `{ verified: true, expired_at }`
+- **风控**: 失败次数过多触发 `PassportGuard` 计数，可能被限流（429）或要求更高难度挑战
+
+### Captcha Hook — 自动拦截
+
+- **触发条件**: `PassportGuard` 评估结果为 `requiresCaptcha: true`
+- **流程**:
+    1. 读取 `passport-challenge-passkey` Cookie
+    2. 通过 `findChallengePassKey` 验证 passKey 有效性及 IP 绑定
+    3. 验证失败 → 返回 **HTTP 999** `{ code: 999, message: "CHALLENGE REQUIRED" }`，清除无效 passKey Cookie
+    4. 验证通过 → 标记 `captchaVerified: true`，请求正常继续
+- **豁免路径**: `/api/v1/challenge` 自身不触发 Captcha Hook（避免死锁）
+
 ---
 
 ## 中间件与 Hook
 
-| Hook             | 说明                                                                       | 挂载位置                                                |
-| ---------------- | -------------------------------------------------------------------------- | ------------------------------------------------------- |
-| `globalHook`     | 全局请求拦截，设置请求上下文（IP/UA/RequestID），PassportGuard IP 封禁检查 | 所有请求                                                |
-| `sessionHook`    | 从 Cookie 解析并验证 Session，挂载 `req.session`，支持自动轮换             | `/auth/*`, `/user/*`, `/profile/*`, `/bind/*` 等        |
-| `appHook`        | 通过 HMAC-SHA256 签名验证 App 身份，挂载 `req.app`                         | `/app/ticket/*`, `/app/introspect/*`, `/app/pairwise/*` |
-| `introspectHook` | 验证 Introspect Token，检查 App 归属与有效期，挂载 `req.introspect`        | `/app/introspect/*`                                     |
-| `bindHook`       | 从 Cookie 读取并验证 Bind Session Token，挂载 `req.bind`                   | `/bind/*`                                               |
-| `captchaHook`    | 根据 PassportGuard 状态判断是否需要验证码挑战（当前测试阶段默认通过）      | 需要防刷保护的路由                                      |
+| Hook             | 说明                                                                                             | 挂载位置                                                |
+| ---------------- | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------- |
+| `globalHook`     | 全局请求拦截，设置请求上下文（IP/UA/RequestID），PassportGuard IP 封禁检查                       | 所有请求                                                |
+| `sessionHook`    | 从 Cookie 解析并验证 Session，挂载 `req.session`，支持自动轮换                                   | `/auth/*`, `/user/*`, `/profile/*`, `/bind/*` 等        |
+| `appHook`        | 通过 HMAC-SHA256 签名验证 App 身份，挂载 `req.app`                                               | `/app/ticket/*`, `/app/introspect/*`, `/app/pairwise/*` |
+| `introspectHook` | 验证 Introspect Token，检查 App 归属与有效期，挂载 `req.introspect`                              | `/app/introspect/*`                                     |
+| `bindHook`       | 从 Cookie 读取并验证 Bind Session Token，挂载 `req.bind`                                         | `/bind/*`                                               |
+| `captchaHook`    | 当 PassportGuard 判定需要验证码时，验证 `passport-challenge-passkey` Cookie，无效则返回 HTTP 999 | 全局（`/api/v1/challenge` 除外）                        |
 
 ## 响应格式
 

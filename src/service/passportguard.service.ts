@@ -64,6 +64,21 @@ const actionPolicies = {
         }
     },
     user: {
+        challenge: {
+            attempt: {
+                12: riskyLevel.HIGH,
+                24: riskyLevel.CRITICAL
+            },
+            wrongAnswer: {
+                3: riskyLevel.HIGH,
+                4: riskyLevel.CRITICAL
+            },
+            unmatchedPassKeyIp: {
+                6: riskyLevel.MEDIUM,
+                12: riskyLevel.HIGH,
+                24: riskyLevel.CRITICAL
+            }
+        },
         login: {
             attempt: {
                 12: riskyLevel.LOW,

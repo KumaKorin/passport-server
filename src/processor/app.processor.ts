@@ -2,8 +2,10 @@ import { countAppListByUser } from '@repo/apps.repo'
 import { cache } from '@repo/cache.repo'
 import { TicketData } from '@schema/ticket.schema'
 import { createApp, CreateAppParams, findApp, isProfileAuthorizedThisApp } from '@service/apps.service'
-import { findIntrospect } from '@service/introspect.service'
+import { AuditService } from '@service/audit.service'
+import { editIntrospect, findIntrospect } from '@service/introspect.service'
 import { PassportGuard } from '@service/passportguard.service'
+import { syncPlayerGroupFromServer } from '@service/player.service'
 import { SessionData } from '@service/session.service'
 import { findTicket, generateTicket, revokeTicket } from '@service/ticket.service'
 import { findUser } from '@service/user.service'
@@ -11,6 +13,7 @@ import { currentTimestamp, structuredReturn } from '@util/common.util'
 import { serviceErrorHandler } from '@util/errorHandler'
 import { appConfig } from '@util/getConfig.util'
 import { logger } from '@util/logger.util'
+import { omit } from 'lodash'
 
 const BASE_URL: string = appConfig('DOMAIN', 'string', 'https://passport.miaomc.cn') as string
 const PASSPORT_AUTHORIZE_URL = `${BASE_URL.endsWith('/') ? BASE_URL.slice(0, -1) : BASE_URL}/authorize?ticket={ticket}`
@@ -148,13 +151,49 @@ export const processAppIntrospectRedeem = async (itToken: string, appId: string)
             )
         }
 
+        // 尝试和服务器同步玩家身份信息
+        const playerId = introspectData.internalData.profileAssociatedPlayer.id
+        const syncPlayerResult = await syncPlayerGroupFromServer(playerId)
+        if (!syncPlayerResult.status) {
+            logger.error('processor/app', 'Failed to sync player data during introspect redemption', {
+                appId,
+                itToken,
+                playerId,
+                error: syncPlayerResult
+            })
+            // 同步玩家数据失败不应阻止兑换流程，但记录日志以便调查
+            AuditService.recordAudit({
+                action: 'system.process.error',
+                details: {
+                    type: 'remoteServiceError',
+                    scope: 'processor/app.processAppIntrospectRedeem',
+                    errorMessage: 'Failed to sync player data during introspect redemption',
+                    context: { appId, itToken, playerId }
+                }
+            })
+        }
+
+        // 服务器侧已修改了 玩家的 Group 信息，此处执行修改 Introspect Token 中的 profileRole 字段，使其与服务器数据保持一致，避免因数据不一致导致的授权失败
+        if (syncPlayerResult.data && syncPlayerResult.data !== introspectData.profileRole)
+            await editIntrospect(itToken, {
+                profileRole: syncPlayerResult.data,
+                internalData: {
+                    ...introspectData.internalData,
+                    profileAssociatedPlayer: {
+                        ...introspectData.internalData.profileAssociatedPlayer,
+                        role: syncPlayerResult.data
+                    }
+                }
+            })
+
         const findAppResult = await findApp('id', appId)
         if (!findAppResult.status || !findAppResult.data)
             return structuredReturn(false, findAppResult.code, findAppResult.message)
 
-        if (!findAppResult.data.options.is_internal) introspectData.internalData = undefined
+        let dataWithoutInternal = { ...introspectData, internalData: undefined }
+        dataWithoutInternal = omit(dataWithoutInternal, ['internalData']) as typeof dataWithoutInternal
 
-        return structuredReturn(true, 200, 'Introspect token is valid', { introspectData })
+        return structuredReturn(true, 200, 'Introspect token is valid', { introspectData: dataWithoutInternal })
     } catch (error) {
         return serviceErrorHandler(error, 'processor/app', 'Error redeeming app introspect token')
     }

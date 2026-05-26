@@ -97,7 +97,6 @@ export type AppRedeemTicketResponse = z.infer<typeof appRedeemTicketResponseSche
 export const appIntrospectRedeemResponseSchema = z.object({
     introspect_data: z.object({
         app_id: z.string(),
-        user_id: z.string(),
         profile_id: z.string(),
         pairwised: z.boolean(),
         profile_name: z.string(),

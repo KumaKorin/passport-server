@@ -1,3 +1,4 @@
+import { Player } from '@generated/prisma/browser'
 import { cache } from '@repo/cache.repo'
 import { AuditService } from '@service/audit.service'
 import { ensurePairwiseIdentifier } from '@service/pairwise.service'
@@ -29,10 +30,10 @@ export interface IntrospectTokenData {
     isRotate: boolean
     rotatedAt: number | null
 
-    // 仅内部使用，不对外暴露
-    internalData?: {
+    internalData: {
         userId: string
         originalProfileId: string
+        profileAssociatedPlayer: Player
     }
 }
 
@@ -64,7 +65,7 @@ export const createIntrospect = async (appId: string, profileId: string) => {
                 },
                 profileId
             })
-            return structuredReturn(false, 500, 'Profile is not associated with any player')
+            return structuredReturn(false, 500, 'Profile is not associated with any player, please contact support')
         }
         const pairwiseResult = await ensurePairwiseIdentifier(profileId, appId)
         if (!pairwiseResult.status)
@@ -88,7 +89,8 @@ export const createIntrospect = async (appId: string, profileId: string) => {
 
             internalData: {
                 userId: profile.userId,
-                originalProfileId: profile.id
+                originalProfileId: profile.id,
+                profileAssociatedPlayer: profile.player
             }
         }
 
@@ -172,6 +174,29 @@ export const revokeIntrospect = async (introspectToken: string) => {
         return structuredReturn(true, 200, 'Introspect token revoked successfully')
     } catch (error) {
         return serviceErrorHandler(error, 'service/introspect', 'Error revoking introspect token')
+    }
+}
+
+export const editIntrospect = async (introspectToken: string, patch: Partial<IntrospectTokenData>) => {
+    logger.debug('service/introspect', 'Editing introspect token', { introspectToken, patch })
+
+    try {
+        const introspectCacheKey = IntrospectCacheKey.introspectToken(introspectToken)
+        const findResult = await cache.readCache<IntrospectTokenData>(introspectCacheKey)
+        if (!findResult) return structuredReturn(false, 404, 'Introspect token not found')
+
+        const updatedData = { ...findResult, ...patch }
+        const updateResult = await cache.updateCache(
+            introspectCacheKey,
+            updatedData,
+            updatedData.expiredAt - currentTimestamp()
+        )
+
+        if (!updateResult) return structuredReturn(false, 500, 'Failed to edit introspect token')
+
+        return structuredReturn(true, 200, 'Introspect token edited successfully', updatedData)
+    } catch (error) {
+        return serviceErrorHandler(error, 'service/introspect', 'Error editing introspect token')
     }
 }
 
