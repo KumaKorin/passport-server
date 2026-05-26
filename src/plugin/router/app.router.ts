@@ -25,7 +25,7 @@ import { ZodTypeProvider } from 'fastify-type-provider-zod'
 export const appRouter = async (fastify: FastifyInstance, _options: FastifyPluginOptions) => {
     const router = fastify.withTypeProvider<ZodTypeProvider>()
 
-    // session 相关路由
+    // session 相关路由（走正常 challenge 流程）
     router.register(async (router) => {
         router.addHook('preHandler', sessionHook)
         router.get('/read-ticket', { schema: { querystring: appReadTicketQuerySchema } }, readAppTicketHandler)
@@ -33,8 +33,11 @@ export const appRouter = async (fastify: FastifyInstance, _options: FastifyPlugi
         router.get('/list', listAppHandler)
     })
 
-    // app ticket 需要 app hook 的相关路由
+    // app ticket HMAC 路由（服务端对服务端，不走 challenge）
     router.register(async (router) => {
+        router.addHook('onRequest', async (req) => {
+            req.challenge = { enabled: false }
+        })
         router.addHook('preHandler', appHook)
         router.post(
             '/ticket/generate',
@@ -49,8 +52,11 @@ export const appRouter = async (fastify: FastifyInstance, _options: FastifyPlugi
         )
     })
 
-    // introspect 相关路由
+    // introspect HMAC 路由（服务端对服务端，不走 challenge）
     router.register(async (router) => {
+        router.addHook('onRequest', async (req) => {
+            req.challenge = { enabled: false }
+        })
         router.addHook('preHandler', appHook)
         router.addHook('preHandler', introspectHook)
         router.get('/introspect/redeem', appIntrospectRedeemHandler)

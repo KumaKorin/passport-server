@@ -6,7 +6,7 @@ import { logger } from '@util/logger.util'
 import { createHash } from 'crypto'
 
 interface ChallengeData {
-    difficult: number
+    difficulty: number
     required: string
     createdAt: number
     expiredAt: number
@@ -23,20 +23,20 @@ const REDIS_KEY = {
     challengePassKey: (passKey: string) => `challenge:pass:${passKey}`
 }
 
-export const createChallenge = async (difficult: number = 4, expiresInSeconds: number = 30) => {
-    logger.debug('service/challenge', 'Creating new challenge', { difficult })
+export const createChallenge = async (difficulty: number = 4, expiresInSeconds: number = 30) => {
+    logger.debug('service/challenge', 'Creating new challenge', { difficulty })
 
     const challengeTicket = generateHex(32)
     if (!challengeTicket.status || !challengeTicket.data)
         return structuredReturn(false, 500, 'Error generating random data for challenge')
 
     try {
-        const required = '0'.repeat(difficult)
+        const required = '0'.repeat(difficulty)
         const current = currentTimestamp()
         const expiredAt = current + expiresInSeconds
 
         const challengeData: ChallengeData = {
-            difficult,
+            difficulty,
             required,
             createdAt: current,
             expiredAt: expiredAt
@@ -108,7 +108,7 @@ export const verifyChallenge = async (challengeTicket: string, answer: number, b
         const challengeText = `${challengeTicket}:${answer}`
         // 验证挑战
         const answerHash = createHash('sha256').update(challengeText).digest('hex')
-        if (answerHash.slice(0, challengeData.difficult) !== challengeData.required) {
+        if (answerHash.slice(0, challengeData.difficulty) !== challengeData.required) {
             PassportGuard.count('user.challenge.wrongAnswer')
             return structuredReturn(false, 400, 'Incorrect answer to the challenge')
         }

@@ -1,6 +1,6 @@
 import { ChallengeAnswerRequest } from '@schema/challenge.schema'
 import { createChallenge, verifyChallenge as verifyChallengeAnswer } from '@service/challenge.service'
-import { RiskyLevel, riskyLevel } from '@service/passportguard.service'
+import { PassportGuard, RiskyLevel, riskyLevel } from '@service/passportguard.service'
 import { structuredResponse } from '@util/common.util'
 import { clearSecureCookie, readSecureCookie, setSecureCookie, SetSecureCookieConfig } from '@util/cookie.util'
 import { controllerErrorHandler } from '@util/errorHandler'
@@ -16,10 +16,10 @@ export const getChallengeRequirement = async (req: FastifyRequest, reply: Fastif
         else currentRiskyLevel = riskyLevel.LOW
 
         const challengeMapping = {
-            [riskyLevel.LOW]: { difficult: 2, expiresInSeconds: 30 },
-            [riskyLevel.MEDIUM]: { difficult: 3, expiresInSeconds: 30 },
-            [riskyLevel.HIGH]: { difficult: 4, expiresInSeconds: 30 },
-            [riskyLevel.CRITICAL]: { difficult: 5, expiresInSeconds: 30 }
+            [riskyLevel.LOW]: { difficulty: 2, expiresInSeconds: 30 },
+            [riskyLevel.MEDIUM]: { difficulty: 3, expiresInSeconds: 30 },
+            [riskyLevel.HIGH]: { difficulty: 4, expiresInSeconds: 30 },
+            [riskyLevel.CRITICAL]: { difficulty: 5, expiresInSeconds: 30 }
         }
 
         if (currentRiskyLevel === riskyLevel.NONE)
@@ -28,7 +28,7 @@ export const getChallengeRequirement = async (req: FastifyRequest, reply: Fastif
         // 创建挑战并返回挑战信息
         const challengeRequirement = challengeMapping[currentRiskyLevel]
         const createChallengeResult = await createChallenge(
-            challengeRequirement.difficult,
+            challengeRequirement.difficulty,
             challengeRequirement.expiresInSeconds
         )
         if (!createChallengeResult.status || !createChallengeResult.data)
@@ -46,7 +46,7 @@ export const getChallengeRequirement = async (req: FastifyRequest, reply: Fastif
             structuredResponse(true, 200, 'Challenge required', {
                 required: true,
                 requirement: {
-                    difficult: challengeRequirement.difficult,
+                    difficulty: challengeRequirement.difficulty,
                     expiresAt: createChallengeResult.data.expiredAt
                 }
             })
@@ -97,6 +97,9 @@ export const verifyChallengeHandler = async (
 
         // 清除已消费的 challenge ticket cookie
         clearSecureCookie(reply, { name: 'passport-challenge-ticket' })
+
+        // 清除当前 IP 的 challenge 要求，避免 passKey 过期前后重复质询
+        await PassportGuard.clearChallengeRequirement(req.ip)
 
         return reply.send(
             structuredResponse(true, 200, 'Challenge verified successfully', {

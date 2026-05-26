@@ -1,6 +1,6 @@
 import fastifyCookie from '@fastify/cookie'
 import cors from '@fastify/cors'
-import { captchaHook } from '@plugin/hook/captcha.hook'
+import { challengeHook } from '@plugin/hook/challenge.hook'
 import { globalHook } from '@plugin/hook/global.hook'
 import { mainRouter } from '@plugin/router/main.router'
 import { appConfig, verifyCriticalConfigs } from '@util/getConfig.util'
@@ -18,7 +18,7 @@ export const bootstrapPassport = async () => {
     app.register(fastifyCookie, { secret: secret, hook: 'onRequest' })
 
     app.addHook('onRequest', globalHook)
-    app.addHook('onRequest', captchaHook)
+    app.addHook('preHandler', challengeHook)
 
     app.register(cors, {
         origin: [/\.miaomc\.cn$/, /\.miaomc.com$/],

@@ -11,7 +11,7 @@ export const challengeRequirementResponseSchema = z.union([
     z.object({
         required: z.literal(true),
         requirement: z.object({
-            difficult: z.number(),
+            difficulty: z.number(),
             expires_at: z.number()
         })
     })
