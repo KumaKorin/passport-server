@@ -5,6 +5,19 @@ import { clearSecureCookie, readSecureCookie } from '@util/cookie.util'
 import { logger } from '@util/logger.util'
 import { FastifyReply, FastifyRequest } from 'fastify'
 
+/**
+ * 绕过 Fastify 对 HTTP 状态码的校验 (100-599)，
+ * 直接通过底层 raw response 发送 999 自定义状态码
+ */
+const sendChallenge999 = (reply: FastifyReply) => {
+    const body = JSON.stringify(structuredResponse(false, 999, 'CHALLENGE REQUIRED'))
+    reply.raw.writeHead(999, {
+        'content-type': 'application/json; charset=utf-8',
+        'content-length': Buffer.byteLength(body)
+    })
+    reply.raw.end(body)
+}
+
 export const challengeHook = async (req: FastifyRequest, reply: FastifyReply) => {
     // 子路由可通过 addHook('onRequest', (req) => { req.challenge = { enabled: false } }) 关闭
     const challengeEnabled = req.challenge?.enabled !== false
@@ -31,7 +44,7 @@ export const challengeHook = async (req: FastifyRequest, reply: FastifyReply) =>
     const passKey = readSecureCookie(req, 'passport-challenge-passkey')
     if (!passKey) {
         logger.debug('hook/challenge', 'No challenge passKey cookie found, returning 999')
-        return reply.status(999).send(structuredResponse(false, 999, 'CHALLENGE REQUIRED'))
+        return sendChallenge999(reply)
     }
 
     // 验证 passKey 有效性 + IP 绑定
@@ -41,7 +54,7 @@ export const challengeHook = async (req: FastifyRequest, reply: FastifyReply) =>
             message: passKeyResult.message
         })
         clearSecureCookie(reply, { name: 'passport-challenge-passkey' })
-        return reply.status(999).send(structuredResponse(false, 999, 'CHALLENGE REQUIRED'))
+        return sendChallenge999(reply)
     }
 
     ContextService.setGlobalContext({ challengeVerified: true })
