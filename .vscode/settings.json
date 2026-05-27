@@ -5,11 +5,12 @@
         "package-lock.json": "plaintext",
         "yarn.lock": "plaintext"
     },
-    "typescript.preferences.importModuleSpecifier": "non-relative",
+    "js/ts.preferences.importModuleSpecifier": "non-relative",
     "editor.codeActionsOnSave": {
         "source.fixAll.eslint": "explicit" 
     },
-
+    
+  "files.eol": "\n",
   "editor.defaultFormatter": "esbenp.prettier-vscode",
   "editor.formatOnSave": true,
 

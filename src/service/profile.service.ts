@@ -32,6 +32,24 @@ export const createProfile = async (userId: string, playerUUID: string, isPrimar
         const lockOperation = await cache.lock(lockKey, 30)
         if (!lockOperation) return structuredReturn(false, 429, 'Profile creation is already in progress. Please wait.')
 
+        const findExistingResult = await readUserProfileList('id', userId)
+        if (!findExistingResult.status)
+            return structuredReturn(
+                false,
+                findExistingResult.code || 500,
+                findExistingResult.message || 'Failed to check existing profile by playerUUID'
+            )
+
+        if (isPrimary) {
+            const hasPrimary = findExistingResult.data?.some((profile) => profile.isPrimary)
+            if (hasPrimary)
+                return structuredReturn(
+                    false,
+                    400,
+                    'User already has a primary profile. Cannot create another primary profile.'
+                )
+        }
+
         const insertResult = await insertProfile(userId, playerUUID, isPrimary)
         if (!insertResult.status || !insertResult.data)
             return structuredReturn(false, 500, insertResult.message || 'Failed to create profile')

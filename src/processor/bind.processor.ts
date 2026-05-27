@@ -114,7 +114,7 @@ export const processExistingUserBind = async (
             }
 
             // 创建 Profile 然后绑定到 User 上
-            const createProfileResult = await createProfile(userData.id, uuid, true)
+            const createProfileResult = await createProfile(userData.id, uuid, false)
             if (!createProfileResult.status || !createProfileResult.data)
                 throw new Error(createProfileResult.message || 'Error creating player profile during bind')
 
