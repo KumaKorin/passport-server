@@ -1,7 +1,7 @@
 import { ChallengeAnswerRequest } from '@schema/challenge.schema'
 import { createChallenge, verifyChallenge as verifyChallengeAnswer } from '@service/challenge.service'
 import { PassportGuard, RiskyLevel, riskyLevel } from '@service/passportguard.service'
-import { structuredResponse } from '@util/common.util'
+import { currentTimestamp, structuredResponse } from '@util/common.util'
 import { clearSecureCookie, readSecureCookie, setSecureCookie, SetSecureCookieConfig } from '@util/cookie.util'
 import { controllerErrorHandler } from '@util/errorHandler'
 import { logger } from '@util/logger.util'
@@ -18,8 +18,8 @@ export const getChallengeRequirement = async (req: FastifyRequest, reply: Fastif
         const challengeMapping = {
             [riskyLevel.LOW]: { difficulty: 2, expiresInSeconds: 30 },
             [riskyLevel.MEDIUM]: { difficulty: 3, expiresInSeconds: 30 },
-            [riskyLevel.HIGH]: { difficulty: 4, expiresInSeconds: 30 },
-            [riskyLevel.CRITICAL]: { difficulty: 5, expiresInSeconds: 30 }
+            [riskyLevel.HIGH]: { difficulty: 4, expiresInSeconds: 60 },
+            [riskyLevel.CRITICAL]: { difficulty: 5, expiresInSeconds: 90 }
         }
 
         if (currentRiskyLevel === riskyLevel.NONE)
@@ -93,12 +93,13 @@ export const verifyChallengeHandler = async (
                 .status(verifyResult.code || 400)
                 .send(structuredResponse(false, verifyResult.code || 400, verifyResult.message))
         }
+        const maxAge = verifyResult.data.expiredAt - currentTimestamp()
 
         // 验证成功，下发 passKey cookie
         setSecureCookie(reply, {
             name: 'passport-challenge-passkey',
             value: verifyResult.data.passKey,
-            maxAgeSec: 600
+            maxAgeSec: maxAge
         })
 
         // 清除已消费的 challenge ticket cookie

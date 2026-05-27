@@ -185,6 +185,9 @@ export const editIntrospect = async (introspectToken: string, patch: Partial<Int
         const findResult = await cache.readCache<IntrospectTokenData>(introspectCacheKey)
         if (!findResult) return structuredReturn(false, 404, 'Introspect token not found')
 
+        if (findResult.expiredAt < currentTimestamp() - 30)
+            return structuredReturn(false, 401, 'Introspect token has expired')
+
         const updatedData = { ...findResult, ...patch }
         const updateResult = await cache.updateCache(
             introspectCacheKey,
