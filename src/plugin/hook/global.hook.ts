@@ -20,7 +20,8 @@ export const globalHook = (req: FastifyRequest, reply: FastifyReply, done: (err?
             userId: undefined,
             profileId: undefined,
             isAdminOperation: false,
-            captchaVerified: false,
+            challengeEnabled: true,
+            challengeVerified: false,
             requestId
         },
         async () => {

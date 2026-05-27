@@ -1,4 +1,4 @@
-import { Player } from '@generated/prisma/client'
+import { Player, PlayerRole } from '@generated/prisma/client'
 import { cache } from '@repo/cache.repo'
 import { runInTransaction } from '@repo/index.repo'
 import { insertPlayer, readPlayer, readPlayerByProfile, readPlayerWithProfile, updatePlayer } from '@repo/player.repo'
@@ -317,31 +317,27 @@ export const isPlayerAbleToBind = async (playerUUID: string) => {
     }
 }
 
-export const deletePlayerGroupCache = async (playerUUID: string) => {
-    logger.debug('service/player', 'Deleting player group cache', { playerUUID })
-
-    const cacheKey = `player:${playerUUID}:group`
-    try {
-        await cache.removeCache(cacheKey)
-        return structuredReturn(true, 200, 'Player group cache deleted successfully')
-    } catch (err) {
-        return serviceErrorHandler(err, 'service/player', 'Error deleting player group cache')
-    }
-}
-
 export const syncPlayerGroupFromServer = async (playerUUID: string) => {
     logger.debug('service/player', 'Syncing player data from MIAOMC', { playerUUID })
+
+    let useLock = false
+
     const lockKey = `player:${playerUUID}:lock:syncGroup`
     const cacheKey = `player:${playerUUID}:group`
     try {
-        const lockOperation = await cache.lock(lockKey, 30)
-        if (!lockOperation) return structuredReturn(false, 429, 'Player data sync is already in progress. Please wait.')
-
         // findCache
         const cachedGroup = await cache.readCache(cacheKey)
         if (cachedGroup) {
-            return structuredReturn(true, 200, 'Player group fetched from cache successfully', cachedGroup)
+            return structuredReturn(
+                true,
+                200,
+                'Player group fetched from cache successfully',
+                cachedGroup as PlayerRole
+            )
         }
+        useLock = true
+        const lockOperation = await cache.lock(lockKey, 30)
+        if (!lockOperation) return structuredReturn(false, 429, 'Player data sync is already in progress. Please wait.')
 
         const findPlayerResult = await readPlayer('uuid', playerUUID)
         if (!findPlayerResult.status || !findPlayerResult.data)
@@ -360,10 +356,10 @@ export const syncPlayerGroupFromServer = async (playerUUID: string) => {
 
         void cache.insertCache(cacheKey, remoteGroup, 15 * 60)
 
-        return structuredReturn(true, 200, 'Player data synced from MIAOMC successfully')
+        return structuredReturn(true, 200, 'Player data synced from MIAOMC successfully', remoteGroup as PlayerRole)
     } catch (err) {
         return serviceErrorHandler(err, 'service/player', 'Error syncing player data from MIAOMC')
     } finally {
-        await cache.unlock(lockKey)
+        if (useLock) await cache.unlock(lockKey)
     }
 }

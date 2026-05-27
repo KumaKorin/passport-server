@@ -8,7 +8,8 @@ interface GlobalContextType {
     userAgent?: string
     userId?: string
     profileId?: string
-    captchaVerified?: boolean
+    challengeEnabled?: boolean
+    challengeVerified?: boolean
     requestId: string
 }
 

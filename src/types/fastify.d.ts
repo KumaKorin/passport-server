@@ -12,9 +12,7 @@ declare module 'fastify' {
         bind?: { token: string; data: BindTokenData }
         app?: { id: string }
         passportGuard?: GuardState
-
-        // Client 将逐步废弃并转到 app 字段，后续将移除 verifiedClient 字段
-        verifiedClient?: { name: string; verified: boolean }
+        challenge?: { enabled: boolean }
 
         isInternalRequest?: boolean
     }

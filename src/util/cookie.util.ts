@@ -3,7 +3,12 @@ import { appConfig } from '@util/getConfig.util'
 import { logger } from '@util/logger.util'
 import { FastifyReply, FastifyRequest } from 'fastify'
 
-export type AllowedCookieName = 'passport-session' | 'bind-session' | 'miaomc-global-profile'
+export type AllowedCookieName =
+    | 'passport-session'
+    | 'bind-session'
+    | 'miaomc-global-profile'
+    | 'passport-challenge-ticket'
+    | 'passport-challenge-passkey'
 
 const PERMANENT_MAX_AGE = 10 * 365 * 24 * 3600
 
@@ -11,7 +16,9 @@ const cookieMaxAgeMap: Record<AllowedCookieName | 'Permanent', number> = {
     Permanent: PERMANENT_MAX_AGE, // 10年，近似永久
     'bind-session': 30 * 60, // 30分钟
     'passport-session': 14 * 24 * 3600, // 14天
-    'miaomc-global-profile': PERMANENT_MAX_AGE // 10年，近似永久
+    'miaomc-global-profile': PERMANENT_MAX_AGE, // 10年，近似永久
+    'passport-challenge-ticket': 60, // 60秒
+    'passport-challenge-passkey': 15 * 60 // 15分钟
 }
 
 export interface SetSecureCookieConfig {
@@ -50,7 +57,7 @@ export const setSecureCookie = (reply: FastifyReply, { name, value, maxAgeSec, o
         path: '/',
         maxAge: finalMaxAge,
         signed: true,
-        secure: appConfig('PRODUCTION', 'boolean', false) as boolean,
+        secure: appConfig('PRODUCTION', 'boolean', true) as boolean,
         sameSite: 'lax',
         httpOnly: true,
         ...options
@@ -66,7 +73,7 @@ export const setSecureCookie = (reply: FastifyReply, { name, value, maxAgeSec, o
  */
 export const clearSecureCookie = (
     reply: FastifyReply,
-    { name, options }: { name: string; options?: CookieSerializeOptions }
+    { name, options }: { name: AllowedCookieName; options?: CookieSerializeOptions }
 ) => {
     logger.debug('util/cookie', `Clearing secure cookie: ${name}`)
     const cookieOptions: CookieSerializeOptions = {
@@ -86,7 +93,7 @@ export const clearSecureCookie = (
  * @param name Cookie 的名称
  * @returns 验证通过的 Cookie 值，如果没有或无效则返回 null
  */
-export const readSecureCookie = (req: FastifyRequest, name: string): string | null => {
+export const readSecureCookie = (req: FastifyRequest, name: AllowedCookieName): string | null => {
     logger.debug('util/cookie', `Reading secure cookie: ${name}`)
 
     const rawCookie = req.cookies[name]

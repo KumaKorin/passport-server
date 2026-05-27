@@ -13,7 +13,7 @@ export const riskyLevel = {
 export type RiskyLevel = (typeof riskyLevel)[keyof typeof riskyLevel]
 
 const WINDOW_TTL = 7200 // 120 minutes
-const CAPTCHA_TTL = 1800 // 30 minutes
+const CHALLENGE_TTL = 1800 // 30 minutes
 const HISTORY_TTL = 604800 // 7 days
 const HISTORY_WINDOW = 518400 // 144 hours
 
@@ -25,9 +25,9 @@ const banDurations: Partial<Record<RiskyLevel, number>> = {
 const actionPolicies = {
     session: {
         rotate: {
-            3: riskyLevel.MEDIUM,
-            6: riskyLevel.HIGH,
-            12: riskyLevel.CRITICAL
+            6: riskyLevel.MEDIUM,
+            12: riskyLevel.HIGH,
+            24: riskyLevel.CRITICAL
         },
         verify: {
             failed: {
@@ -50,20 +50,35 @@ const actionPolicies = {
         },
         generate: {
             attempt: {
+                24: riskyLevel.LOW,
+                48: riskyLevel.MEDIUM,
+                96: riskyLevel.HIGH,
+                128: riskyLevel.CRITICAL
+            },
+            failed: {
                 12: riskyLevel.LOW,
                 24: riskyLevel.MEDIUM,
                 48: riskyLevel.HIGH,
-                96: riskyLevel.CRITICAL
-            },
-            failed: {
-                6: riskyLevel.LOW,
-                12: riskyLevel.MEDIUM,
-                24: riskyLevel.HIGH,
-                32: riskyLevel.CRITICAL
+                64: riskyLevel.CRITICAL
             }
         }
     },
     user: {
+        challenge: {
+            attempt: {
+                12: riskyLevel.HIGH,
+                24: riskyLevel.CRITICAL
+            },
+            wrongAnswer: {
+                3: riskyLevel.HIGH,
+                4: riskyLevel.CRITICAL
+            },
+            unmatchedPassKeyIp: {
+                6: riskyLevel.MEDIUM,
+                12: riskyLevel.HIGH,
+                24: riskyLevel.CRITICAL
+            }
+        },
         login: {
             attempt: {
                 12: riskyLevel.LOW,
@@ -130,27 +145,31 @@ const actionPolicies = {
         },
         exchange: {
             failed: {
-                6: riskyLevel.LOW,
-                12: riskyLevel.MEDIUM,
+                12: riskyLevel.LOW,
+                18: riskyLevel.MEDIUM,
                 24: riskyLevel.HIGH,
                 32: riskyLevel.CRITICAL
             }
         },
         introspect: {
             rotate: {
-                3: riskyLevel.MEDIUM,
+                2: riskyLevel.LOW,
+                4: riskyLevel.MEDIUM,
                 6: riskyLevel.HIGH,
                 12: riskyLevel.CRITICAL
             },
             generate: {
                 attempt: {
-                    0: riskyLevel.NONE
+                    4: riskyLevel.LOW,
+                    8: riskyLevel.MEDIUM,
+                    12: riskyLevel.HIGH,
+                    16: riskyLevel.CRITICAL
                 }
             },
             // 传入了非本App 生成的 IntrospectToken，视为攻击行为
             unmatchedAppId: {
                 2: riskyLevel.LOW,
-                3: riskyLevel.MEDIUM,
+                4: riskyLevel.MEDIUM,
                 6: riskyLevel.HIGH,
                 12: riskyLevel.CRITICAL
             }
@@ -172,8 +191,8 @@ const dimensionPolicies: Record<string, Record<number, RiskyLevel>> = {
         40: riskyLevel.CRITICAL
     },
     app: {
-        6: riskyLevel.LOW,
-        12: riskyLevel.MEDIUM,
+        8: riskyLevel.LOW,
+        16: riskyLevel.MEDIUM,
         24: riskyLevel.HIGH,
         40: riskyLevel.CRITICAL
     }
@@ -208,7 +227,7 @@ export type GuardAction = ExtractPaths<typeof actionPolicies>
 export interface GuardState {
     banned: boolean
     level: RiskyLevel
-    requiresCaptcha: boolean
+    requiresChallenge: boolean
 }
 
 export interface GuardDecision extends GuardState {
@@ -262,7 +281,7 @@ class SecureGuardService {
         return {
             banned: normalizedLevel >= riskyLevel.HIGH,
             level: normalizedLevel,
-            requiresCaptcha: normalizedLevel === riskyLevel.LOW || normalizedLevel === riskyLevel.MEDIUM
+            requiresChallenge: normalizedLevel === riskyLevel.LOW || normalizedLevel === riskyLevel.MEDIUM
         }
     }
 
@@ -270,7 +289,7 @@ class SecureGuardService {
         const state = this.toState(level)
         return {
             ...state,
-            allowed: !state.banned && !state.requiresCaptcha
+            allowed: !state.banned && !state.requiresChallenge
         }
     }
 
@@ -321,7 +340,7 @@ class SecureGuardService {
 
     public async getGuardState(ip: string): Promise<GuardState> {
         const banKey = `passport:guard:ip:${ip}:ban`
-        const captchaKey = `passport:guard:ip:${ip}:captcha`
+        const challengeKey = `passport:guard:ip:${ip}:challenge`
 
         try {
             const banLevel = await cache.readCache<string>(banKey)
@@ -329,9 +348,9 @@ class SecureGuardService {
                 return this.toState(Number(banLevel))
             }
 
-            const captchaLevel = await cache.readCache<string>(captchaKey)
-            if (captchaLevel !== null) {
-                return this.toState(Number(captchaLevel))
+            const challengeLevel = await cache.readCache<string>(challengeKey)
+            if (challengeLevel !== null) {
+                return this.toState(Number(challengeLevel))
             }
         } catch (err) {
             logger.warn('passportguard', 'Failed to read current guard state', { ip, err })
@@ -340,16 +359,17 @@ class SecureGuardService {
         return this.toState(riskyLevel.NONE)
     }
 
-    public async clearCaptchaRequirement(ip: string): Promise<void> {
-        const captchaKey = `passport:guard:ip:${ip}:captcha`
-        await cache.removeCache(captchaKey)
+    public async clearChallengeRequirement(ip: string): Promise<void> {
+        const challengeKey = `passport:guard:ip:${ip}:challenge`
+        await cache.removeCache(challengeKey)
     }
 
     public async evaluateAction(action: GuardAction): Promise<GuardDecision> {
         try {
             const context = ContextService.getGlobalContext()
             const ip = context?.ipAddress
-            const captchaVerified = context?.captchaVerified === true
+            const challengeEnabled = context?.challengeEnabled !== false
+            const challengeVerified = context?.challengeVerified === true
 
             if (!ip) return this.toDecision(riskyLevel.NONE)
 
@@ -359,8 +379,8 @@ class SecureGuardService {
                 return { ...currentState, allowed: false }
             }
 
-            if (currentState.requiresCaptcha && !captchaVerified) {
-                logger.debug('service/passportguard', 'IP requires captcha verification', { ip })
+            if (challengeEnabled && currentState.requiresChallenge && !challengeVerified) {
+                logger.debug('service/passportguard', 'IP requires challenge verification', { ip })
                 return { ...currentState, allowed: false }
             }
 
@@ -393,21 +413,21 @@ class SecureGuardService {
             }
 
             const banKey = `passport:guard:ip:${ip}:ban`
-            const captchaKey = `passport:guard:ip:${ip}:captcha`
+            const challengeKey = `passport:guard:ip:${ip}:challenge`
 
             if (finalLevel >= riskyLevel.HIGH) {
                 const ttl = banDurations[finalLevel] ?? banDurations[riskyLevel.HIGH] ?? 1800
                 await cache.insertCache(banKey, finalLevel.toString(), ttl)
-                await cache.removeCache(captchaKey)
+                await cache.removeCache(challengeKey)
                 await this.recordBanHistory(ip, finalLevel)
             } else if (finalLevel >= riskyLevel.LOW) {
-                await cache.insertCache(captchaKey, finalLevel.toString(), CAPTCHA_TTL)
+                await cache.insertCache(challengeKey, finalLevel.toString(), CHALLENGE_TTL)
             }
 
             const state = this.toState(finalLevel)
             return {
                 ...state,
-                allowed: !state.banned && (!state.requiresCaptcha || captchaVerified)
+                allowed: !state.banned && (!state.requiresChallenge || !challengeEnabled || challengeVerified)
             }
         } catch (err) {
             logger.warn('passportguard', 'Failed to evaluate guard action, defaulting to allow', { action, err })
