@@ -45,7 +45,9 @@ export const getChallengeRequirement = async (req: FastifyRequest, reply: Fastif
         return reply.send(
             structuredResponse(true, 200, 'Challenge required', {
                 required: true,
+
                 requirement: {
+                    challengeTicket: createChallengeResult.data.ticket,
                     difficulty: challengeRequirement.difficulty,
                     expiresAt: createChallengeResult.data.expiredAt
                 }
