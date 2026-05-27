@@ -13,7 +13,6 @@ import { currentTimestamp, structuredReturn } from '@util/common.util'
 import { serviceErrorHandler } from '@util/errorHandler'
 import { appConfig } from '@util/getConfig.util'
 import { logger } from '@util/logger.util'
-import { omit } from 'lodash'
 
 const BASE_URL: string = appConfig('DOMAIN', 'string', 'https://passport.miaomc.cn') as string
 const PASSPORT_AUTHORIZE_URL = `${BASE_URL.endsWith('/') ? BASE_URL.slice(0, -1) : BASE_URL}/authorize?ticket={ticket}`
@@ -152,13 +151,13 @@ export const processAppIntrospectRedeem = async (itToken: string, appId: string)
         }
 
         // 尝试和服务器同步玩家身份信息
-        const playerId = introspectData.internalData.profileAssociatedPlayer.id
-        const syncPlayerResult = await syncPlayerGroupFromServer(playerId)
+        const playerUUID = introspectData.internalData.profileAssociatedPlayer.uuid
+        const syncPlayerResult = await syncPlayerGroupFromServer(playerUUID)
         if (!syncPlayerResult.status) {
             logger.error('processor/app', 'Failed to sync player data during introspect redemption', {
                 appId,
                 itToken,
-                playerId,
+                playerUUID,
                 error: syncPlayerResult
             })
             // 同步玩家数据失败不应阻止兑换流程，但记录日志以便调查
@@ -168,7 +167,7 @@ export const processAppIntrospectRedeem = async (itToken: string, appId: string)
                     type: 'remoteServiceError',
                     scope: 'processor/app.processAppIntrospectRedeem',
                     errorMessage: 'Failed to sync player data during introspect redemption',
-                    context: { appId, itToken, playerId }
+                    context: { appId, itToken, playerUUID }
                 }
             })
         }
@@ -191,7 +190,6 @@ export const processAppIntrospectRedeem = async (itToken: string, appId: string)
             return structuredReturn(false, findAppResult.code, findAppResult.message)
 
         let dataWithoutInternal = { ...introspectData, internalData: undefined }
-        dataWithoutInternal = omit(dataWithoutInternal, ['internalData']) as typeof dataWithoutInternal
 
         return structuredReturn(true, 200, 'Introspect token is valid', { introspectData: dataWithoutInternal })
     } catch (error) {

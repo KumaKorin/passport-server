@@ -296,14 +296,14 @@ Controller (路由处理) → Processor (业务编排) → Service (领域逻辑
 
 ## 中间件与 Hook
 
-| Hook             | 说明                                                                                                  | 挂载位置                                                |
-| ---------------- | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| `globalHook`     | 全局请求拦截，设置请求上下文（IP/UA/RequestID），PassportGuard IP 封禁检查                            | 所有请求                                                |
-| `sessionHook`    | 从 Cookie 解析并验证 Session，挂载 `req.session`，支持自动轮换                                        | `/auth/*`, `/user/*`, `/profile/*`, `/bind/*` 等        |
-| `appHook`        | 通过 HMAC-SHA256 签名验证 App 身份，挂载 `req.app`                                                    | `/app/ticket/*`, `/app/introspect/*`, `/app/pairwise/*` |
-| `introspectHook` | 验证 Introspect Token，检查 App 归属与有效期，挂载 `req.introspect`                                   | `/app/introspect/*`                                     |
-| `bindHook`       | 从 Cookie 读取并验证 Bind Session Token，挂载 `req.bind`                                              | `/bind/*`                                               |
-| `challengeHook`  | 当 PassportGuard 判定需要质询时，验证 `passport-challenge-passkey` Cookie，无效则返回 HTTP 999        | 全局 preHandler，可通过子路由 `addHook('onRequest')` 设 `req.challenge = { enabled: false }` 关闭 |
+| Hook             | 说明                                                                                           | 挂载位置                                                                                          |
+| ---------------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `globalHook`     | 全局请求拦截，设置请求上下文（IP/UA/RequestID），PassportGuard IP 封禁检查                     | 所有请求                                                                                          |
+| `sessionHook`    | 从 Cookie 解析并验证 Session，挂载 `req.session`，支持自动轮换                                 | `/auth/*`, `/user/*`, `/profile/*`, `/bind/*` 等                                                  |
+| `appHook`        | 通过 HMAC-SHA256 签名验证 App 身份，挂载 `req.app`                                             | `/app/ticket/*`, `/app/introspect/*`, `/app/pairwise/*`                                           |
+| `introspectHook` | 验证 Introspect Token，检查 App 归属与有效期，挂载 `req.introspect`                            | `/app/introspect/*`                                                                               |
+| `bindHook`       | 从 Cookie 读取并验证 Bind Session Token，挂载 `req.bind`                                       | `/bind/*`                                                                                         |
+| `challengeHook`  | 当 PassportGuard 判定需要质询时，验证 `passport-challenge-passkey` Cookie，无效则返回 HTTP 999 | 全局 preHandler，可通过子路由 `addHook('onRequest')` 设 `req.challenge = { enabled: false }` 关闭 |
 
 ## 响应格式
 

@@ -32,7 +32,11 @@ export const getChallengeRequirement = async (req: FastifyRequest, reply: Fastif
             challengeRequirement.expiresInSeconds
         )
         if (!createChallengeResult.status || !createChallengeResult.data)
-            return reply.status(500).send(structuredResponse(false, 500, 'Error creating challenge requirement'))
+            return reply
+                .status(createChallengeResult.code || 500)
+                .send(
+                    structuredResponse(false, createChallengeResult.code || 500, 'Error creating challenge requirement')
+                )
 
         const cookieOptions = {
             name: 'passport-challenge-ticket',
@@ -67,7 +71,7 @@ export const verifyChallengeHandler = async (
     req: FastifyRequest<{ Body: ChallengeAnswerRequest }>,
     reply: FastifyReply
 ) => {
-    if (!req.body || !req.body.answer)
+    if (!req.body || req.body.answer === undefined || req.body.answer === null)
         return reply.status(400).send(structuredResponse(false, 400, 'Challenge answer is required'))
 
     try {

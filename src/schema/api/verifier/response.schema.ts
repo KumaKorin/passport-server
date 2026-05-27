@@ -1,11 +1,11 @@
 import z from 'zod'
 
-export enum VerifierActions {
-    Login = 'login',
-    ResetPassword = 'reset_password',
-    BindPlayer = 'bind_player',
-    Conflict = 'conflict'
-}
+export const VerifierActions = {
+    Login: 'login',
+    ResetPassword: 'reset_password',
+    BindPlayer: 'bind_player',
+    Conflict: 'conflict'
+} as const
 
 // ============================================================
 // GET /api/v1/verifier

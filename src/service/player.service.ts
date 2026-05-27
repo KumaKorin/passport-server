@@ -319,6 +319,9 @@ export const isPlayerAbleToBind = async (playerUUID: string) => {
 
 export const syncPlayerGroupFromServer = async (playerUUID: string) => {
     logger.debug('service/player', 'Syncing player data from MIAOMC', { playerUUID })
+
+    let useLock = false
+
     const lockKey = `player:${playerUUID}:lock:syncGroup`
     const cacheKey = `player:${playerUUID}:group`
     try {
@@ -332,7 +335,7 @@ export const syncPlayerGroupFromServer = async (playerUUID: string) => {
                 cachedGroup as PlayerRole
             )
         }
-
+        useLock = true
         const lockOperation = await cache.lock(lockKey, 30)
         if (!lockOperation) return structuredReturn(false, 429, 'Player data sync is already in progress. Please wait.')
 
@@ -357,6 +360,6 @@ export const syncPlayerGroupFromServer = async (playerUUID: string) => {
     } catch (err) {
         return serviceErrorHandler(err, 'service/player', 'Error syncing player data from MIAOMC')
     } finally {
-        await cache.unlock(lockKey)
+        if (useLock) await cache.unlock(lockKey)
     }
 }
