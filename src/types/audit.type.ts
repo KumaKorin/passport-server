@@ -55,6 +55,21 @@ interface CommonAuditActionTypes {
             revokeAllSessions: Detail<{ userId: string; revoked: { success: number; failed: number } }>
         }
 
+        // session 相关
+        session: {
+            elevation: {
+                success: Detail<{ userId: string }>
+                failed: Detail<{ userId: string; errorReason: string }>
+            }
+        }
+
+        // Verifier 相关
+        verifier: {
+            login: {
+                success: Detail<{ playerUUID: string; profileId: string }>
+            }
+        }
+
         // Profile 相关
         profile: {
             create: {
@@ -144,7 +159,13 @@ interface CommonAuditActionTypes {
     system: {
         process: {
             error: Detail<{
-                type: 'processError' | 'dataInconsistency' | 'unexpectedInput' | 'other' | 'remoteServiceError'
+                type:
+                    | 'processError'
+                    | 'dataInconsistency'
+                    | 'unexpectedInput'
+                    | 'other'
+                    | 'remoteServiceError'
+                    | 'unexpectedResult'
                 scope: string
                 errorMessage: string
                 context?: Record<string, AuditValue>
