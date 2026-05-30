@@ -25,9 +25,12 @@ export type AppIntrospectExchangeRequest = z.infer<typeof appIntrospectExchangeR
 
 export const appCreateRequestSchema = z.object({
     name: z.string().min(1).max(100),
-    description: z.string().max(500).optional(),
+    description: z.string().min(1).max(500),
     url: z.url(),
-    iconURL: z.url().optional()
+    iconURL: z.url().optional(),
+
+    scopes: z.array(z.string()),
+    pairwise: z.boolean().default(true)
 })
 
 export type AppCreateRequest = z.infer<typeof appCreateRequestSchema>
@@ -43,3 +46,23 @@ export const appPairwiseResolveMaskRequestSchema = z.object({
 })
 
 export type AppPairwiseResolveMaskRequest = z.infer<typeof appPairwiseResolveMaskRequestSchema>
+
+export const appEditRequestSchema = z.object({
+    app_patch: z.object({
+        name: z.string().min(1).max(100).optional(),
+        description: z.string().min(1).max(500).optional(),
+        iconURL: z.url().optional(),
+        appURL: z.url().optional()
+    })
+})
+
+export type AppEditRequest = z.infer<typeof appEditRequestSchema>
+
+export const appTransferRequestSchema = z.object({
+    target: z.object({
+        type: z.enum(['email', 'userId']),
+        value: z.string()
+    })
+})
+
+export type AppTransferRequest = z.infer<typeof appTransferRequestSchema>

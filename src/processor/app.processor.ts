@@ -1,11 +1,19 @@
 import { countAppListByUser } from '@repo/apps.repo'
 import { cache } from '@repo/cache.repo'
 import { TicketData } from '@schema/ticket.schema'
-import { createApp, CreateAppParams, findApp, isProfileAuthorizedThisApp } from '@service/apps.service'
+import {
+    createApp,
+    CreateAppParams,
+    findApp,
+    isAppBelongToUser,
+    isProfileAuthorizedThisApp,
+    transferAppOwnership
+} from '@service/apps.service'
 import { AuditService } from '@service/audit.service'
 import { editIntrospect, findIntrospect } from '@service/introspect.service'
 import { PassportGuard } from '@service/passportguard.service'
 import { syncPlayerGroupFromServer } from '@service/player.service'
+import { findProfileWithPlayer } from '@service/profile.service'
 import { SessionData } from '@service/session.service'
 import { findTicket, generateTicket, revokeTicket } from '@service/ticket.service'
 import { findUser } from '@service/user.service'
@@ -13,6 +21,7 @@ import { currentTimestamp, structuredReturn } from '@util/common.util'
 import { serviceErrorHandler } from '@util/errorHandler'
 import { appConfig } from '@util/getConfig.util'
 import { logger } from '@util/logger.util'
+import { AppScopes, resolveScopeData } from '@util/scope.util'
 
 const BASE_URL: string = appConfig('DOMAIN', 'string', 'https://passport.miaomc.cn') as string
 const PASSPORT_AUTHORIZE_URL = `${BASE_URL.endsWith('/') ? BASE_URL.slice(0, -1) : BASE_URL}/authorize?ticket={ticket}`
@@ -22,7 +31,7 @@ export const processAppTicketInitialization = async (appId: string, redirectUrl:
 
     try {
         // 获取 App 信息
-        const findAppResult = await findApp('id', appId)
+        const findAppResult = await findApp(appId)
         if (!findAppResult.status || !findAppResult.data) {
             logger.warn('processor/app', 'App not found during ticket initialization', { appId })
             return structuredReturn(false, findAppResult.code, findAppResult.message)
@@ -185,13 +194,42 @@ export const processAppIntrospectRedeem = async (itToken: string, appId: string)
                 }
             })
 
-        const findAppResult = await findApp('id', appId)
+        const findAppResult = await findApp(appId)
         if (!findAppResult.status || !findAppResult.data)
             return structuredReturn(false, findAppResult.code, findAppResult.message)
 
-        let dataWithoutInternal = { ...introspectData, internalData: undefined }
+        const appData = findAppResult.data
+        const { internalData } = introspectData
 
-        return structuredReturn(true, 200, 'Introspect token is valid', { introspectData: dataWithoutInternal })
+        // 根据 App scopes 运行时构建 requiredData
+        const [userResult, profileResult] = await Promise.all([
+            findUser('id', internalData.userId),
+            findProfileWithPlayer(internalData.originalProfileId)
+        ])
+
+        let requiredData: Record<string, unknown> = {}
+        if (userResult.status && userResult.data && profileResult.status && profileResult.data?.player) {
+            const { player, ...profileFields } = profileResult.data
+            requiredData = resolveScopeData(appData.scopes as AppScopes[], {
+                user: userResult.data,
+                profile: profileFields,
+                player
+            })
+        } else {
+            logger.warn('processor/app', 'Failed to resolve scope data for introspect', {
+                appId,
+                userStatus: userResult.status,
+                profileStatus: profileResult.status
+            })
+            return structuredReturn(false, 500, 'Failed to resolve required data for introspect token')
+        }
+
+        const { internalData: _, ...introspectPayload } = introspectData
+
+        return structuredReturn(true, 200, 'Introspect token is valid', {
+            introspectData: introspectPayload,
+            requiredData
+        })
     } catch (error) {
         return serviceErrorHandler(error, 'processor/app', 'Error redeeming app introspect token')
     }
@@ -229,5 +267,58 @@ export const processAppCreate = async (sessionData: SessionData, appData: Create
         return structuredReturn(true, 200, 'App created successfully', { app: createAppResult.data })
     } catch (error) {
         return serviceErrorHandler(error, 'processor/app', 'Error processing app creation')
+    }
+}
+
+export const processAppTransfer = async (
+    sessionData: SessionData,
+    appId: string,
+    target: { type: 'email' | 'userId'; value: string }
+) => {
+    logger.debug('processor/app', 'Processing app transfer', { userId: sessionData.userId, appId, target })
+
+    try {
+        const isAppBelongToUserResult = await isAppBelongToUser(appId, sessionData.userId)
+        if (!isAppBelongToUserResult.status || !isAppBelongToUserResult.data?.isBelongToUser)
+            return structuredReturn(
+                false,
+                isAppBelongToUserResult.code || 403,
+                isAppBelongToUserResult.message || 'You do not have permission to transfer this app'
+            )
+
+        let targetUserId: string | null = null
+
+        if (target.type === 'email') {
+            const findUserResult = await findUser('email', target.value)
+            if (!findUserResult.status || !findUserResult.data)
+                return structuredReturn(
+                    false,
+                    findUserResult.code || 404,
+                    findUserResult.message || 'Target user not found with the provided email'
+                )
+            targetUserId = findUserResult.data.id
+        } else {
+            const findUserResult = await findUser('id', target.value)
+            if (!findUserResult.status || !findUserResult.data)
+                return structuredReturn(
+                    false,
+                    findUserResult.code || 404,
+                    findUserResult.message || 'Target user not found with the provided user ID'
+                )
+            targetUserId = findUserResult.data.id
+        }
+
+        // 执行转移
+        const transferResult = await transferAppOwnership(appId, targetUserId)
+        if (!transferResult.status || !transferResult.data)
+            return structuredReturn(
+                false,
+                transferResult.code || 500,
+                transferResult.message || 'Failed to transfer app ownership'
+            )
+
+        return structuredReturn(true, 200, 'App ownership transferred successfully')
+    } catch (error) {
+        return serviceErrorHandler(error, 'processor/app', 'Error processing app transfer')
     }
 }
