@@ -92,16 +92,21 @@ export const syncPlayerNameWithMinecraft = async (
     const syncingKey = `user:${userId}:player_name:syncing`
 
     const syncingLockToken = randomUUID()
+    let rateLimitKeyToCleanup: string | undefined
+    let rateLimitTokenToCleanup: string | undefined
+    let syncSucceeded = false
+    let lockAcquired = false
     try {
         // 防止重复请求导致的并发问题，NX 保证只有一个请求能拿到锁
         // lockOperation 成功（status=true）= 拿到锁，继续执行；失败 = 被占用，返回
-        const lockAcquired = await lockOperation(
+        const lockResult = await lockOperation(
             syncingKey,
             syncingLockToken,
             60 * 60,
             'Player name sync is already in progress. Please wait.'
         )
-        if (!lockAcquired.status) return lockAcquired
+        if (!lockResult.status) return lockResult
+        lockAcquired = true
 
         // 自动同步：7天内只执行一次
         if (autoSync) {
@@ -113,6 +118,8 @@ export const syncPlayerNameWithMinecraft = async (
                 'Auto sync skipped, already synced recently.'
             )
             if (!isAutoSynced.status) return structuredReturn(true, 200, 'Auto sync skipped, already synced recently.')
+            rateLimitKeyToCleanup = autoSyncedKey
+            rateLimitTokenToCleanup = autoSyncLockToken
         }
 
         // 手动同步：24小时内只能同步一次，除非强制同步
@@ -127,7 +134,11 @@ export const syncPlayerNameWithMinecraft = async (
                     details: { userId, errorReason: 'Too many sync attempts' },
                     userId
                 })
-                return structuredReturn(true, 429, 'You can only sync once every 24 hours. Please try again tomorrow.')
+                return structuredReturn(false, 429, 'You can only sync once every 24 hours. Please try again tomorrow.')
+            }
+            if (isSynced.status) {
+                rateLimitKeyToCleanup = syncedKey
+                rateLimitTokenToCleanup = syncedLockToken
             }
         }
 
@@ -148,8 +159,8 @@ export const syncPlayerNameWithMinecraft = async (
         const fixResult = await fixPlayerNameDuplicate(checkDiffResult.data.pendingToUpdate)
         if (!fixResult.status) return fixResult
 
-        if (!forceSync) await cache.insertCache(syncedKey, true, 24 * 60 * 60, true)
-        if (autoSync) await cache.insertCache(autoSyncedKey, true, 7 * 24 * 60 * 60, true)
+        syncSucceeded = true
+        // 限流 key 由 lockOperation 原子设置，成功后保留自然过期即可，无需额外 insertCache
 
         // 审计操作 user.profile.player.syncManually
         AuditService.recordAudit({
@@ -170,7 +181,12 @@ export const syncPlayerNameWithMinecraft = async (
         })
         return serviceErrorHandler(err, 'service/player', 'Error syncing player name with Minecraft')
     } finally {
-        await unlockOperation(syncingKey, syncingLockToken)
+        if (lockAcquired) await unlockOperation(syncingKey, syncingLockToken)
+
+        // 同步失败时释放限流 key，允许用户重试
+        if (!syncSucceeded && rateLimitKeyToCleanup && rateLimitTokenToCleanup) {
+            await unlockOperation(rateLimitKeyToCleanup, rateLimitTokenToCleanup)
+        }
     }
 }
 
@@ -358,7 +374,6 @@ export const syncPlayerGroupFromServer = async (playerUUID: string) => {
                 cachedGroup as PlayerRole
             )
         }
-        useLock = true
         lockTokenSync = randomUUID()
         const lockResult = await lockOperation(
             lockKey,
@@ -367,6 +382,7 @@ export const syncPlayerGroupFromServer = async (playerUUID: string) => {
             'Player data sync is already in progress. Please wait.'
         )
         if (!lockResult.status) return lockResult
+        useLock = true
 
         const findPlayerResult = await readPlayer('uuid', playerUUID)
         if (!findPlayerResult.status || !findPlayerResult.data)
