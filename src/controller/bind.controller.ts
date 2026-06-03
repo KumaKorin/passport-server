@@ -15,14 +15,16 @@ export const playerBindHandler = async (req: FastifyRequest<{ Body: BindPlayerRe
 
         const bindResult = await processProfileBind(processPayload, req.bind.data)
 
-        if (!bindResult.status) {
-            const code = bindResult.code
-            const responseCode = code >= 400 && code < 600 ? 400 : 500
-
+        if (!bindResult.status)
             return reply
-                .status(responseCode)
-                .send(structuredResponse(false, responseCode, bindResult.message || 'message.bind.player_bind_failed'))
-        }
+                .status(bindResult.code || 500)
+                .send(
+                    structuredResponse(
+                        false,
+                        bindResult.code || 500,
+                        bindResult.message || 'message.bind.player_bind_failed'
+                    )
+                )
 
         if (
             processPayload.type === 'existing' &&
