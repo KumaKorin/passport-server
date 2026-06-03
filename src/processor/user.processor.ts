@@ -133,7 +133,7 @@ export const processUserUpdate = async (
 
         if (patch.email) {
             const checkUniqueResult = await isDataUnique(patch.email)
-            if (!checkUniqueResult.status && checkUniqueResult.data?.isUnique === false) {
+            if (!checkUniqueResult.status || checkUniqueResult.data?.isUnique === false) {
                 return structuredReturn(false, checkUniqueResult.code, checkUniqueResult.message)
             }
         }
