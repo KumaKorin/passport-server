@@ -216,6 +216,15 @@ export const transferAppOwnership = async (appId: string, newOwnerUserId: string
             return structuredReturn(false, 500, 'Failed to transfer app ownership')
         }
 
+        AuditService.recordAudit({
+            action: 'user.app.transferOwnership',
+            details: {
+                appId,
+                fromUserId: appResult.data.createdByUserId || 'unknown',
+                toUserId: newOwnerUserId
+            },
+            userId: appResult.data.createdByUserId || undefined
+        })
         return structuredReturn(true, 200, 'App ownership transferred successfully')
     } catch (error) {
         return serviceErrorHandler(error, 'service/apps', 'Error transferring app ownership')

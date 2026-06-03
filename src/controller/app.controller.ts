@@ -88,7 +88,11 @@ export const RedeemAppTicketHandler = async (
         const processResult = await processAppTicketRedemption(ticket, id)
 
         if (!processResult.status || !processResult.data)
-            return reply.status(500).send(structuredResponse(false, 500, 'Error redeeming app ticket'))
+            return reply
+                .status(processResult.code)
+                .send(
+                    structuredResponse(false, processResult.code, processResult.message || 'Error redeeming app ticket')
+                )
 
         return reply
             .status(200)
@@ -313,7 +317,7 @@ export const appTransferHandler = async (
     if (!appId) return reply.status(400).send(structuredResponse(false, 400, 'App ID is required'))
 
     const { target } = req.body
-    if (!target) return reply.status(400).send(structuredResponse(false, 400, 'Target email is required'))
+    if (!target) return reply.status(400).send(structuredResponse(false, 400, 'Target identifier is required'))
 
     try {
         const transferResult = await processAppTransfer(sessionData, appId, target)

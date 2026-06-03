@@ -56,7 +56,10 @@ export const processAppTicketInitialization = async (appId: string, redirectUrl:
 
         const redirectTo = PASSPORT_AUTHORIZE_URL.replace('{ticket}', ticketCreateResult.data)
 
-        logger.info('processor/app', 'App ticket initialized successfully', { appId, ticket: ticketCreateResult.data })
+        logger.info('processor/app', 'App ticket initialized successfully', {
+            appId,
+            ticket: '[REDACTED]'
+        })
 
         return structuredReturn(true, 200, 'Ticket initialized successfully', {
             ticket: ticketCreateResult.data,
