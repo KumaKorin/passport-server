@@ -90,6 +90,7 @@ interface CommonAuditActionTypes {
                 success: Detail<{ profileId: string; changes: RecordChange }>
                 failed: Detail<{ profileId: string; errorReason: string }>
             }
+            transferPrimary: Detail<{ fromProfileId: string; toProfileId: string; userId: string }>
 
             player: {
                 syncManually: {
@@ -113,10 +114,8 @@ interface CommonAuditActionTypes {
                 success: Detail<{ appId: string; changes: RecordChange }>
                 failed: Detail<{ appId: string; errorReason: string }>
             }
-            transferOwnership: {
-                success: Detail<{ appId: string; newOwnerUserId: string }>
-                failed: Detail<{ appId: string; targetUserId: string; errorReason: string }>
-            }
+            transferOwnership: Detail<{ appId: string; fromUserId: string; toUserId: string }>
+
             rotateSecret: {
                 success: Detail<{ appId: string }>
                 failed: Detail<{ appId: string; errorReason: string }>

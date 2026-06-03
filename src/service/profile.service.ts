@@ -210,6 +210,16 @@ export const transferPrimaryProfile = async (userId: string, pendingToSetPrimary
                 throw new Error(setPrimaryResult.message || 'Failed to set new primary profile')
         })
 
+        AuditService.recordAudit({
+            action: 'user.profile.transferPrimary',
+            details: {
+                userId,
+                fromProfileId: currentPrimary?.id || 'none',
+                toProfileId: pendingToSetPrimaryProfileId
+            },
+            userId
+        })
+
         return structuredReturn(true, 200, 'Primary profile transferred successfully')
     } catch (err) {
         return serviceErrorHandler(err, 'service/profile', 'Error transferring primary profile')
@@ -278,6 +288,7 @@ export const findPrimaryProfileByUser = async (userId: string) => {
 
 type CheckProfileHasPlayerParams = { profileData: Profile } | { profileArray: Profile[] }
 export const checkProfileHasPlayer = async (props: CheckProfileHasPlayerParams) => {
+    let isError = false
     const profiles = 'profileArray' in props ? props.profileArray : [props.profileData]
 
     for (const profile of profiles) {
@@ -292,8 +303,14 @@ export const checkProfileHasPlayer = async (props: CheckProfileHasPlayerParams) 
                 },
                 profileId: profile.id
             })
+            isError = true
         }
     }
+
+    if (isError)
+        logger.critical('service/profile', 'Data inconsistency: profile found without associated playerId', {
+            profiles: profiles.map((p) => p.id)
+        })
 }
 
 export const findProfileListByUser = async (userId: string) => {

@@ -160,7 +160,7 @@ export const selectProfileHandler = async (
     req: FastifyRequest<{ Body?: ProfileSelectRequest }>,
     reply: FastifyReply
 ) => {
-    logger.debug('controller/auth', 'Select profile handler triggered', { url: req.url, method: req.method })
+    logger.debug('controller/profile', 'Select profile handler triggered', { url: req.url, method: req.method })
 
     const { ticket, profile_id } = req.body || {}
 
@@ -205,7 +205,10 @@ export const selectProfileFetchListHandler = async (
     req: FastifyRequest<{ Querystring: ProfileSelectFetchListRequest }>,
     reply: FastifyReply
 ) => {
-    logger.debug('controller/auth', 'Select profile fetch list handler triggered', { url: req.url, method: req.method })
+    logger.debug('controller/profile', 'Select profile fetch list handler triggered', {
+        url: req.url,
+        method: req.method
+    })
 
     const { session } = req
     if (!session || !session.data) return reply.status(401).send(structuredResponse(false, 401, 'Unauthorized Request'))
@@ -219,6 +222,11 @@ export const selectProfileFetchListHandler = async (
 
         return reply.send(structuredResponse(true, 200, 'Profile list fetched successfully', processResult.data))
     } catch (error) {
-        return controllerErrorHandler(error, 'controller/auth', 'Error processing profile selection list fetch', reply)
+        return controllerErrorHandler(
+            error,
+            'controller/profile',
+            'Error processing profile selection list fetch',
+            reply
+        )
     }
 }
