@@ -214,7 +214,7 @@ export const transferPrimaryProfile = async (userId: string, pendingToSetPrimary
             action: 'user.profile.transferPrimary',
             details: {
                 userId,
-                fromProfileId: currentPrimary!.id,
+                fromProfileId: currentPrimary?.id || 'none',
                 toProfileId: pendingToSetPrimaryProfileId
             },
             userId

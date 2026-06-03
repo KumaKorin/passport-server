@@ -215,15 +215,15 @@ export const userFindPasswdHandler = async (
     try {
         const processResult = await processUserFindPasswd(identifier, value, newPasswd, OTP)
 
+        // 故意返回 200 状态码，避免暴露用户是否存在的信息
         if (processResult.code === 404)
             return reply.status(200).send(
-                structuredResponse(false, 200, 'OTP sent successfully. Please check your email.', {
+                structuredResponse(true, 200, 'OTP sent successfully. Please check your email.', {
                     sentOTP: true
                 })
             )
 
         if (!processResult.status || !processResult.data)
-            // 故意返回 200 状态码，避免暴露用户是否存在的信息
             return reply
                 .status(processResult.code || 500)
                 .send(
