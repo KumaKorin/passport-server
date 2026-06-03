@@ -11,7 +11,7 @@ import { logger } from '@util/logger.util'
 
 export const processProfileAuthorizeApp = async (ticket: string, profileId: string, sessionData: SessionData) => {
     logger.debug('processor/profile', 'Processing profile app authorization', {
-        ticket,
+        ticket: '[REDACTED]',
         profileId,
         userId: sessionData.userId
     })
