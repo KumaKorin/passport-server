@@ -50,14 +50,15 @@ Controller (路由处理) → Processor (业务编排) → Service (领域逻辑
 
 ### 1. 认证模块 (`/auth`)
 
-| 方法   | 路径                         | 说明                                          | 认证       |
-| ------ | ---------------------------- | --------------------------------------------- | ---------- |
-| `POST` | `/api/v1/auth/register`      | 用户注册（支持 OTP 邮箱验证）                 | ❌         |
-| `POST` | `/api/v1/auth/login`         | 用户登录（邮箱或用户名 + 密码）               | ❌         |
-| `POST` | `/api/v1/auth/logout`        | 用户登出（支持 `{ all: true }` 登出所有设备） | ✅ Session |
-| `GET`  | `/api/v1/auth/logout`        | 用户登出（GET 方式）                          | ✅ Session |
-| `GET`  | `/api/v1/auth/check`         | 检查当前是否已登录                            | ✅ Session |
-| `POST` | `/api/v1/auth/find-password` | 找回密码（通过邮箱发送 OTP 重置）             | ❌         |
+| 方法   | 路径                           | 说明                                          | 认证       |
+| ------ | ------------------------------ | --------------------------------------------- | ---------- |
+| `POST` | `/api/v1/auth/register`        | 用户注册（支持 OTP 邮箱验证）                 | ❌         |
+| `POST` | `/api/v1/auth/login`           | 用户登录（邮箱或用户名 + 密码）               | ❌         |
+| `POST` | `/api/v1/auth/logout`          | 用户登出（支持 `{ all: true }` 登出所有设备） | ✅ Session |
+| `GET`  | `/api/v1/auth/logout`          | 用户登出（GET 方式）                          | ✅ Session |
+| `GET`  | `/api/v1/auth/check`           | 检查当前是否已登录                            | ✅ Session |
+| `POST` | `/api/v1/auth/find-password`   | 找回密码（通过邮箱发送 OTP 重置）             | ❌         |
+| `POST` | `/api/v1/auth/session/elevate` | Session 提升（用于敏感操作）                  | ✅ Session |
 
 ### 2. 用户模块 (`/user`)
 
@@ -79,16 +80,19 @@ Controller (路由处理) → Processor (业务编排) → Service (领域逻辑
 
 ### 4. 应用管理与 Ticket 模块 (`/app`)
 
-| 方法   | 路径                                 | 说明                               | 认证                |
-| ------ | ------------------------------------ | ---------------------------------- | ------------------- |
-| `POST` | `/api/v1/app/create`                 | 创建新应用                         | ✅ Session          |
-| `GET`  | `/api/v1/app/list`                   | 获取当前用户的应用列表             | ✅ Session          |
-| `GET`  | `/api/v1/app/read-ticket`            | 通过 Ticket 获取关联的 App 信息    | ✅ Session          |
-| `POST` | `/api/v1/app/ticket/generate`        | 生成 App Ticket（需 App 身份认证） | ✅ App              |
-| `POST` | `/api/v1/app/ticket/redeem`          | 兑换 App Ticket（需 App 身份认证） | ✅ App              |
-| `GET`  | `/api/v1/app/introspect/redeem`      | 验证 Introspect Token 有效性       | ✅ App + Introspect |
-| `GET`  | `/api/v1/app/introspect/rotate`      | 轮换 Introspect Token              | ✅ App + Introspect |
-| `GET`  | `/api/v1/app/pairwise/resolve-email` | 通过 Pairwise ID 解析真实邮箱      | ✅ App              |
+| 方法    | 路径                                 | 说明                               | 认证                |
+| ------- | ------------------------------------ | ---------------------------------- | ------------------- |
+| `POST`  | `/api/v1/app/create`                 | 创建新应用                         | ✅ Session          |
+| `GET`   | `/api/v1/app/list`                   | 获取当前用户的应用列表             | ✅ Session          |
+| `GET`   | `/api/v1/app/read-ticket`            | 通过 Ticket 获取关联的 App 信息    | ✅ Session          |
+| `POST`  | `/api/v1/app/ticket/generate`        | 生成 App Ticket（需 App 身份认证） | ✅ App              |
+| `POST`  | `/api/v1/app/ticket/redeem`          | 兑换 App Ticket（需 App 身份认证） | ✅ App              |
+| `GET`   | `/api/v1/app/introspect/redeem`      | 验证 Introspect Token 有效性       | ✅ App + Introspect |
+| `GET`   | `/api/v1/app/introspect/rotate`      | 轮换 Introspect Token              | ✅ App + Introspect |
+| `GET`   | `/api/v1/app/pairwise/resolve-email` | 通过 Pairwise ID 解析真实邮箱      | ✅ App              |
+| `PATCH` | `/api/v1/app/:appId/edit`            | 编辑应用信息                       | ✅ Session          |
+| `POST`  | `/api/v1/app/:appId/transfer`        | 转移应用所有权                     | ✅ Session          |
+| `POST`  | `/api/v1/app/:appId/rotate-secret`   | 轮换应用密钥                       | ✅ Session          |
 
 ### 5. 玩家绑定模块 (`/bind`)
 
@@ -117,13 +121,16 @@ Controller (路由处理) → Processor (业务编排) → Service (领域逻辑
 
 - **Body**: `{ data: { email, password, username? }, OTP? }`
 - **流程**:
-    1. 首次请求：校验邮箱/密码格式 → 发送 OTP 验证邮件 → 返回 `{ sentOTP: true }`
+    1. 首次请求：校验邮箱/密码格式 → 发送 OTP 验证邮件 → 返回 `{ sent_otp: true }`
     2. 带 OTP 请求：创建用户 → 自动登录 → 设置 Session Cookie → 返回用户信息
+- **返回**:
+    - OTP 已发送: `{ sent_otp: true }`
+    - 注册成功: `{ user_id, username, email }`
 
 ### Auth — 登录 `/api/v1/auth/login`
 
 - **Body**: `{ identifier, password }`（identifier 为邮箱或用户名）
-- **返回**: 设置 `passport-session` Cookie，返回过期时间
+- **返回**: 设置 `passport-session` Cookie，返回 `{ expired_at }`
 
 ### Auth — 登出 `/api/v1/auth/logout`
 
@@ -136,11 +143,14 @@ Controller (路由处理) → Processor (业务编排) → Service (领域逻辑
 - **Body**: `{ identifier, value, newPasswd, OTP? }`
     - `identifier`: `'email'` 或 `'username'`，指定 `value` 的类型
 - **流程**: 发送 OTP → 验证后重置密码
+- **返回**:
+    - OTP 已发送: `{ sent_otp: true }`
+    - 密码已重置: `{ updated: true }`
 
 ### Auth — 检查登录状态 `/api/v1/auth/check`
 
 - **认证**: Session（可选）
-- **返回**: `{ isLogin: true/false }`
+- **返回**: `{ is_login: true/false }`
 
 ### User — 获取当前用户 `/api/v1/user/me`
 
@@ -153,6 +163,9 @@ Controller (路由处理) → Processor (业务编排) → Service (领域逻辑
 
 - **Body**: `{ updates: { email?, password?, display_name? }, credentials }`
 - 每次只能更新一个字段，敏感字段变更需 OTP 验证
+- **返回**:
+    - OTP 已发送: `{ sent_otp: true }`
+    - 更新成功: `{ updated: true }`
 
 ### Profile — 选择 Profile `/api/v1/profile/select`
 
@@ -172,7 +185,7 @@ Controller (路由处理) → Processor (业务编排) → Service (领域逻辑
     - `iconURL`: 可选，有效的 URL
 - **认证**: Session（需 Primary Session）
 - **限制**: `MEMBER` 角色不可创建，每个用户最多 5 个应用
-- **返回**: 创建的 App 信息（含 `appId` 和 `secret`），HTTP 201
+- **返回**: `{ app_id, secret }`，HTTP 201
 
 ### App — 应用列表 `/api/v1/app/list`
 
@@ -203,13 +216,13 @@ Controller (路由处理) → Processor (业务编排) → Service (领域逻辑
 
 - **Header**: `x-miaomc-introspect: <introspect_token>`
 - **认证**: App Hook + Introspect Hook
-- **返回**: `{ introspectData }`（包含 profileId、appId、expiredAt 等，内部应用还会返回 `internalData`）
+- **返回**: `{ introspect_data, required_data }`（introspect_data 包含 profile_id、app_id、expired_at 等，required_data 基于应用 scope 返回）
 
 ### App — Introspect 轮换 `/api/v1/app/introspect/rotate`
 
 - **Header**: `x-miaomc-introspect: <introspect_token>`
 - **认证**: App Hook + Introspect Hook
-- **返回**: 新的 Introspect Token 数据（token 与 tokenData）
+- **返回**: `{ introspect_token }`（新的 Introspect Token）
 
 ### App — Pairwise 邮箱解析 `/api/v1/app/pairwise/resolve-email`
 
@@ -217,6 +230,26 @@ Controller (路由处理) → Processor (业务编排) → Service (领域逻辑
 - **认证**: App Hook（HMAC-SHA256 签名验证）
 - **返回**: `{ email }`（解析后的真实邮箱地址）
 - **注意**: 只能解析本 App 关联的 Pairwise 标识
+
+### App — 编辑应用 `/api/v1/app/:appId/edit`
+
+- **Body**: `{ app_patch: { name?, description?, icon_url?, app_url? } }`
+- **认证**: ✅ Session
+- **限制**: 只能编辑自己拥有的应用
+- **返回**: 更新后的应用信息
+
+### App — 转移应用 `/api/v1/app/:appId/transfer`
+
+- **Body**: `{ target: { type: 'email' | 'user_id', value: string } }`
+- **认证**: ✅ Session
+- **限制**: 只能转移自己拥有的应用
+- **返回**: 转移结果
+
+### App — 轮换密钥 `/api/v1/app/:appId/rotate-secret`
+
+- **认证**: ✅ Session
+- **限制**: 只能轮换自己拥有的应用密钥
+- **返回**: `{ secret }`（新的应用密钥）
 
 ### Verifier — 验证 `/api/v1/verifier`
 
@@ -250,6 +283,8 @@ Controller (路由处理) → Processor (业务编排) → Service (领域逻辑
     }
     ```
 - **返回**: 绑定结果，已有账号绑定时会设置 `passport-session` Cookie
+    - 新账号绑定: `{ user: { id, email, username, global_role, created_at, updated_at, last_login_at }, profile: { id, status, user_id, player_id, is_primary, created_at } }`
+    - 已有账号绑定: `{ profile: { id, status, user_id, player_id, is_primary, created_at } }`
 
 ### Challenge — 获取挑战 `/api/v1/challenge` (GET)
 
@@ -265,7 +300,7 @@ Controller (路由处理) → Processor (业务编排) → Service (领域逻辑
     3. 设置 `passport-challenge-ticket` Cookie（60 秒有效期）
 - **返回**:
     - 无需挑战: `{ required: false }`
-    - 需要挑战: `{ required: true, requirement: { difficulty, expires_at } }`
+    - 需要挑战: `{ required: true, requirement: { challenge_ticket, difficulty, expires_at } }`
 
 ### Challenge — 提交答案 `/api/v1/challenge` (POST)
 
@@ -279,6 +314,13 @@ Controller (路由处理) → Processor (业务编排) → Service (领域逻辑
     5. 清除已消费的 `passport-challenge-ticket` Cookie
 - **返回**: `{ verified: true, expired_at }`
 - **风控**: 失败次数过多触发 `PassportGuard` 计数，可能被限流（429）或要求更高难度挑战
+
+### Auth — Session 提升 `/api/v1/auth/session/elevate`
+
+- **Body**: `{ password: string }`
+- **认证**: ✅ Session
+- **说明**: 将当前 Session 提升为 elevated 权限（用于敏感操作）
+- **返回**: `{ elevated: true }`
 
 ### Challenge Hook — 自动质询
 
