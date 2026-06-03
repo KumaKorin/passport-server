@@ -9,7 +9,7 @@ import { verifierDecryptor } from '@service/verifier.service'
 import { structuredReturn } from '@util/common.util'
 import { appConfig } from '@util/getConfig.util'
 import { logger } from '@util/logger.util'
-import crypto from 'crypto'
+import crypto, { timingSafeEqual } from 'crypto'
 
 const appSalt = appConfig('VERIFIER_SALT', 'string')
 
@@ -71,7 +71,8 @@ export const processVerifierVerifyData = async (rawBase64: string, hash: string)
         const structuredData = plainRaw + verifierToken + appSalt
         const calculatedHash = crypto.createHash('sha256').update(structuredData).digest('hex')
 
-        if (calculatedHash !== hash) {
+        const isHashMatch = timingSafeEqual(Buffer.from(calculatedHash), Buffer.from(hash))
+        if (!isHashMatch) {
             logger.debug('service/verifier', `Hash mismatch: calculated ${calculatedHash}, provided ${hash}`, {
                 structuredData
             })
