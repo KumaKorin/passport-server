@@ -51,6 +51,18 @@ describe('passwd.service', () => {
             )
         })
 
+        it('rejects passwords with spaces', async () => {
+            const result = await passwdService.checkPasswd('Valid @123')
+
+            expect(result).toEqual(
+                structuredReturn(
+                    false,
+                    400,
+                    'Invalid password characters \nOnly support letters, numbers and !@#$%^&*()_+-.='
+                )
+            )
+        })
+
         it('rejects weak passwords', async () => {
             const result = await passwdService.checkPasswd('onlylower')
 
