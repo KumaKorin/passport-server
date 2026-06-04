@@ -1,5 +1,5 @@
 import { processProfileBind } from '@processor/bind.processor'
-import { BindPlayerRequest, bindPlayerRequestSchema } from '@schema/bind.schema'
+import { BindPlayerRequest } from '@schema/bind.schema'
 import { omitDeepKeys, structuredResponse } from '@util/common.util'
 import { setSecureCookie, SetSecureCookieConfig } from '@util/cookie.util'
 import { logger } from '@util/logger.util'
@@ -11,9 +11,7 @@ export const playerBindHandler = async (req: FastifyRequest<{ Body: BindPlayerRe
         return reply.status(400).send(structuredResponse(false, 400, 'message.bind.token_missing'))
 
     try {
-        const processPayload = bindPlayerRequestSchema.parse(req.body)
-
-        const bindResult = await processProfileBind(processPayload, req.bind.data)
+        const bindResult = await processProfileBind(req.body, req.bind.data)
 
         if (!bindResult.status)
             return reply
@@ -27,7 +25,7 @@ export const playerBindHandler = async (req: FastifyRequest<{ Body: BindPlayerRe
                 )
 
         if (
-            processPayload.type === 'existing' &&
+            req.body.type === 'existing' &&
             bindResult.data &&
             'session' in bindResult.data &&
             bindResult.data.session?.token

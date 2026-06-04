@@ -2,9 +2,10 @@ import { Player } from '@generated/prisma/browser'
 import { Profile, User } from '@generated/prisma/client'
 import { verifyPasswd } from '@service/auth.service'
 import { isEmailCanSend, sendOTPEmail, verifyOTP } from '@service/mailer.service'
+import { PassportGuard } from '@service/passportguard.service'
 import { checkPasswd } from '@service/passwd.service'
 import { findPrimaryProfileByUser, findProfileListByUser } from '@service/profile.service'
-import { SessionData } from '@service/session.service'
+import { revokeAllSessionsForUser, SessionData } from '@service/session.service'
 import { editUser, findUser, isDataUnique } from '@service/user.service'
 import { omitDeepKeys, structuredReturn } from '@util/common.util'
 import { serviceErrorHandler } from '@util/errorHandler'
@@ -138,34 +139,42 @@ export const processUserUpdate = async (
             }
         }
 
-        let needCredential = { password: false, OTP: false }
-        if (patch.password) needCredential.password = true
-        if (patch.email) needCredential.OTP = true
-
         const findUserResult = await findUser('id', userId)
         if (!findUserResult.status || !findUserResult.data)
             return structuredReturn(false, findUserResult.code || 404, findUserResult.message || 'User not found')
-        const userData = findUserResult.data
 
-        if (needCredential.OTP) {
-            const userEmail = userData.email
+        // 修改邮箱流程：验证密码 -> 发送OTP到新邮箱 -> 验证OTP -> 修改成功
+        if (patch.email) {
+            // Step 1: 验证当前密码
+            if (!credentials?.password)
+                return structuredReturn(false, 400, 'Current password is required to change email')
 
+            const verifyPasswdResult = await verifyPasswd('id', userId, credentials.password)
+            if (!verifyPasswdResult.status || !verifyPasswdResult.data?.compare) {
+                PassportGuard.count('user.login.failed')
+                return structuredReturn(false, verifyPasswdResult.code || 400, 'Invalid password credential')
+            }
+
+            // Step 2: 如果没有OTP，发送OTP到新邮箱
             if (!credentials?.OTP) {
-                const checkIfCanSendResult = await isEmailCanSend(userEmail, 'user.changeEmail.OTP')
+                const checkIfCanSendResult = await isEmailCanSend(patch.email, 'user.changeEmail.OTP')
                 if (!checkIfCanSendResult.status)
                     return structuredReturn(false, checkIfCanSendResult.code, checkIfCanSendResult.message)
 
-                const sendResult = await sendOTPEmail(userEmail, 'user.changeEmail.OTP', 10, 6)
-
+                const sendResult = await sendOTPEmail(patch.email, 'user.changeEmail.OTP', 10, 6)
                 if (!sendResult.status) return structuredReturn(false, sendResult.code, sendResult.message)
-                return structuredReturn(true, 200, 'OTP sent successfully. Please check your email.', { sentOTP: true })
+                return structuredReturn(true, 200, 'OTP sent successfully. Please check your new email.', {
+                    sentOTP: true
+                })
             }
 
-            const verifyResult = await verifyOTP(userData.email, 'user.changeEmail.OTP', credentials.OTP)
+            // Step 3: 验证OTP（验证发送到新邮箱的OTP）
+            const verifyResult = await verifyOTP(patch.email, 'user.changeEmail.OTP', credentials.OTP)
             if (!verifyResult.status) return structuredReturn(false, verifyResult.code, verifyResult.message)
         }
 
-        if (needCredential.password) {
+        // 修改密码流程：验证当前密码 -> 修改密码
+        if (patch.password) {
             if (!credentials?.password)
                 return structuredReturn(false, 400, 'Current password is required to change password')
 
@@ -178,6 +187,9 @@ export const processUserUpdate = async (
         const updateResult = await editUser(userId, patch)
         if (!updateResult.status || !updateResult.data)
             return structuredReturn(false, updateResult.code || 500, updateResult.message || 'Failed to update user')
+
+        // 如果修改了密码，强制撤销该用户的所有其他会话（包括当前会话），要求重新登录以使用新密码
+        if (patch.password) await revokeAllSessionsForUser(userId)
 
         return structuredReturn(true, 200, 'User updated successfully', { updated: true })
     } catch (error) {

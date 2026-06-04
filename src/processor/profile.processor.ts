@@ -120,12 +120,10 @@ export const processProfileSelectFetchList = async (sessionData: SessionData, ti
             })
         }
 
-        return structuredReturn(
-            true,
-            200,
-            'Primary session - returning all profiles with authorization status',
-            finalData
-        )
+        return structuredReturn(true, 200, 'Primary session - returning all profiles with authorization status', {
+            is_primary: true,
+            profiles: finalData
+        })
     } catch (error) {
         return serviceErrorHandler(error, 'processor/profile', 'Error processing profile select - fetch list')
     }

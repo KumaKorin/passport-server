@@ -28,6 +28,7 @@ import { findTicket } from '@service/ticket.service'
 import { structuredResponse } from '@util/common.util'
 import { controllerErrorHandler } from '@util/errorHandler'
 import { logger } from '@util/logger.util'
+import { AppScopes, verifyAppScopes } from '@util/scope.util'
 import { FastifyReply, FastifyRequest } from 'fastify'
 
 export const InitializeAppTicketHandler = async (
@@ -144,11 +145,18 @@ export const createAppHandler = async (req: FastifyRequest<{ Body: AppCreateRequ
     if (!req.body.name || !req.body.url || !req.body.description)
         return reply.status(400).send(structuredResponse(false, 400, 'Name, URL and Description are required'))
 
+    const verifyScopesResult = await verifyAppScopes(req.body.scopes as AppScopes[])
+    if (!verifyScopesResult) return reply.status(400).send(structuredResponse(false, 400, 'Invalid scopes provided'))
+
+    const appScopes = (req.body.scopes as AppScopes[]) || []
+
     const appData = {
         name: req.body.name.trim(),
         description: req.body.description.trim() ?? '',
         url: req.body.url.trim(),
-        iconURL: req.body.iconURL?.trim()
+        iconURL: req.body.iconURL?.trim(),
+        pairwise: req.body.pairwise ?? false,
+        scopes: appScopes
     } satisfies CreateAppParams
 
     try {

@@ -370,7 +370,7 @@ export const processUserFindPasswd = async (
         // 密码已更改，撤销该用户所有已有 Session 和 Introspect，防止旧凭据继续有效
         await revokeAllSessionsForUser(userData.id)
 
-        return structuredReturn(true, 200, 'Password reset successfully', { passwordUpdated: true })
+        return structuredReturn(true, 200, 'Password reset successfully')
     } catch (error) {
         return serviceErrorHandler(error, 'processor/auth', 'Error processing user find password')
     }

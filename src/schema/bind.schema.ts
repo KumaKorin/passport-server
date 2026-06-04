@@ -27,12 +27,3 @@ export const bindPlayerRequestSchema = z.discriminatedUnion('type', [
 ])
 
 export type BindPlayerRequest = z.infer<typeof bindPlayerRequestSchema>
-
-export type BindPlayerArgs = BindPlayerRequest['args']
-export type BindPlayerInfo = BindPlayerRequest['player']
-
-export const bindPlayerContextSchema = z.object({
-    bindToken: z.string()
-})
-
-export type BindPlayerContext = z.infer<typeof bindPlayerContextSchema>

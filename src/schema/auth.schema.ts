@@ -6,7 +6,7 @@ export const authRegistrationRequestSchema = z.object({
         email: z.email().max(64).trim(),
         password: z.string().max(128).regex(/^\S+$/, 'Password must not contain spaces')
     }),
-    OTP: z.string().length(16).optional()
+    OTP: z.string().max(16).optional()
 })
 
 export type AuthRegistrationRequest = z.infer<typeof authRegistrationRequestSchema>
@@ -29,7 +29,7 @@ export const authFindPasswordRequestSchema = z.object({
     identifier: z.enum(['email', 'username']),
     value: z.string().max(64).trim(),
     newPasswd: z.string().max(128).regex(/^\S+$/, 'Password must not contain spaces'),
-    OTP: z.string().length(16).optional()
+    OTP: z.string().max(16).optional()
 })
 
 export type AuthFindPasswordRequest = z.infer<typeof authFindPasswordRequestSchema>

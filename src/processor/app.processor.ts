@@ -264,7 +264,8 @@ export const processAppCreate = async (sessionData: SessionData, appData: Create
         if (!createAppResult.status || !createAppResult.data)
             return structuredReturn(false, createAppResult.code, createAppResult.message)
 
-        return structuredReturn(true, 200, 'App created successfully', { app: createAppResult.data })
+        const { appId, secret } = createAppResult.data
+        return structuredReturn(true, 200, 'App created successfully', { appId, secret })
     } catch (error) {
         return serviceErrorHandler(error, 'processor/app', 'Error processing app creation')
     }

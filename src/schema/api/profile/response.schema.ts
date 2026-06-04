@@ -16,7 +16,7 @@ const profileItemSchema = z.object({
         .object({
             id: z.string(),
             player_name: z.string(),
-            player_uuid: z.string(),
+            uuid: z.string(),
             role: z.string(),
             created_at: z.date()
         })
@@ -93,6 +93,6 @@ export const profileAuthorizeResponseSchema = z
     .object({
         redirect_url: z.string().optional()
     })
-    .optional()
+    .nullable()
 
 export type ProfileAuthorizeResponse = z.infer<typeof profileAuthorizeResponseSchema>

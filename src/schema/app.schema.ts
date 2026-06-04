@@ -12,17 +12,6 @@ export const appRedeemTicketRequestSchema = z.object({
 
 export type AppRedeemTicketRequest = z.infer<typeof appRedeemTicketRequestSchema>
 
-export const appIntrospectExchangeRequestSchema = z.object({
-    session_token: z.string(),
-    client_name: z.string(),
-    client_redirect: z.url(),
-    profile_id: z.string().optional(),
-
-    need_ticket: z.boolean().default(false)
-})
-
-export type AppIntrospectExchangeRequest = z.infer<typeof appIntrospectExchangeRequestSchema>
-
 export const appCreateRequestSchema = z.object({
     name: z.string().min(1).max(100),
     description: z.string().min(1).max(500),
@@ -36,7 +25,7 @@ export const appCreateRequestSchema = z.object({
 export type AppCreateRequest = z.infer<typeof appCreateRequestSchema>
 
 export const appReadTicketQuerySchema = z.object({
-    ticket: z.string()
+    ticket: z.string().max(256)
 })
 
 export type AppReadTicketQuery = z.infer<typeof appReadTicketQuerySchema>

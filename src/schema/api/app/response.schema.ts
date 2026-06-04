@@ -6,16 +6,11 @@ import z from 'zod'
 
 const appInfoSchema = z.object({
     id: z.string(),
-    status: z.string(),
     name: z.string(),
     description: z.string().nullable(),
     app_icon: z.string().nullable(),
     app_url: z.string().nullable(),
-    scopes: z.array(z.string()),
-    options: z.record(z.string(), z.unknown()),
-    created_at: z.date(),
-    updated_at: z.date(),
-    created_by_user_id: z.string().nullable()
+    scopes: z.array(z.string())
 })
 
 export const appReadTicketResponseSchema = z.object({
@@ -52,6 +47,8 @@ const appItemSchema = z.object({
     updated_at: z.date(),
     created_by_user_id: z.string().nullable()
 })
+
+export type AppItem = z.infer<typeof appItemSchema>
 
 export const appListResponseSchema = z.object({
     apps: z.array(appItemSchema)
@@ -101,19 +98,19 @@ export const appIntrospectRedeemResponseSchema = z.object({
         pairwised: z.boolean(),
         profile_name: z.string(),
         profile_role: z.string(),
-        masked_email: z.string().optional(),
         created_at: z.number(),
         expired_at: z.number(),
         is_rotate: z.boolean(),
         rotated_at: z.number().nullable(),
         need_rotate: z.boolean()
-    })
+    }),
+    required_data: z.record(z.string(), z.unknown())
 })
 
 export type AppIntrospectRedeemResponse = z.infer<typeof appIntrospectRedeemResponseSchema>
 
 // ============================================================
-// GET /api/v1/app/introspect/rotate
+// POST /api/v1/app/introspect/rotate
 // ============================================================
 
 export const appIntrospectRotateResponseSchema = z.object({
@@ -121,6 +118,17 @@ export const appIntrospectRotateResponseSchema = z.object({
 })
 
 export type AppIntrospectRotateResponse = z.infer<typeof appIntrospectRotateResponseSchema>
+
+// ============================================================
+// POST /api/v1/app/:appId/rotate-secret
+// ============================================================
+
+export const appRotateSecretResponseSchema = z.object({
+    app_id: z.string(),
+    new_secret: z.string()
+})
+
+export type AppRotateSecretResponse = z.infer<typeof appRotateSecretResponseSchema>
 
 // ============================================================
 // GET /api/v1/app/pairwise/resolve-email

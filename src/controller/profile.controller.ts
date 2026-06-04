@@ -157,12 +157,12 @@ export const profileAuthorizeAppHandler = async (
 }
 
 export const selectProfileHandler = async (
-    req: FastifyRequest<{ Body?: ProfileSelectRequest }>,
+    req: FastifyRequest<{ Body: ProfileSelectRequest }>,
     reply: FastifyReply
 ) => {
     logger.debug('controller/profile', 'Select profile handler triggered', { url: req.url, method: req.method })
 
-    const { ticket, profile_id } = req.body || {}
+    const { ticket, profile_id } = req.body
 
     // 检查凭据完整性：没有 Session 不允许消费 Ticket，防止未登录用户滥用 Ticket 进行 Profile 选择
     const userId = req.session?.data?.userId

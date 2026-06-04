@@ -9,9 +9,8 @@ import {
 } from '@schema/auth.schema'
 import { revokeAllIntrospectsForUser } from '@service/introspect.service'
 import { checkPasswd } from '@service/passwd.service'
-import { findProfileListByUser } from '@service/profile.service'
 import { revokeAllSessionsForUser, revokeSession } from '@service/session.service'
-import { isEmail, omitDeepKeys, structuredResponse } from '@util/common.util'
+import { isEmail, structuredResponse } from '@util/common.util'
 import { clearSecureCookie, setSecureCookie, SetSecureCookieConfig } from '@util/cookie.util'
 import { controllerErrorHandler } from '@util/errorHandler'
 import { logger } from '@util/logger.util'
@@ -166,28 +165,6 @@ export const logoutHandler = async (req: FastifyRequest<{ Body?: AuthLogoutReque
     }
 }
 
-export const fetchUserProfileListHandler = async (req: FastifyRequest, reply: FastifyReply) => {
-    logger.debug('controller/auth', 'Fetch user profile list handler triggered', { url: req.url, method: req.method })
-
-    const { userId } = req.session?.data || {}
-
-    if (!req.session || !userId) return reply.status(401).send(structuredResponse(false, 401, 'Unauthorized Request'))
-
-    try {
-        const readResult = await findProfileListByUser(userId)
-        if (!readResult.status || !readResult.data)
-            return reply.status(500).send(structuredResponse(false, 500, 'Failed to fetch user profile list'))
-
-        const safeProfiles = omitDeepKeys(readResult.data, ['deletedAt'])
-
-        return reply
-            .status(200)
-            .send(structuredResponse(true, 200, 'User profile list fetched successfully', safeProfiles))
-    } catch (error) {
-        return controllerErrorHandler(error, 'controller/auth', 'Error fetching user profile list', reply)
-    }
-}
-
 export const checkIfLoginHandler = async (req: FastifyRequest, reply: FastifyReply) => {
     logger.debug('controller/auth', 'Received check login status request', { url: req.url, method: req.method })
 
@@ -223,7 +200,7 @@ export const userFindPasswdHandler = async (
                 })
             )
 
-        if (!processResult.status || !processResult.data)
+        if (!processResult.status)
             return reply
                 .status(processResult.code || 500)
                 .send(
@@ -234,7 +211,7 @@ export const userFindPasswdHandler = async (
                     )
                 )
 
-        if ('sentOTP' in processResult.data && processResult.data.sentOTP) {
+        if (processResult.data && 'sentOTP' in processResult.data && processResult.data.sentOTP) {
             return reply.status(200).send(
                 structuredResponse(true, 200, 'OTP sent successfully. Please check your email.', {
                     sentOTP: true
