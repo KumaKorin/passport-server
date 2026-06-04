@@ -96,7 +96,8 @@ export const verifyCriticalConfigs = () => {
         'APP_REDIS_HOST',
         'APP_REDIS_PORT',
         'APP_REDIS_DB',
-        'APP_VERIFIER_SALT'
+        'APP_VERIFIER_SALT',
+        'APP_CORS_ORIGIN'
     ]
 
     for (const config of criticalConfigs) {
@@ -104,6 +105,10 @@ export const verifyCriticalConfigs = () => {
             console.error(
                 '\x1b[35m' +
                     `[${new Date().toLocaleString()}] [CRITICAL] [util/getConfig] Critical config ${config} is not set`
+            )
+            console.error(
+                '\x1b[35m' +
+                    `[${new Date().toLocaleString()}] [严重] [util/getConfig] 关键变量 ${config} 未配置，请在 .env 中配置`
             )
             process.exit(1)
         }
