@@ -1,6 +1,5 @@
 import { processIntrospectGeneration } from '@processor/introspect.processor'
 import { AuthRegistrationData } from '@schema/auth.schema'
-import { TicketData } from '@schema/ticket.schema'
 import { isProfileAuthorizedThisApp } from '@service/apps.service'
 import { AuditService } from '@service/audit.service'
 import { verifyPasswd } from '@service/auth.service'
@@ -9,7 +8,7 @@ import { PassportGuard } from '@service/passportguard.service'
 import { checkPasswd } from '@service/passwd.service'
 import { findProfile } from '@service/profile.service'
 import { createSession, revokeAllSessionsForUser } from '@service/session.service'
-import { findTicket, updateTicketData } from '@service/ticket.service'
+import { findTicket, TicketData, updateTicketData } from '@service/ticket.service'
 import { editUser, isDataUnique, recordUserLastLogin } from '@service/user.service'
 import { createUser, findUser } from '@service/user.service'
 import emailTemplates from '@template/mailTemplates'
@@ -73,7 +72,7 @@ export const processUserRegister = async (userData: AuthRegistrationData, OTP?: 
             const sendResult = await sendOTPEmail(userData.email, 'user.register.OTP', 10, 6)
             if (!sendResult.status) return structuredReturn(false, sendResult.code, sendResult.message)
 
-            return structuredReturn(true, 200, 'OTP sent successfully. Please check your email.', { sentOTP: true })
+            return structuredReturn(true, 202, 'OTP sent successfully. Please check your email.', { sentOTP: true })
         }
 
         const verifyResult = await verifyOTP(userData.email, 'user.register.OTP', OTP)
@@ -353,7 +352,7 @@ export const processUserFindPasswd = async (
             const sendResult = await sendOTPEmail(userData.email, 'user.resetPassword.OTP', 10, 6)
             if (!sendResult.status) return structuredReturn(false, sendResult.code, sendResult.message)
 
-            return structuredReturn(true, 200, 'OTP sent successfully. Please check your email.', { sentOTP: true })
+            return structuredReturn(true, 202, 'OTP sent successfully. Please check your email.', { sentOTP: true })
         }
 
         const verifyResult = await verifyOTP(userData.email, 'user.resetPassword.OTP', OTP)

@@ -1,12 +1,15 @@
 import {
     processAppCreate,
+    processAppDelete,
     processAppIntrospectRedeem,
     processAppTicketInitialization,
     processAppTicketRedemption,
     processAppTransfer
 } from '@processor/app.processor'
+import { UpdateAppParams } from '@repo/apps.repo'
 import {
     AppCreateRequest,
+    AppDeleteRequest,
     AppEditRequest,
     AppInitializeTicketRequest,
     AppPairwiseResolveMaskRequest,
@@ -154,7 +157,7 @@ export const createAppHandler = async (req: FastifyRequest<{ Body: AppCreateRequ
         name: req.body.name.trim(),
         description: req.body.description.trim() ?? '',
         url: req.body.url.trim(),
-        iconURL: req.body.iconURL?.trim(),
+        iconURL: req.body.icon_url?.trim(),
         pairwise: req.body.pairwise ?? false,
         scopes: appScopes
     } satisfies CreateAppParams
@@ -291,6 +294,7 @@ export const appEditHandler = async (
     const { appId } = req.params
     if (!appId) return reply.status(400).send(structuredResponse(false, 400, 'App ID is required'))
 
+    const patchData = req.body.app_patch
     try {
         const isAppBelongToUserResult = await isAppBelongToUser(appId, sessionData.userId)
         if (!isAppBelongToUserResult.status || !isAppBelongToUserResult.data?.isBelongToUser)
@@ -298,8 +302,15 @@ export const appEditHandler = async (
                 .status(isAppBelongToUserResult.code || 403)
                 .send(structuredResponse(false, isAppBelongToUserResult.code || 403, isAppBelongToUserResult.message))
 
-        const editResult = await editApp(appId, req.body.app_patch)
-        if (!editResult.status || !editResult.data)
+        const toCamelCaseBody = {
+            name: patchData.name,
+            description: patchData.description,
+            appURL: patchData.app_url,
+            iconURL: patchData.icon_url
+        } satisfies UpdateAppParams['info']
+
+        const editResult = await editApp(appId, toCamelCaseBody)
+        if (!editResult.status)
             return reply
                 .status(editResult.code || 500)
                 .send(structuredResponse(false, editResult.code || 500, editResult.message || 'Failed to edit app'))
@@ -329,7 +340,7 @@ export const appTransferHandler = async (
 
     try {
         const transferResult = await processAppTransfer(sessionData, appId, target)
-        if (!transferResult.status || !transferResult.data)
+        if (!transferResult.status)
             return reply
                 .status(transferResult.code || 500)
                 .send(
@@ -367,7 +378,7 @@ export const appRotateSecretHandler = async (
                 .send(structuredResponse(false, isAppBelongToUserResult.code || 403, isAppBelongToUserResult.message))
 
         const rotateResult = await rotateAppSecret(appId)
-        if (!rotateResult.status || !rotateResult.data)
+        if (!rotateResult.status)
             return reply
                 .status(rotateResult.code || 500)
                 .send(
@@ -383,5 +394,73 @@ export const appRotateSecretHandler = async (
             .send(structuredResponse(true, 200, 'App secret rotated successfully', rotateResult.data))
     } catch (error) {
         return controllerErrorHandler(error, 'controller/app', 'Error rotating app secret', reply)
+    }
+}
+
+export const appDeleteHandler = async (
+    req: FastifyRequest<{ Body: AppDeleteRequest; Params: { appId: string } }>,
+    reply: FastifyReply
+) => {
+    logger.debug('controller/app', 'Deleting app', { url: req.url, method: req.method })
+
+    const { session } = req
+    const sessionData = session?.data
+    if (!sessionData || !sessionData.userId)
+        return reply.status(401).send(structuredResponse(false, 401, 'Request Unauthorized!'))
+
+    const { appId } = req.params
+    if (!appId) return reply.status(400).send(structuredResponse(false, 400, 'App ID is required'))
+
+    try {
+        const deleteResult = await processAppDelete(sessionData, appId, req.body?.otp)
+        if (!deleteResult.status)
+            return reply
+                .status(deleteResult.code || 500)
+                .send(
+                    structuredResponse(false, deleteResult.code || 500, deleteResult.message || 'Failed to delete app')
+                )
+
+        return reply
+            .status(deleteResult.code || 200)
+            .send(
+                structuredResponse(
+                    deleteResult.status,
+                    deleteResult.code || 200,
+                    deleteResult.message || 'App deleted successfully',
+                    deleteResult.data
+                )
+            )
+    } catch (error) {
+        return controllerErrorHandler(error, 'controller/app', 'Error deleting app', reply)
+    }
+}
+
+export const readAppHandler = async (req: FastifyRequest<{ Params: { appId: string } }>, reply: FastifyReply) => {
+    logger.debug('controller/app', 'Reading app info', { url: req.url, method: req.method })
+
+    const { session } = req
+    const sessionData = session?.data
+    if (!sessionData || !sessionData.userId)
+        return reply.status(401).send(structuredResponse(false, 401, 'Request Unauthorized!'))
+
+    const { appId } = req.params
+    if (!appId) return reply.status(400).send(structuredResponse(false, 400, 'App ID is required'))
+
+    try {
+        const isAppOwner = await isAppBelongToUser(appId, sessionData.userId)
+        if (!isAppOwner.status || !isAppOwner.data?.isBelongToUser)
+            return reply
+                .status(isAppOwner.code || 403)
+                .send(structuredResponse(false, isAppOwner.code || 403, isAppOwner.message || 'Request Unauthorized'))
+
+        const appResult = await findApp(appId)
+        if (!appResult.status || !appResult.data)
+            return reply
+                .status(appResult.code || 404)
+                .send(structuredResponse(false, appResult.code || 404, appResult.message || 'App not found'))
+
+        return reply.status(200).send(structuredResponse(true, 200, 'App info retrieved successfully', appResult.data))
+    } catch (error) {
+        return controllerErrorHandler(error, 'controller/app', 'Error reading app info', reply)
     }
 }

@@ -23,7 +23,7 @@ export const registrationHandler = async (
     logger.debug('controller/auth', 'User registration handler triggered', { url: req.url, method: req.method })
 
     const { email, password, username } = req.body.data
-    const { OTP } = req.body
+    const { otp } = req.body
 
     if (!email || !password)
         return reply.status(400).send(structuredResponse(false, 400, 'Email and password are required'))
@@ -40,7 +40,7 @@ export const registrationHandler = async (
                 .status(400)
                 .send(structuredResponse(false, 400, passwdCheckResult.message || 'Invalid password'))
 
-        const createResult = await processUserRegister({ email, password, username }, OTP)
+        const createResult = await processUserRegister({ email, password, username }, otp)
         if (!createResult.status && createResult.code === 400)
             return reply
                 .status(400)
@@ -56,8 +56,8 @@ export const registrationHandler = async (
 
         // 如果处理结果包含 sentOTP 字段，说明已经发送了 OTP 邮件，此时直接返回提示信息即可，无需继续设置 session 或返回用户信息
         if ('sentOTP' in createResult.data && createResult.data.sentOTP) {
-            return reply.status(200).send(
-                structuredResponse(true, 200, 'OTP sent successfully. Please check your email.', {
+            return reply.status(202).send(
+                structuredResponse(true, 202, 'OTP sent successfully. Please check your email.', {
                     sentOTP: true
                 })
             )
@@ -185,12 +185,12 @@ export const userFindPasswdHandler = async (
 ) => {
     logger.debug('controller/auth', 'User find password handler triggered', { url: req.url, method: req.method })
 
-    const { identifier, value, newPasswd, OTP } = req.body
+    const { identifier, value, new_password, otp } = req.body
 
-    if (!identifier || !value || !newPasswd)
+    if (!identifier || !value || !new_password)
         return reply.status(400).send(structuredResponse(false, 400, 'Missing required fields'))
     try {
-        const processResult = await processUserFindPasswd(identifier, value, newPasswd, OTP)
+        const processResult = await processUserFindPasswd(identifier, value, new_password, otp)
 
         // 故意返回 200 状态码，避免暴露用户是否存在的信息
         if (processResult.code === 404)
@@ -212,8 +212,8 @@ export const userFindPasswdHandler = async (
                 )
 
         if (processResult.data && 'sentOTP' in processResult.data && processResult.data.sentOTP) {
-            return reply.status(200).send(
-                structuredResponse(true, 200, 'OTP sent successfully. Please check your email.', {
+            return reply.status(202).send(
+                structuredResponse(true, 202, 'OTP sent successfully. Please check your email.', {
                     sentOTP: true
                 })
             )
