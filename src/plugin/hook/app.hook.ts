@@ -41,8 +41,12 @@ export const appHook = async (req: FastifyRequest<{ Headers: RequestHeader }>, r
     if (appNonce.length > 256 || signature.length > 256)
         return reply.code(400).send(structuredResponse(false, 400, 'Nonce or signature value is too long'))
 
-    // 验证签名的有效性
-    const verifyResult = await verifyAppSignature({ appId, appNonce, expiredAt: expiredAtNum }, signature)
+    // 验证签名的有效性（使用原始 body 字符串，避免 JSON.stringify key 顺序歧义）
+    const rawBody = req.rawBody ? (Buffer.isBuffer(req.rawBody) ? req.rawBody.toString('utf-8') : req.rawBody) : ''
+    const verifyResult = await verifyAppSignature(
+        { appId, appNonce, expiredAt: expiredAtNum, body: rawBody },
+        signature
+    )
     if (!verifyResult.status) return reply.code(401).send(structuredResponse(false, 401, 'Invalid Signature'))
 
     req.app = { id: appId }

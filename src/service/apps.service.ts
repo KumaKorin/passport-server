@@ -45,6 +45,7 @@ interface AppSignatureData {
     appId: string
     appNonce: string
     expiredAt: number
+    body: string
 }
 
 export const verifyAppSignature = async (data: AppSignatureData, signature: string) => {
@@ -62,7 +63,7 @@ export const verifyAppSignature = async (data: AppSignatureData, signature: stri
             return structuredReturn(false, appSecretResult.code, appSecretResult.message)
         const appSecret = appSecretResult.data
 
-        const stringPendingSignature = `${data.appId}:${data.appNonce}:${data.expiredAt}`
+        const stringPendingSignature = `${data.appId}:${data.appNonce}:${data.expiredAt}:${data.body}`
         const calcSignature = createHmac('sha256', appSecret).update(stringPendingSignature).digest('hex')
 
         // 使用 timingSafeEqual 进行安全比较，防止时序攻击

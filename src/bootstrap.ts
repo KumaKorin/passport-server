@@ -6,6 +6,7 @@ import { mainRouter } from '@plugin/router/main.router'
 import { corsResolver } from '@util/corsResolver.util'
 import { appConfig, verifyCriticalConfigs } from '@util/getConfig.util'
 import Fastify from 'fastify'
+import fastifyRawBody from 'fastify-raw-body'
 import { serializerCompiler, validatorCompiler } from 'fastify-type-provider-zod'
 
 export const bootstrapPassport = async () => {
@@ -22,6 +23,7 @@ export const bootstrapPassport = async () => {
     app.setValidatorCompiler(validatorCompiler)
     app.setSerializerCompiler(serializerCompiler)
     app.register(fastifyCookie, { secret: secret, hook: 'onRequest' })
+    app.register(fastifyRawBody, { field: 'rawBody', encoding: 'utf-8' })
 
     app.addHook('onRequest', globalHook)
     app.addHook('preHandler', challengeHook)
