@@ -374,8 +374,9 @@ Controller (路由处理) → Processor (业务编排) → Service (领域逻辑
     - `x-miaomc-signature`: 签名值（hex 格式）
 - **拼接格式**: `{appId}:{nonce}:{expiredAt}:{rawBody}`
 - **签名公式**: `HMAC-SHA256(appId + ":" + nonce + ":" + expiredAt + ":" + rawBody, app_secret)`
-    - `rawBody` 为请求体的原始 JSON 字符串（`application/json` 原文），无 body 时使用空字符串 `""`
+    - `rawBody` 为请求体的**原始 HTTP body 字符串**（即实际发送到网络上的 `application/json` 原文），无 body 时使用空字符串 `""`
     - 服务端通过 `fastify-raw-body` 插件获取原始 body 字符串，避免 `JSON.stringify` 可能导致的 key 顺序不一致问题
+    - ⚠️ **签名体必须与实际传输的 body 完全一致**：签名拼接所用的字符串必须是实际 HTTP 请求发送的 raw body 原文，不能是「签名用一套序列化、发请求用另一套」。例如 PHP 的 `json_encode()` 默认会将 `/` 转义为 `\/`，如果签名时使用了 `JSON_UNESCAPED_SLASHES`（得到 `/`），但实际 POST 的 body 未经同样处理（body 中是 `\/`），则服务端验证签名的 raw body（`\/`）与客户端签名时的 body（`/`）不一致，导致签名验证失败。**规则：签名用的 body 必须就是网络上发送的那个 body 字符串，一个字节都不能差。**
 - **验证逻辑**:
     1. 检查必填 Headers 是否存在
     2. 检查 `expiredAt` 是否在有效范围内（不能超过当前 1 小时，允许 30 秒时钟偏差）
