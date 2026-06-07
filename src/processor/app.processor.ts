@@ -184,7 +184,7 @@ export const processAppIntrospectRedeem = async (itToken: string, appId: string)
         }
 
         // 服务器侧已修改了 玩家的 Group 信息，此处执行修改 Introspect Token 中的 profileRole 字段，使其与服务器数据保持一致，避免因数据不一致导致的授权失败
-        if (syncPlayerResult.data && syncPlayerResult.data !== introspectData.profileRole)
+        if (syncPlayerResult.data && syncPlayerResult.data !== introspectData.profileRole) {
             await editIntrospect(itToken, {
                 profileRole: syncPlayerResult.data,
                 internalData: {
@@ -195,7 +195,8 @@ export const processAppIntrospectRedeem = async (itToken: string, appId: string)
                     }
                 }
             })
-
+            introspectData.profileRole = syncPlayerResult.data
+        }
         const findAppResult = await findApp(appId)
         if (!findAppResult.status || !findAppResult.data)
             return structuredReturn(false, findAppResult.code, findAppResult.message)
