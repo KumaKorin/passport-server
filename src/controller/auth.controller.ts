@@ -13,6 +13,7 @@ import { revokeAllSessionsForUser, revokeSession } from '@service/session.servic
 import { isEmail, structuredResponse } from '@util/common.util'
 import { clearSecureCookie, setSecureCookie, SetSecureCookieConfig } from '@util/cookie.util'
 import { controllerErrorHandler } from '@util/errorHandler'
+import { appConfig } from '@util/getConfig.util'
 import { logger } from '@util/logger.util'
 import { FastifyReply, FastifyRequest } from 'fastify'
 
@@ -21,6 +22,10 @@ export const registrationHandler = async (
     reply: FastifyReply
 ) => {
     logger.debug('controller/auth', 'User registration handler triggered', { url: req.url, method: req.method })
+
+    const isAllowRegister = appConfig('ALLOW_REGISTER', 'boolean', false)
+    if (!isAllowRegister)
+        return reply.status(403).send(structuredResponse(false, 403, 'Registration is currently disabled'))
 
     const { email, password, username } = req.body.data
     const { otp } = req.body
