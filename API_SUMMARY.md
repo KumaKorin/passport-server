@@ -372,12 +372,14 @@ Controller (路由处理) → Processor (业务编排) → Service (领域逻辑
     - `x-miaomc-app-nonce`: 随机 nonce（≤256 字符，防重放）
     - `x-miaomc-signature-expired-at`: 签名过期时间戳（秒）
     - `x-miaomc-signature`: 签名值（hex 格式）
-- **拼接格式**: `{appId}:{nonce}:{expiredAt}`
-- **签名公式**: `HMAC-SHA256(appId + ":" + nonce + ":" + expiredAt, app_secret)`
+- **拼接格式**: `{appId}:{nonce}:{expiredAt}:{rawBody}`
+- **签名公式**: `HMAC-SHA256(appId + ":" + nonce + ":" + expiredAt + ":" + rawBody, app_secret)`
+    - `rawBody` 为请求体的原始 JSON 字符串（`application/json` 原文），无 body 时使用空字符串 `""`
+    - 服务端通过 `fastify-raw-body` 插件获取原始 body 字符串，避免 `JSON.stringify` 可能导致的 key 顺序不一致问题
 - **验证逻辑**:
     1. 检查必填 Headers 是否存在
     2. 检查 `expiredAt` 是否在有效范围内（不能超过当前 1 小时，允许 30 秒时钟偏差）
-    3. 服务端按相同规则拼接并计算 HMAC，使用 `timingSafeEqual` 防止时序攻击
+    3. 服务端按相同规则拼接（使用原始 body 字符串）并计算 HMAC，使用 `timingSafeEqual` 防止时序攻击
     4. 检查 nonce + signature 组合是否已被使用过（Redis lock 去重，防重放）
 
 ### Verifier 回调哈希校验
