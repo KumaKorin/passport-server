@@ -183,6 +183,16 @@ export const processUserUpdate = async (
                 return structuredReturn(false, verifyPasswdResult.code || 400, 'Invalid password credential')
         }
 
+        // 验证原来的值是否和新值相同，如果相同则不执行修改，直接返回成功，避免不必要的数据库操作和会话撤销
+        const currentUser = findUserResult.data
+        const patchEntries = Object.entries(patch).filter(([, v]) => v != null && v !== undefined)
+        if (patchEntries.length === 1) {
+            const [key, newValue] = patchEntries[0]
+            if (key !== 'password' && currentUser[key as keyof typeof currentUser] === newValue) {
+                return structuredReturn(true, 200, 'No changes detected', { updated: false })
+            }
+        }
+
         // 此处必然只有一个字段需要更新，所以直接取第一个即可
         const updateResult = await editUser(userId, patch)
         if (!updateResult.status || !updateResult.data)
