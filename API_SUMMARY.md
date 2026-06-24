@@ -90,7 +90,9 @@ Controller (路由处理) → Processor (业务编排) → Service (领域逻辑
 | `GET`   | `/api/v1/app/introspect/redeem`      | 验证 Introspect Token 有效性       | ✅ App + Introspect |
 | `GET`   | `/api/v1/app/introspect/rotate`      | 轮换 Introspect Token              | ✅ App + Introspect |
 | `GET`   | `/api/v1/app/pairwise/resolve-email` | 通过 Pairwise ID 解析真实邮箱      | ✅ App              |
+| `GET`   | `/api/v1/app/:appId`                 | 获取应用详情                       | ✅ Session          |
 | `PATCH` | `/api/v1/app/:appId/edit`            | 编辑应用信息                       | ✅ Session          |
+| `POST`  | `/api/v1/app/:appId/delete`          | 删除应用                           | ✅ Session          |
 | `POST`  | `/api/v1/app/:appId/transfer`        | 转移应用所有权                     | ✅ Session          |
 | `POST`  | `/api/v1/app/:appId/rotate-secret`   | 轮换应用密钥                       | ✅ Session          |
 
@@ -231,6 +233,13 @@ Controller (路由处理) → Processor (业务编排) → Service (领域逻辑
 - **返回**: `{ email }`（解析后的真实邮箱地址）
 - **注意**: 只能解析本 App 关联的 Pairwise 标识
 
+### App — 获取应用详情 `/api/v1/app/:appId`
+
+- **Params**: `appId` — 应用 ID
+- **认证**: ✅ Session
+- **限制**: 只能查看自己拥有的应用
+- **返回**: 应用详细信息
+
 ### App — 编辑应用 `/api/v1/app/:appId/edit`
 
 - **Body**: `{ app_patch: { name?, description?, icon_url?, app_url? } }`
@@ -250,6 +259,14 @@ Controller (路由处理) → Processor (业务编排) → Service (领域逻辑
 - **认证**: ✅ Session
 - **限制**: 只能轮换自己拥有的应用密钥
 - **返回**: `{ secret }`（新的应用密钥）
+
+### App — 删除应用 `/api/v1/app/:appId/delete`
+
+- **Params**: `appId` — 应用 ID
+- **Body**（可选）: `{ otp?: string }`（敏感操作可能需要 OTP 验证）
+- **认证**: ✅ Session
+- **限制**: 只能删除自己拥有的应用
+- **返回**: 删除结果
 
 ### Verifier — 验证 `/api/v1/verifier`
 
