@@ -20,6 +20,16 @@ export const mainRouter = (app: FastifyInstance, _options: FastifyPluginOptions)
             v1.register(bindRouter, { prefix: '/bind' })
             v1.register(challengeRouter, { prefix: '/challenge' })
             v1.register(profileRouter, { prefix: '/profile' })
+
+            v1.register(
+                async (router) => {
+                    router.get('/', async (_req, reply) => {
+                        const currentVersion = process.env.version || 'unknown'
+                        return reply.status(200).send(structuredResponse(true, 200, currentVersion))
+                    })
+                },
+                { prefix: '/version' }
+            )
         },
         { prefix: '/api/v1' }
     )
