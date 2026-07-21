@@ -18,7 +18,7 @@ import { findProfileWithPlayer } from '@service/profile.service'
 import { SessionData } from '@service/session.service'
 import { findTicket, generateTicket, revokeTicket, TicketData } from '@service/ticket.service'
 import { findUser } from '@service/user.service'
-import { currentTimestamp, structuredReturn } from '@util/common.util'
+import { currentTimestamp, normalizeSingleUrl, structuredReturn } from '@util/common.util'
 import { serviceErrorHandler } from '@util/errorHandler'
 import { appConfig } from '@util/getConfig.util'
 import { lockOperation, unlockOperation } from '@util/lock.util'
@@ -40,6 +40,17 @@ export const processAppTicketInitialization = async (appId: string, redirectUrl:
             return structuredReturn(false, findAppResult.code, findAppResult.message)
         }
 
+        // 校验 redirectUrl 是否在 App 的 callbackUrls 中（callbackUrls 已在入库时 normalize）
+        const appCallbackUrls = findAppResult.data.callbackUrls
+        if (appCallbackUrls.length === 0) return structuredReturn(false, 400, 'App has no registered callback URLs')
+
+        const normalizedRedirectUrlResult = normalizeSingleUrl(redirectUrl)
+        if (!normalizedRedirectUrlResult.status) return structuredReturn(false, 400, 'Invalid redirect URL provided')
+
+        if (!appCallbackUrls.includes(normalizedRedirectUrlResult.data))
+            return structuredReturn(false, 400, 'Provided redirect URL is not registered for this app')
+
+        // 生成 Ticket
         const expireAt = currentTimestamp() + 15 * 60 // Ticket 有效期为 15 分钟
 
         const ticketData = {

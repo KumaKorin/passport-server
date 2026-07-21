@@ -16,7 +16,7 @@ import {
 import { cache } from '@repo/cache.repo'
 import { batchDeletePairwiseByApp } from '@repo/pairwise.repo'
 import { AuditService } from '@service/audit.service'
-import { currentTimestamp, generateHex, structuredReturn } from '@util/common.util'
+import { currentTimestamp, generateHex, normalizeCallbackUrls, structuredReturn } from '@util/common.util'
 import { serviceErrorHandler } from '@util/errorHandler'
 import { lockOperation, unlockOperation } from '@util/lock.util'
 import { logger } from '@util/logger.util'
@@ -90,6 +90,7 @@ export interface CreateAppParams {
 
     scopes?: AppScopes[]
     pairwise?: boolean
+    callbackUrls?: string[]
 }
 
 export const createApp = async (Params: CreateAppParams, createdByUserId?: string) => {
@@ -107,7 +108,7 @@ export const createApp = async (Params: CreateAppParams, createdByUserId?: strin
 
     try {
         if (Params.scopes && Params.scopes.length > 0) {
-            const validScopesResult = await verifyAppScopes(Params.scopes)
+            const validScopesResult = verifyAppScopes(Params.scopes)
             if (!validScopesResult) return structuredReturn(false, 400, 'Invalid app scopes provided')
         }
 
@@ -115,6 +116,14 @@ export const createApp = async (Params: CreateAppParams, createdByUserId?: strin
         if (!secretKeyResult.status || !secretKeyResult.data) {
             logger.error('repo/apps', 'Error generating secret key', { error: secretKeyResult })
             return structuredReturn(false, 500, 'Error generating secret key')
+        }
+
+        // 入库前 normalize callbackUrls，确保数据库中只存预处理后的 URL
+        let normalizedCallbackUrls: string[] = []
+        if (Params.callbackUrls && Params.callbackUrls.length > 0) {
+            const normalizeResult = normalizeCallbackUrls(Params.callbackUrls)
+            if (!normalizeResult.status) return structuredReturn(false, 400, 'Invalid callback URL provided')
+            normalizedCallbackUrls = normalizeResult.data
         }
 
         const dataToInsert = {
@@ -127,7 +136,8 @@ export const createApp = async (Params: CreateAppParams, createdByUserId?: strin
             secret: secretKeyResult.data,
             pairwise: Params.pairwise ?? true,
             scopes: Params.scopes ?? (['passport:profile:basic'] as AppScopes[]),
-            createdByUserId: createdByUserId
+            createdByUserId: createdByUserId,
+            callbackUrls: normalizedCallbackUrls
         } satisfies InsertAppParams
 
         const insertResult = await insertApp(dataToInsert)
@@ -173,8 +183,8 @@ export const findAppList = async (offset: number = 0, limit: number = 10) => {
     }
 }
 
-export const editApp = async (appId: string, updateData: UpdateAppParams['info']) => {
-    logger.debug('service/apps', 'updating app basic info', { appId })
+export const editApp = async (appId: string, updateData: UpdateAppParams) => {
+    logger.debug('service/apps', 'updating app info', { appId })
 
     const lockKey = `app:${appId}:lock:updating`
     const lockToken = randomUUID()
@@ -186,11 +196,12 @@ export const editApp = async (appId: string, updateData: UpdateAppParams['info']
     )
 
     if (!lockResult.status) return lockResult
+
     try {
         const appResult = await readApp(appId)
         if (!appResult.status || !appResult.data) return structuredReturn(false, appResult.code, appResult.message)
 
-        const updateResult = await updateApp(appId, { info: updateData })
+        const updateResult = await updateApp(appId, updateData)
 
         if (!updateResult.status) {
             logger.error('service/apps', 'failed to update app basic info', { appId })

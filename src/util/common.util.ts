@@ -2,6 +2,9 @@
 /* eslint-disable unused-imports/no-unused-vars */
 import { logger } from '@util/logger.util'
 import crypto, { randomInt } from 'crypto'
+import z from 'zod'
+
+const URL_TYPE = z.url()
 
 /**
  * 验证并尝试解析一个字符串是否为合法的 JSON
@@ -334,4 +337,41 @@ export function omitDeepKeys<T, K extends readonly PropertyKey[]>(
 export const convertToNumber = (value: any): number | null => {
     const num = Number(value)
     return isNaN(num) ? null : num
+}
+
+export const isURL = (str: string): { status: boolean; isSecure: boolean } => {
+    const result = URL_TYPE.safeParse(str)
+
+    if (!result.success) {
+        return { status: false, isSecure: false }
+    }
+
+    return {
+        status: true,
+        isSecure: result.data.startsWith('https://')
+    }
+}
+
+export const normalizeCallbackUrls = (urls: string[]): { status: boolean; data: string[] } => {
+    const normalizedUrls: string[] = []
+    for (const url of urls) {
+        const trimmedUrl = url.trim()
+        if (!isURL(trimmedUrl).status) return { status: false, data: [] }
+
+        try {
+            const parsed = new URL(trimmedUrl)
+            let pathname = parsed.pathname
+            if (pathname.endsWith('/') && pathname !== '/') pathname = pathname.slice(0, -1)
+            const normalized = `${parsed.protocol}//${parsed.host}${pathname}${parsed.search}${parsed.hash}`
+            normalizedUrls.push(normalized)
+        } catch {
+            return { status: false, data: [] }
+        }
+    }
+    return { status: true, data: normalizedUrls }
+}
+
+export const normalizeSingleUrl = (url: string): { status: boolean; data: string } => {
+    const result = normalizeCallbackUrls([url])
+    return { status: result.status, data: result.data[0] ?? '' }
 }
