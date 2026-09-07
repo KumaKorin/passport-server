@@ -4,6 +4,14 @@ import { clearSecureCookie, readSecureCookie, setSecureCookie, SetSecureCookieCo
 import { logger } from '@util/logger.util'
 import { FastifyReply, FastifyRequest } from 'fastify'
 
+/**
+ * Session 会话解析与自动轮换钩子
+ *
+ * - **职责**: 从 Cookie 解析用户 Session 状态，并在接近过期时自动执行无感轮换 (Rotation)
+ * - **输入来源**: Cookie `passport-session`
+ * - **挂载属性**: `req.session = { token, data }`（若未登录或失效则置为 `undefined` 放行）
+ * - **副作用**: 若 Session 失效会自动清除 Cookie；若命中轮换规则会自动写回新的 `passport-session` Cookie
+ */
 export const sessionHook = async (req: FastifyRequest, reply: FastifyReply) => {
     logger.debug('hook/session', 'Session hook triggered', { url: req.url, method: req.method })
 

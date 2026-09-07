@@ -10,8 +10,15 @@ interface IntrospectHeader {
 }
 
 /**
- * Introspect Hook - 用于处理与 Introspect Token 相关的逻辑
- * @abstract Hook 必须依赖 appHook 已经验证并挂载了 req.app 否则 Hook 无法正常工作
+ * Introspect Token 状态校验钩子
+ *
+ * @requires appHook 必须依赖 `appHook` 先行，需使用已挂载的 `req.app.id` 进行归属校验
+ *
+ * - **职责**: 验证第三方应用携带的 Introspect Token 的有效性、时效及 App 归属
+ * - **依赖/前置**: **必须依赖 `appHook` 先行**，需使用已挂载的 `req.app.id` 进行归属校验
+ * - **输入来源**: Header `x-miaomc-introspect`
+ * - **挂载属性**: `req.introspect = { token, data }`（若未携带 Header 则置为 `undefined` 放行）
+ * - **拦截响应**: Token 不存在/已过期/与当前 App ID 不匹配时中断返回 `400` 并撤销无效 Token，服务异常返回 `500`
  */
 export const introspectHook = async (req: FastifyRequest<{ Headers: IntrospectHeader }>, reply: FastifyReply) => {
     logger.debug('hook/introspect', 'Introspect hook triggered', { url: req.url, method: req.method })

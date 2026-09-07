@@ -10,6 +10,14 @@ interface RequestHeader {
     'x-miaomc-signature': string
 }
 
+/**
+ * App 应用身份与签名校验钩子
+ *
+ * - **职责**: 验证接入应用（App）的 HMAC-SHA256 签名与防重放有效性
+ * - **输入来源**: Headers (`x-miaomc-app-id`, `x-miaomc-app-nonce`, `x-miaomc-signature-expired-at`, `x-miaomc-signature`) + `req.rawBody`
+ * - **挂载属性**: `req.app = { id: appId }`
+ * - **拦截响应**: 头信息缺失/格式非法/时间偏差超限中断返回 `400`，签名无效中断返回 `401`
+ */
 export const appHook = async (req: FastifyRequest<{ Headers: RequestHeader }>, reply: FastifyReply) => {
     logger.debug('hook/app', 'app hook triggered', { url: req.url, method: req.method })
 

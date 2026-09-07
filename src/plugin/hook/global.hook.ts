@@ -6,6 +6,14 @@ import { logger } from '@util/logger.util'
 import { randomUUID } from 'crypto'
 import { FastifyReply, FastifyRequest } from 'fastify'
 
+/**
+ * 全局前置处理钩子 (onRequest)
+ *
+ * - **职责**: 初始化全链路 Request ID 与异步请求上下文 (ALS)，执行 PassportGuard IP 封禁拦截
+ * - **输入来源**: `req.ip`、Header `user-agent`
+ * - **挂载属性**: `reply` 响应头注入 `X-MIAOMC-Passport-Request`，初始化 `ContextService.enterWith(...)`，挂载 `req.passportGuard`
+ * - **拦截响应**: IP 处于封禁状态时直接中断并返回 `429 Too Many Requests`
+ */
 export const globalHook = async (req: FastifyRequest, reply: FastifyReply) => {
     const userAgentHeader = req.headers['user-agent']
     const userAgent = Array.isArray(userAgentHeader) ? userAgentHeader[0] : userAgentHeader

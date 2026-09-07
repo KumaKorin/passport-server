@@ -20,6 +20,15 @@ const sendChallenge999 = (reply: FastifyReply) => {
     reply.raw.end(body)
 }
 
+/**
+ * PassportGuard 人机质询校验钩子
+ *
+ * - **职责**: 当 PassportGuard 判定当前 IP 需要人机质询时，校验 passKey 有效性
+ * - **输入来源**: Cookie `passport-challenge-passkey` + `req.ip` + `req.passportGuard`
+ * - **作用范围**: 全局 preHandler，可在路由级别设置 `req.challenge = { enabled: false }` 豁免
+ * - **上下文**: 校验成功后更新 `ContextService.setGlobalContext({ challengeVerified: true })`
+ * - **拦截响应**: 需质询但 Cookie 缺失或校验失败时，直接接管底层响应发送自定义 `999 CHALLENGE REQUIRED` 状态码
+ */
 export const challengeHook = async (req: FastifyRequest, reply: FastifyReply) => {
     // 子路由可通过 addHook('onRequest', (req) => { req.challenge = { enabled: false } }) 关闭
     const challengeEnabled = req.challenge?.enabled !== false
