@@ -40,7 +40,9 @@ export const processProfileAuthorizeApp = async (ticket: string, profileId: stri
         const checkProfileResult = await findProfile(profileId)
         if (!checkProfileResult.status)
             return structuredReturn(false, checkProfileResult.code, checkProfileResult.message)
+
         if (!checkProfileResult.data) return structuredReturn(false, 404, 'Profile not found')
+
         if (checkProfileResult.data.userId !== sessionData.userId) {
             PassportGuard.count('user.profile.authorizeThatNotBelongToUser')
             AuditService.recordSecurityLog({
@@ -50,7 +52,33 @@ export const processProfileAuthorizeApp = async (ticket: string, profileId: stri
                     userId: sessionData.userId
                 }
             })
+
             return structuredReturn(false, 403, 'You can only authorize profiles that belong to your account')
+        }
+
+        // 检查 当前 Session 是否为 Primary Session，如果不是则进行额外检查，确保当前 Session 绑定的 Profile 与请求授权的 Profile 一致
+        if (!sessionData.isPrimary) {
+            if (!sessionData.currentProfile) {
+                AuditService.recordAudit({
+                    action: 'system.process.error',
+                    details: {
+                        type: 'dataInconsistency',
+                        scope: 'processor/profile.processProfileAuthorizeApp',
+                        errorMessage:
+                            'Current session does not have an associated profile, but is not a Primary Session'
+                    },
+                    userId: sessionData.userId
+                })
+                return structuredReturn(false, 500, 'Data inconsistency: Non-primary session without a current profile')
+            }
+
+            // 检查 当前 Session 绑定的 Profile 是否与请求授权的 Profile 一致
+            if (sessionData.currentProfile.profileId !== profileId)
+                return structuredReturn(
+                    false,
+                    403,
+                    'You can only authorize the profile associated with your current session'
+                )
         }
 
         // 执行授权
@@ -126,5 +154,53 @@ export const processProfileSelectFetchList = async (sessionData: SessionData, ti
         })
     } catch (error) {
         return serviceErrorHandler(error, 'processor/profile', 'Error processing profile select - fetch list')
+    }
+}
+
+export const processProfileFetchList = async (sessionData: SessionData) => {
+    logger.debug('processor/profile', 'Processing profile fetch list', { userId: sessionData.userId })
+
+    try {
+        // 获取当前必要变量
+        const isPrimary = sessionData.isPrimary
+        const userId = sessionData.userId
+        const currentProfileId = sessionData.currentProfile?.profileId || null
+
+        if (!isPrimary && !currentProfileId) {
+            AuditService.recordAudit({
+                action: 'system.process.error',
+                details: {
+                    type: 'dataInconsistency',
+                    scope: 'processor/profile.processProfileFetchList',
+                    errorMessage: 'Current session does not have an associated profile, but is not a Primary Session'
+                },
+                userId: sessionData.userId
+            })
+
+            return structuredReturn(false, 500, 'Data inconsistency: Non-primary session without a current profile')
+        }
+
+        let profiles = null
+        // 非 Primary Session 仅返回当前 Profile
+        if (!isPrimary) {
+            const findProfileResult = await findProfileWithPlayer(currentProfileId!)
+            if (!findProfileResult.status || !findProfileResult.data)
+                return structuredReturn(false, findProfileResult.code, findProfileResult.message)
+
+            profiles = [findProfileResult.data]
+        } else {
+            // Primary Session 返回所有 Profile
+            const findProfileListResult = await findProfileListByUser(userId)
+            if (!findProfileListResult.status || !findProfileListResult.data)
+                return structuredReturn(false, findProfileListResult.code, findProfileListResult.message)
+
+            profiles = findProfileListResult.data
+        }
+
+        return structuredReturn(true, 200, 'Profile list fetched successfully', {
+            profiles
+        })
+    } catch (error) {
+        return serviceErrorHandler(error, 'processor/profile', 'Error processing profile fetch list')
     }
 }

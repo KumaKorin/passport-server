@@ -1,6 +1,10 @@
 import { Profile } from '@generated/prisma/browser'
 import { processProfileSelect } from '@processor/auth.processor'
-import { processProfileAuthorizeApp, processProfileSelectFetchList } from '@processor/profile.processor'
+import {
+    processProfileAuthorizeApp,
+    processProfileFetchList,
+    processProfileSelectFetchList
+} from '@processor/profile.processor'
 import {
     ProfileAuthorizeAppRequest,
     ProfileChangePrimaryRequest,
@@ -9,7 +13,7 @@ import {
     ProfileSelectRequest
 } from '@schema/profile.schema'
 import { PassportGuard } from '@service/passportguard.service'
-import { findProfileListByUser, findProfileWithPlayer, transferPrimaryProfile } from '@service/profile.service'
+import { findProfileWithPlayer, transferPrimaryProfile } from '@service/profile.service'
 import { omitDeepKeys, structuredResponse } from '@util/common.util'
 import { controllerErrorHandler } from '@util/errorHandler'
 import { logger } from '@util/logger.util'
@@ -29,7 +33,13 @@ export const fetchProfileHandler = async (req: FastifyRequest<{ Params: ProfileI
     if (!req.params.profile_id)
         return reply.status(400).send(structuredResponse(false, 400, 'Invalid Request: Missing profile ID'))
 
+    // 检查当前 Session 是否为 Primary Session，如果不是则进行额外检查，确保当前 Session 绑定的 Profile 与请求获取的 Profile 一致
     const profileId = req.params.profile_id
+    if (!sessionData.isPrimary && sessionData.currentProfile?.profileId !== profileId)
+        return reply
+            .status(403)
+            .send(structuredResponse(false, 403, 'Forbidden: Cannot fetch profile with secondary session'))
+
     try {
         const findResult = await findProfileWithPlayer(profileId)
         if (!findResult.status || !findResult.data)
@@ -55,17 +65,18 @@ export const fetchProfileListHandler = async (req: FastifyRequest, reply: Fastif
 
     const { session } = req
     // 经过 SessionRequiredHook 必然存在
-    const userId = session!.data.userId
+    const sessionData = session!.data
 
     try {
-        const findResult = await findProfileListByUser(userId)
+        const findResult = await processProfileFetchList(sessionData)
         if (!findResult.status || !findResult.data)
             return reply
                 .status(findResult.code || 500)
                 .send(structuredResponse(false, findResult.code || 500, 'Failed to fetch profile list'))
 
         const excluded = ['updatedAt', 'deletedAt'] as const satisfies readonly (keyof Profile)[]
-        const safeProfiles = findResult.data.map((profile) => omitDeepKeys(profile, excluded))
+
+        const safeProfiles = findResult.data['profiles'].map((profile) => omitDeepKeys(profile, excluded))
 
         return reply.send(structuredResponse(true, 200, 'Profile list fetched successfully', safeProfiles))
     } catch (error) {
@@ -119,13 +130,17 @@ export const profileAuthorizeAppHandler = async (
 ) => {
     logger.debug('controller/profile', 'Received app authorization request', { url: req.url, method: req.method })
     const { session } = req
+
     // 经过 SessionRequiredHook 必然存在
     const sessionData = session!.data
 
     const { profile_id, ticket } = req.body
+
     if (!profile_id || !ticket)
         return reply.status(400).send(structuredResponse(false, 400, 'Invalid Request: Missing profile ID or ticket'))
+
     const redirectTo = req.body.redirect_url
+
     try {
         // 这里直接调用 service 层的授权函数，service 层会处理重复授权的情况
         const authResult = await processProfileAuthorizeApp(ticket, profile_id, sessionData)
@@ -166,9 +181,10 @@ export const selectProfileHandler = async (
 
     // 检查凭据完整性：没有 Session 不允许消费 Ticket，防止未登录用户滥用 Ticket 进行 Profile 选择
     const userId = req.session!.data!.userId
+    const sessionData = req.session!.data!
 
     try {
-        const selectResult = await processProfileSelect(userId, profile_id, ticket)
+        const selectResult = await processProfileSelect(sessionData, userId, profile_id, ticket)
         if (!selectResult.status || !selectResult.data)
             return reply
                 .status(selectResult.code || 500)
