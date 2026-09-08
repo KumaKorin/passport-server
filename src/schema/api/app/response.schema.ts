@@ -41,10 +41,13 @@ const appItemSchema = z.object({
     description: z.string().nullable(),
     app_icon: z.string().nullable(),
     app_url: z.string().nullable(),
+    callback_urls: z.array(z.string()),
+    pairwise: z.boolean(),
     scopes: z.array(z.string()),
-    options: z.record(z.string(), z.unknown()),
+    is_internal: z.boolean(),
     created_at: z.date(),
     updated_at: z.date(),
+    deleted_at: z.date().nullable(),
     created_by_user_id: z.string().nullable()
 })
 
@@ -110,7 +113,7 @@ export const appIntrospectRedeemResponseSchema = z.object({
 export type AppIntrospectRedeemResponse = z.infer<typeof appIntrospectRedeemResponseSchema>
 
 // ============================================================
-// POST /api/v1/app/introspect/rotate
+// GET /api/v1/app/introspect/rotate
 // ============================================================
 
 export const appIntrospectRotateResponseSchema = z.object({
@@ -144,11 +147,29 @@ export type AppPairwiseResolveMaskResponse = z.infer<typeof appPairwiseResolveMa
 // DELETE /api/v1/app/:appId
 // ============================================================
 
-export const appDeleteResponseSchema = z.object({
-    sent_otp: z.boolean().optional()
-})
+export const appDeleteResponseSchema = z
+    .object({
+        sent_otp: z.boolean().optional()
+    })
+    .nullable()
 
 export type AppDeleteResponse = z.infer<typeof appDeleteResponseSchema>
+
+// ============================================================
+// PATCH /api/v1/app/:appId/edit
+// ============================================================
+
+export const appEditResponseSchema = z.null()
+
+export type AppEditResponse = z.infer<typeof appEditResponseSchema>
+
+// ============================================================
+// POST /api/v1/app/:appId/transfer
+// ============================================================
+
+export const appTransferResponseSchema = z.null()
+
+export type AppTransferResponse = z.infer<typeof appTransferResponseSchema>
 
 // ============================================================
 // GET /api/v1/app/:appId
