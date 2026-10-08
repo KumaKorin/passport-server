@@ -24,6 +24,14 @@ export const bootstrapPassport = async () => {
 
     app.setValidatorCompiler(validatorCompiler)
     app.setSerializerCompiler(serializerCompiler)
+
+    app.register(cors, {
+        origin: resolvedOrigins,
+        credentials: true,
+        methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+        allowedHeaders: '*'
+    })
+
     app.register(fastifyCookie, { secret: secret, hook: 'onRequest' })
     app.register(fastifyRawBody, { field: 'rawBody', encoding: 'utf-8' })
 
@@ -40,12 +48,6 @@ export const bootstrapPassport = async () => {
     app.addHook('onRequest', globalHook)
     app.addHook('preHandler', challengeHook)
 
-    app.register(cors, {
-        origin: resolvedOrigins,
-        credentials: true,
-        methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-        allowedHeaders: '*'
-    })
     app.register(mainRouter)
 
     await app.listen({ port: appConfig('PORT', 'number', 3000) as number, host: '0.0.0.0' })
