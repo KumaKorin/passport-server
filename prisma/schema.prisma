@@ -56,6 +56,7 @@ model User {
   userAuthorizedApps UserAuthorizedApp[]
   ownedApps          App[]
   profiles           Profile[]
+  pairwises          Pairwise[]
 
   @@index([email], name: "idx_user_email")
   @@index([username], name: "idx_user_username")
@@ -238,6 +239,9 @@ model Pairwise {
 
   app   App    @relation(fields: [appId], references: [id], onDelete: Restrict)
   appId String @map("app_id")
+
+  user   User?   @relation(fields: [userId], references: [id], onDelete: Restrict)
+  userId String? @map("user_id")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
