@@ -33,10 +33,10 @@ const actionPolicies = {
         },
         elevation: {
             attempt: {
-                6: riskyLevel.LOW,
-                12: riskyLevel.MEDIUM,
-                24: riskyLevel.HIGH,
-                32: riskyLevel.CRITICAL
+                16: riskyLevel.LOW,
+                24: riskyLevel.MEDIUM,
+                32: riskyLevel.HIGH,
+                48: riskyLevel.CRITICAL
             },
             failed: {
                 6: riskyLevel.LOW,
@@ -48,6 +48,7 @@ const actionPolicies = {
         verify: {
             failed: {
                 signed: {
+                    // 伪造签名，攻击行为
                     failed: {
                         3: riskyLevel.MEDIUM,
                         6: riskyLevel.HIGH,
@@ -82,45 +83,45 @@ const actionPolicies = {
     user: {
         challenge: {
             attempt: {
-                12: riskyLevel.HIGH,
-                24: riskyLevel.CRITICAL
+                24: riskyLevel.HIGH,
+                32: riskyLevel.CRITICAL
             },
             wrongAnswer: {
-                3: riskyLevel.HIGH,
-                4: riskyLevel.CRITICAL
+                6: riskyLevel.HIGH,
+                24: riskyLevel.CRITICAL
             },
             unmatchedPassKeyIp: {
-                6: riskyLevel.MEDIUM,
-                12: riskyLevel.HIGH,
-                24: riskyLevel.CRITICAL
-            }
-        },
-        login: {
-            attempt: {
-                12: riskyLevel.LOW,
-                24: riskyLevel.MEDIUM,
-                48: riskyLevel.HIGH,
-                96: riskyLevel.CRITICAL
-            },
-            success: {
-                12: riskyLevel.LOW,
-                24: riskyLevel.MEDIUM,
-                48: riskyLevel.HIGH,
-                96: riskyLevel.CRITICAL
-            },
-            failed: {
-                6: riskyLevel.LOW,
-                12: riskyLevel.MEDIUM,
+                16: riskyLevel.MEDIUM,
                 24: riskyLevel.HIGH,
                 32: riskyLevel.CRITICAL
             }
         },
+        login: {
+            attempt: {
+                32: riskyLevel.LOW,
+                48: riskyLevel.MEDIUM,
+                64: riskyLevel.HIGH,
+                96: riskyLevel.CRITICAL
+            },
+            success: {
+                32: riskyLevel.LOW,
+                48: riskyLevel.MEDIUM,
+                64: riskyLevel.HIGH,
+                96: riskyLevel.CRITICAL
+            },
+            failed: {
+                12: riskyLevel.LOW,
+                24: riskyLevel.MEDIUM,
+                48: riskyLevel.HIGH,
+                64: riskyLevel.CRITICAL
+            }
+        },
         register: {
             attempt: {
-                2: riskyLevel.LOW,
-                4: riskyLevel.MEDIUM,
-                8: riskyLevel.HIGH,
-                16: riskyLevel.CRITICAL
+                8: riskyLevel.LOW,
+                12: riskyLevel.MEDIUM,
+                16: riskyLevel.HIGH,
+                24: riskyLevel.CRITICAL
             }
         },
         sendOTP: {
@@ -130,18 +131,21 @@ const actionPolicies = {
             24: riskyLevel.CRITICAL
         },
         profile: {
+            // 越权选择Profile，攻击行为
             selectThatNotBelongToUser: {
                 1: riskyLevel.LOW,
                 3: riskyLevel.MEDIUM,
                 6: riskyLevel.HIGH,
                 12: riskyLevel.CRITICAL
             },
+            // 越权选择Profile，攻击行为
             authorizeThatNotBelongToUser: {
                 1: riskyLevel.LOW,
                 3: riskyLevel.MEDIUM,
                 6: riskyLevel.HIGH,
                 12: riskyLevel.CRITICAL
             },
+            // 越权选择Profile，攻击行为
             readThatNotBelongToUser: {
                 1: riskyLevel.LOW,
                 3: riskyLevel.MEDIUM,
@@ -169,10 +173,10 @@ const actionPolicies = {
         },
         exchange: {
             failed: {
-                12: riskyLevel.LOW,
-                18: riskyLevel.MEDIUM,
-                24: riskyLevel.HIGH,
-                32: riskyLevel.CRITICAL
+                32: riskyLevel.LOW,
+                48: riskyLevel.MEDIUM,
+                64: riskyLevel.HIGH,
+                72: riskyLevel.CRITICAL
             }
         },
         introspect: {
@@ -183,11 +187,12 @@ const actionPolicies = {
                 12: riskyLevel.CRITICAL
             },
             generate: {
+                // 用户浏览器行为
                 attempt: {
-                    4: riskyLevel.LOW,
-                    8: riskyLevel.MEDIUM,
-                    12: riskyLevel.HIGH,
-                    16: riskyLevel.CRITICAL
+                    16: riskyLevel.LOW,
+                    24: riskyLevel.MEDIUM,
+                    32: riskyLevel.HIGH,
+                    64: riskyLevel.CRITICAL
                 }
             },
             // 传入了非本App 生成的 IntrospectToken，视为攻击行为
@@ -203,22 +208,22 @@ const actionPolicies = {
 
 const dimensionPolicies: Record<string, Record<number, RiskyLevel>> = {
     user: {
-        6: riskyLevel.LOW,
-        12: riskyLevel.MEDIUM,
-        24: riskyLevel.HIGH,
-        40: riskyLevel.CRITICAL
+        20: riskyLevel.LOW,
+        40: riskyLevel.MEDIUM,
+        64: riskyLevel.HIGH,
+        72: riskyLevel.CRITICAL
     },
     session: {
-        6: riskyLevel.LOW,
-        12: riskyLevel.MEDIUM,
-        24: riskyLevel.HIGH,
-        40: riskyLevel.CRITICAL
+        16: riskyLevel.LOW,
+        32: riskyLevel.MEDIUM,
+        48: riskyLevel.HIGH,
+        64: riskyLevel.CRITICAL
     },
     app: {
-        8: riskyLevel.LOW,
-        16: riskyLevel.MEDIUM,
-        24: riskyLevel.HIGH,
-        40: riskyLevel.CRITICAL
+        16: riskyLevel.LOW,
+        32: riskyLevel.MEDIUM,
+        48: riskyLevel.HIGH,
+        64: riskyLevel.CRITICAL
     }
 }
 

@@ -44,7 +44,6 @@ export const processSessionGeneration = async (identifier: 'email' | 'username' 
             isPrimary = findResult.data.isPrimary
             userId = findResult.data.userId
 
-            PassportGuard.count('session.generate.attempt')
             const evaluateResult = await PassportGuard.evaluateAction('session.generate.attempt')
             if (!evaluateResult.allowed)
                 return structuredReturn(false, 429, 'Too many session generation attempts. Please try again later.')
@@ -88,7 +87,6 @@ export const processSessionGeneration = async (identifier: 'email' | 'username' 
             userId = findResult.data.id
             isPrimary = true
 
-            PassportGuard.count('session.generate.attempt')
             const evaluateResult = await PassportGuard.evaluateAction('session.generate.attempt')
             if (!evaluateResult.allowed)
                 return structuredReturn(false, 429, 'Too many session generation attempts. Please try again later.')
