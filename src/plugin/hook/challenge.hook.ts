@@ -2,6 +2,7 @@ import { findChallengePassKey } from '@service/challenge.service'
 import { ContextService } from '@service/context.service'
 import { structuredResponse } from '@util/common.util'
 import { clearSecureCookie, readSecureCookie } from '@util/cookie.util'
+import { normalizeIp } from '@util/ip.util'
 import { logger } from '@util/logger.util'
 import { FastifyReply, FastifyRequest } from 'fastify'
 
@@ -38,6 +39,12 @@ export const challengeHook = async (req: FastifyRequest, reply: FastifyReply) =>
         return
     }
 
+    // 先检查是否启用挑战，启用后再规格化 IP 地址
+    const normalizeResult = normalizeIp(req.ip)
+    if (!normalizeResult.status || !normalizeResult.data)
+        return reply.status(500).send(structuredResponse(false, 500, 'internal error'))
+    const normalizedIp = normalizeResult.data
+
     const guardState = req.passportGuard
 
     if (!guardState?.requiresChallenge) {
@@ -47,7 +54,7 @@ export const challengeHook = async (req: FastifyRequest, reply: FastifyReply) =>
     logger.debug('hook/challenge', 'Challenge verification required for current request', {
         url: req.url,
         method: req.method,
-        ip: req.ip,
+        ip: normalizedIp,
         level: guardState.level
     })
 
@@ -59,7 +66,7 @@ export const challengeHook = async (req: FastifyRequest, reply: FastifyReply) =>
     }
 
     // 验证 passKey 有效性 + IP 绑定
-    const passKeyResult = await findChallengePassKey(passKey, req.ip)
+    const passKeyResult = await findChallengePassKey(passKey, normalizedIp)
     if (!passKeyResult.status) {
         logger.debug('hook/challenge', 'Challenge passKey validation failed, returning 999', {
             message: passKeyResult.message
