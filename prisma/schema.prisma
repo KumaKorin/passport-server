@@ -234,11 +234,11 @@ model ProfileAuthorizedApp {
 model Pairwise {
   id String @id @default(uuid())
 
-  profile   Profile @relation(fields: [profileId], references: [id], onDelete: Restrict)
-  profileId String  @map("profile_id")
-
   app   App    @relation(fields: [appId], references: [id], onDelete: Restrict)
   appId String @map("app_id")
+
+  profile   Profile? @relation(fields: [profileId], references: [id], onDelete: Restrict)
+  profileId String?  @map("profile_id")
 
   user   User?   @relation(fields: [userId], references: [id], onDelete: Restrict)
   userId String? @map("user_id")
@@ -247,5 +247,6 @@ model Pairwise {
   updatedAt DateTime @updatedAt @map("updated_at")
 
   @@unique([profileId, appId], name: "uniq_profile_app")
+  @@unique([userId, appId], name: "uniq_user_app")
   @@map("pairwises")
 }
