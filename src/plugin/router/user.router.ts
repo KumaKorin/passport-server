@@ -1,8 +1,13 @@
-import { fetchCurrentProfileHandler, updateUserHandler } from '@controller/user.controller'
+import {
+    fetchCurrentProfileHandler,
+    listUserAuthorizedAppsHandler,
+    revokeUserAuthorizedAppHandler,
+    updateUserHandler
+} from '@controller/user.controller'
 import { sessionHook } from '@plugin/hook/session.hook'
 import { sessionPrimaryGuardHook } from '@plugin/hook/sessionPrimaryGuard.hook'
 import { sessionRequiredHook } from '@plugin/hook/sessionRequired.hook'
-import { userSettingsRequestSchema } from '@schema/user.schema'
+import { userRevokeAuthorizedAppRequestSchema, userSettingsRequestSchema } from '@schema/user.schema'
 import { FastifyInstance, FastifyPluginAsync, FastifyPluginOptions } from 'fastify'
 import { ZodTypeProvider } from 'fastify-type-provider-zod'
 
@@ -23,5 +28,12 @@ export const userRouter: FastifyPluginAsync = async (fastify: FastifyInstance, _
     router.register(async (router) => {
         router.addHook('preHandler', sessionPrimaryGuardHook)
         router.patch('/settings', { schema: { body: userSettingsRequestSchema } }, updateUserHandler)
+
+        router.get('/me/authorization', listUserAuthorizedAppsHandler)
+        router.post(
+            '/me/authorization/revoke',
+            { schema: { body: userRevokeAuthorizedAppRequestSchema } },
+            revokeUserAuthorizedAppHandler
+        )
     })
 }

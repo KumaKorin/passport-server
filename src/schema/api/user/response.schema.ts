@@ -85,3 +85,63 @@ const userSettingsOTPSchema = z.object({
 export const userSettingsResponseSchema = z.union([userSettingsUpdatedSchema, userSettingsOTPSchema])
 
 export type UserSettingsResponse = z.infer<typeof userSettingsResponseSchema>
+
+// ============================================================
+// GET /api/v1/user/me/authorization
+// ============================================================
+
+const authorizedAppItemSchema = z.object({
+    id: z.string(),
+    name: z.string(),
+    description: z.string().nullable(),
+    app_icon: z.string().nullable(),
+    app_url: z.string().nullable(),
+    authorized_at: z.date()
+})
+
+const profileSubjectAuthorizationsSchema = z.object({
+    subject_type: z.literal('profile'),
+    subject_id: z.string(),
+    profile: z.object({
+        id: z.string(),
+        status: z.string(),
+        player_name: z.string().optional(),
+        player_role: z.string().optional(),
+        is_primary: z.boolean()
+    }),
+    authorized_apps: z.array(authorizedAppItemSchema)
+})
+
+const userSubjectAuthorizationsSchema = z.object({
+    subject_type: z.literal('user'),
+    subject_id: z.string(),
+    user: z.object({
+        id: z.string(),
+        status: z.string(),
+        username: z.string(),
+        global_role: z.string()
+    }),
+    authorized_apps: z.array(authorizedAppItemSchema)
+})
+
+export const subjectAuthorizationsSchema = z.discriminatedUnion('subject_type', [
+    profileSubjectAuthorizationsSchema,
+    userSubjectAuthorizationsSchema
+])
+
+export const userAuthorizedAppsResponseSchema = z.array(subjectAuthorizationsSchema)
+
+export type UserAuthorizedAppsResponse = z.infer<typeof userAuthorizedAppsResponseSchema>
+export type AuthorizedAppItem = z.infer<typeof authorizedAppItemSchema>
+export type SubjectAuthorizations = z.infer<typeof subjectAuthorizationsSchema>
+
+// ============================================================
+// POST /api/v1/user/me/authorization/revoke
+// ============================================================
+
+export const userRevokeAuthorizedAppResponseSchema = z.object({
+    revoked: z.boolean(),
+    is_record_exist: z.boolean()
+})
+
+export type UserRevokeAuthorizedAppResponse = z.infer<typeof userRevokeAuthorizedAppResponseSchema>

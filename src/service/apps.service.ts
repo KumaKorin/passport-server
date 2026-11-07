@@ -1,7 +1,10 @@
 import { App } from '@generated/prisma/browser'
 import { buildCacheKey } from '@passport-types/cache.type'
 import {
+    batchReadProfileAuthorizedAppsList,
     deleteApp,
+    deleteProfileAuthorizations,
+    deleteUserAuthorizations,
     insertApp,
     InsertAppParams,
     insertProfileAuthorization,
@@ -11,6 +14,8 @@ import {
     readApp,
     readAppList,
     readAppListByUser,
+    readProfileAuthorizedAppsList,
+    readUserAuthorizedApps,
     updateApp,
     UpdateAppParams
 } from '@repo/apps.repo'
@@ -409,5 +414,61 @@ export const isAppBelongToUser = async (appId: string, userId: string) => {
         )
     } catch (error) {
         return serviceErrorHandler(error, 'service/apps', 'Error checking app ownership')
+    }
+}
+
+type FindProfileAuthorizedListInput<IsBatch extends boolean> = IsBatch extends true ? string[] : string
+export const findProfileAuthorizedList = async <IsBatch extends boolean>(
+    isBatch: IsBatch,
+    profileId: FindProfileAuthorizedListInput<IsBatch>
+) => {
+    logger.debug('service/apps', 'Finding authorized apps for profile', { profileId })
+    try {
+        let result
+
+        if (isBatch) {
+            result = await batchReadProfileAuthorizedAppsList(profileId as string[])
+        } else {
+            result = await readProfileAuthorizedAppsList(profileId as string)
+        }
+
+        if (!result.status || result.data === undefined) return structuredReturn(false, result.code, result.message)
+
+        return structuredReturn(true, 200, 'Profile authorized apps retrieved successfully', result.data)
+    } catch (error) {
+        return serviceErrorHandler(error, 'service/apps', 'Error finding profile authorized apps')
+    }
+}
+
+export const findUserAuthorizedList = async (userId: string) => {
+    logger.debug('service/apps', 'Finding authorized apps for user', { userId })
+
+    try {
+        const result = await readUserAuthorizedApps(userId)
+
+        if (!result.status || result.data === undefined) return structuredReturn(false, result.code, result.message)
+
+        return structuredReturn(true, 200, 'User authorized apps retrieved successfully', result.data)
+    } catch (error) {
+        return serviceErrorHandler(error, 'service/apps', 'Error finding user authorized apps')
+    }
+}
+
+export const revokeAppAuthorization = async (identifierType: 'profile' | 'user', value: string, appId: string) => {
+    logger.debug('service/apps', 'Revoking profile authorization for app', {
+        payload: `${identifierType}${value}`,
+        appId
+    })
+    try {
+        if (identifierType === 'profile') {
+            const result = await deleteProfileAuthorizations(value, appId)
+            if (!result.status) return structuredReturn(false, result.code, result.message)
+        } else {
+            const result = await deleteUserAuthorizations(value, appId)
+            if (!result.status) return structuredReturn(false, result.code, result.message)
+        }
+        return structuredReturn(true, 200, 'Profile authorization revoked successfully')
+    } catch (error) {
+        return serviceErrorHandler(error, 'service/apps', 'Error revoking profile authorization for app')
     }
 }

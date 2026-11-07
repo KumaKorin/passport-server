@@ -203,20 +203,6 @@ export const countUserProfiles = async (userId: string) => {
     }
 }
 
-export const readUserAuthorizedApps = async (userId: string) => {
-    logger.debug('repo/user', 'Reading user authorized apps', { userId })
-    try {
-        const apps = await db.userAuthorizedApp.findMany({
-            where: {
-                userId
-            }
-        })
-        return structuredReturn(true, 200, 'User authorized apps retrieved successfully', apps)
-    } catch (error) {
-        return repoErrorHandler(error, 'repo/user', 'Error when reading user authorized apps')
-    }
-}
-
 export const isUserAuthorizedForApp = async (userId: string, appId: string) => {
     logger.debug('repo/user', 'Checking if user is authorized for app', { userId, appId })
     try {
@@ -232,49 +218,5 @@ export const isUserAuthorizedForApp = async (userId: string, appId: string) => {
         })
     } catch (error) {
         return repoErrorHandler(error, 'repo/user', 'Error when checking if user is authorized for app')
-    }
-}
-
-export const deleteUserAuthorizedApp = async (userId: string, appId: string) => {
-    logger.debug('repo/user', 'Deleting user authorized app', { userId, appId })
-    try {
-        const deleteResult = await db.userAuthorizedApp.delete({
-            where: {
-                userId_appId: {
-                    userId,
-                    appId
-                }
-            }
-        })
-        logger.debug('repo/user', 'User authorized app deleted successfully', { deleteResult })
-        return structuredReturn(true, 200, 'User authorized app deleted successfully')
-    } catch (error) {
-        return repoErrorHandler(error, 'repo/user', 'Error when deleting user authorized app')
-    }
-}
-
-type BatchDeleteParams =
-    | [userId: string, deleteType: 'delAll']
-    | [userId: string, deleteType: 'delMany', appIds: [string, ...string[]]]
-
-export const batchDeleteUserAuthorizedApps = async (...[userId, deleteType, appIds]: BatchDeleteParams) => {
-    logger.debug('repo/user', 'Batch deleting user authorized apps', { userId, appIds })
-
-    if (deleteType === 'delMany' && appIds.length === 0)
-        return structuredReturn(false, 400, 'No app IDs provided for batch deletion')
-
-    const whereField = deleteType === 'delMany' ? { appId: { in: appIds } } : {}
-
-    try {
-        const deleteResult = await db.userAuthorizedApp.deleteMany({
-            where: {
-                userId,
-                ...whereField
-            }
-        })
-        logger.debug('repo/user', 'User authorized apps batch deleted successfully', { deleteResult })
-        return structuredReturn(true, 200, 'User authorized apps batch deleted successfully')
-    } catch (error) {
-        return repoErrorHandler(error, 'repo/user', 'Error when batch deleting user authorized apps')
     }
 }

@@ -1,10 +1,12 @@
 import { Player } from '@generated/prisma/browser'
 import { Profile, User } from '@generated/prisma/client'
+import { findProfileAuthorizedList, findUserAuthorizedList, revokeAppAuthorization } from '@service/apps.service'
+import { AuditService } from '@service/audit.service'
 import { verifyPasswd } from '@service/auth.service'
 import { isEmailCanSend, sendOTPEmail, verifyOTP } from '@service/mailer.service'
 import { PassportGuard } from '@service/passportguard.service'
 import { checkPasswd } from '@service/passwd.service'
-import { findProfileListByUser, findProfileWithPlayer } from '@service/profile.service'
+import { findProfile, findProfileListByUser, findProfileWithPlayer } from '@service/profile.service'
 import { revokeAllSessionsForUser, SessionData } from '@service/session.service'
 import { editUser, findUser, isDataUnique } from '@service/user.service'
 import { omitDeepKeys, structuredReturn } from '@util/common.util'
@@ -222,5 +224,257 @@ export const processUserUpdate = async (
         return structuredReturn(true, 200, 'User updated successfully', { updated: true })
     } catch (error) {
         return serviceErrorHandler(error, 'processor/user', 'Error processing user update')
+    }
+}
+
+export interface AuthorizedAppInfo {
+    id: string
+    name: string
+    description: string | null
+    appIcon: string | null
+    appUrl: string | null
+    authorizedAt: Date
+}
+
+type ProfileDetail = {
+    id: string
+    status: Profile['status']
+    playerName?: string
+    playerRole?: Player['role']
+    isPrimary: boolean
+}
+
+type UserDetail = {
+    id: string
+    status: User['status']
+    username: User['username']
+    globalRole: User['globalRole']
+}
+
+interface BaseSubjectAuthorizations {
+    subjectId: string
+    authorizedApps: AuthorizedAppInfo[]
+}
+
+export type SubjectAuthorizations =
+    | (BaseSubjectAuthorizations & {
+          subjectType: 'profile'
+          profile: ProfileDetail
+          user?: never // 严格禁止出现 user
+      })
+    | (BaseSubjectAuthorizations & {
+          subjectType: 'user'
+          user: UserDetail
+          profile?: never // 严格禁止出现 profile
+      })
+
+export const processReadUserAuthorizations = async (userId: string) => {
+    logger.debug('processor/user', 'Start processing read user authorizations')
+
+    // 初始化遍历 Array
+    const finalResult: SubjectAuthorizations[] = []
+
+    try {
+        const findUserResult = await findUser('id', userId)
+        if (!findUserResult.status || !findUserResult.data)
+            return structuredReturn(false, findUserResult.code, findUserResult.message)
+
+        const userInfo = findUserResult.data
+
+        // 查询 用户 授权 的 App
+        const userLevelRecordsResult = await findUserAuthorizedList(userId)
+        if (!userLevelRecordsResult.status || !userLevelRecordsResult.data)
+            return structuredReturn(false, userLevelRecordsResult.code, userLevelRecordsResult.message)
+
+        const userLevelRecords = []
+        for (const record of userLevelRecordsResult.data) {
+            const appInfo = record.app
+            const structuredInfo = {
+                ...appInfo,
+                authorizedAt: record.createdAt
+            } satisfies AuthorizedAppInfo
+
+            userLevelRecords.push(structuredInfo)
+        }
+        const finalUserLevelRecords = {
+            subjectType: 'user',
+            subjectId: userId,
+            user: {
+                id: userId,
+                status: userInfo.status,
+                username: userInfo.username,
+                globalRole: userInfo.globalRole
+            },
+            authorizedApps: userLevelRecords
+        } satisfies SubjectAuthorizations
+
+        finalResult.push(finalUserLevelRecords)
+
+        // 获取 用户的 Profile
+        const profileLevelRecordsResult = await findProfileListByUser(userId)
+        if (!profileLevelRecordsResult.status || !profileLevelRecordsResult.data)
+            return structuredReturn(false, profileLevelRecordsResult.code, profileLevelRecordsResult.message, [])
+
+        // 无 Profile 时提前返回来避免后续的流程
+        if (profileLevelRecordsResult.data.length === 0)
+            return structuredReturn(true, 200, 'Successfully fetched records', finalResult)
+        const profiles = profileLevelRecordsResult.data
+
+        // 获取 ProfileId Array
+        const profileId = []
+        for (const profile of profiles) {
+            profileId.push(profile.id)
+        }
+
+        // 批量查询
+        const findResult = await findProfileAuthorizedList(true, profileId)
+        if (!findResult.status || !findResult.data)
+            return structuredReturn(false, 500, 'Failed to get profile authorized app list')
+
+        // 生成 Map
+        const profileAppsMap: Record<string, AuthorizedAppInfo[]> = {}
+        for (const record of findResult.data) {
+            const list = (profileAppsMap[record.profileId] ??= [])
+            list.push({ ...record.app, authorizedAt: record.createdAt })
+        }
+
+        const finalProfileRecords: SubjectAuthorizations[] = []
+        for (const profile of profiles) {
+            const finalProfileAuthorizedList: SubjectAuthorizations = {
+                subjectType: 'profile',
+                subjectId: profile.id,
+                profile: {
+                    id: profile.id,
+                    status: profile.status,
+                    playerName: profile.player?.playerName,
+                    playerRole: profile.player?.role,
+                    isPrimary: profile.isPrimary
+                },
+                authorizedApps: profileAppsMap[profile.id] || []
+            }
+
+            finalProfileRecords.push(finalProfileAuthorizedList)
+        }
+
+        finalResult.push(...finalProfileRecords)
+        return structuredReturn(true, 200, 'Successfully fetched records', finalResult)
+    } catch (error) {
+        return serviceErrorHandler(error, 'processor/user', 'Error processing read user authorizations')
+    }
+}
+
+export const processUserRevokeAuthorizedApp = async (
+    subjectType: 'profile' | 'user',
+    subjectId: string,
+    appId: string,
+    sessionData: SessionData
+) => {
+    logger.debug('processor/user', 'Starting revoke user authorization', { subjectId, subjectType, appId })
+
+    // 检查 Session 类型是否为 Primary
+    if (!sessionData.isPrimary)
+        return structuredReturn(false, 403, 'Only primary session can do this, please elevate session first')
+
+    // 用户 ProfileRevoke 函数
+    const revokeProfileAuthorization = async (userId: string, profileId: string, appId: string) => {
+        // 检查归属是否一致
+        const profileFindResult = await findProfile(profileId)
+        const resultCode = profileFindResult.code === 200 ? 500 : profileFindResult.code
+
+        if (!profileFindResult.status || !profileFindResult.data)
+            return structuredReturn(false, resultCode, profileFindResult.message)
+
+        if (profileFindResult.data.userId !== userId) {
+            // 攻击行为，必须审计
+            PassportGuard.count('user.profile.revokeAuthThatNotBelongToUser')
+            AuditService.recordSecurityLog({
+                action: 'security.dangerouslyRequest.revokeProfileAuthThatNotBelongToUser',
+                details: {
+                    userId,
+                    profileId,
+                    appId
+                }
+            })
+            return structuredReturn(false, 403, 'You can only revoke profile that belong to your account')
+        }
+
+        const revokeResult = await revokeAppAuthorization('profile', profileId, appId)
+
+        // 幂等性返回，通过 data 判断是否成功
+        if (revokeResult.code === 404)
+            return structuredReturn(true, 200, 'Successfully revoked your authorization', {
+                revoked: true,
+                isRecordExist: false
+            })
+
+        if (!revokeResult.status)
+            return structuredReturn(
+                false,
+                revokeResult.code || 500,
+                revokeResult.message || 'Failed to revoke your authorizations at this time, please try again later'
+            )
+
+        // 审计操作
+        AuditService.recordAudit({
+            action: 'user.profile.oauth.app.revokeAuthorize',
+            details: { profileId, appId }
+        })
+
+        return structuredReturn(true, 200, 'Successfully revoked your authorization', {
+            revoked: true,
+            isRecordExist: true
+        })
+    }
+
+    // 用户授权 Revoke 函数
+    const revokeUserAuthorization = async (userId: string, subjectUserId: string, appId: string) => {
+        if (userId !== subjectUserId) {
+            PassportGuard.count('user.revokeOtherUserAuth')
+            AuditService.recordSecurityLog({
+                action: 'security.dangerouslyRequest.revokeOtherUserAuth',
+                details: {
+                    userId,
+                    targetUserId: subjectUserId,
+                    appId
+                }
+            })
+            return structuredReturn(false, 403, 'You can only revoke your own authorization')
+        }
+
+        const revokeResult = await revokeAppAuthorization('user', subjectUserId, appId)
+        // 幂等性返回，通过 data 判断是否成功
+        if (revokeResult.code === 404)
+            return structuredReturn(true, 200, 'Successfully revoked your authorization', {
+                revoked: true,
+                isRecordExist: false
+            })
+
+        if (!revokeResult.status)
+            return structuredReturn(
+                false,
+                revokeResult.code || 500,
+                revokeResult.message || 'Failed to revoke your authorizations at this time, please try again later'
+            )
+
+        // 审计操作
+        AuditService.recordAudit({
+            action: 'user.oauth.app.revokeAuthorize',
+            details: { appId }
+        })
+        return structuredReturn(true, 200, 'Successfully revoked your authorization', {
+            revoked: true,
+            isRecordExist: true
+        })
+    }
+
+    try {
+        switch (subjectType) {
+            case 'profile':
+                return await revokeProfileAuthorization(sessionData.userId, subjectId, appId)
+            case 'user':
+                return await revokeUserAuthorization(sessionData.userId, subjectId, appId)
+        }
+    } catch (error) {
+        return serviceErrorHandler(error, 'processor/user', 'Error processing revoke user authorization')
     }
 }
