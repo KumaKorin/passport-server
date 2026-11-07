@@ -189,10 +189,30 @@ Controller (路由处理) → Processor (业务编排) → Service (领域逻辑
 ### User — 获取已授权应用列表 `/api/v1/user/me/authorization`
 
 - **认证**: ✅ **Primary Session**（非 Primary 会话将被 `sessionPrimaryGuardHook` 拦截为 403）
-- **说明**: 获取当前用户下所有主体（各 Profile 等）已授权的应用列表，按主体聚合分组展示，已剔除应用密钥等敏感字段
-- **返回**: 数组，每个元素包含主体类型、主体 ID、Profile 概要以及该主体已授权的应用列表
+- **说明**: 获取当前用户自身（User 级别）以及名下所有档案（Profile 级别）已授权的应用列表，按主体聚合分组展示，已剔除应用密钥等敏感字段。响应格式为可辨识联合类型（Discriminated Union，依据 `subject_type` 区分）。
+- **返回**: 数组，首项为当前用户自身级别的授权（`subject_type: "user"`），后续项为各档案级别的授权（`subject_type: "profile"`）：
     ```json
     [
+        {
+            "subject_type": "user",
+            "subject_id": "user-uuid",
+            "user": {
+                "id": "user-uuid",
+                "status": "ACTIVE",
+                "username": "Steve",
+                "global_role": "USER"
+            },
+            "authorized_apps": [
+                {
+                    "id": "app-uuid-1",
+                    "name": "MIAOMC Cloud",
+                    "description": "官方云服务",
+                    "app_icon": "https://example.com/icon.png",
+                    "app_url": "https://example.com",
+                    "authorized_at": "2026-11-06T12:00:00.000Z"
+                }
+            ]
+        },
         {
             "subject_type": "profile",
             "subject_id": "profile-uuid",
@@ -205,7 +225,7 @@ Controller (路由处理) → Processor (业务编排) → Service (领域逻辑
             },
             "authorized_apps": [
                 {
-                    "id": "app-uuid",
+                    "id": "app-uuid-2",
                     "name": "MIAOMC Forum",
                     "description": "官方论坛",
                     "app_icon": "https://example.com/icon.png",
@@ -225,9 +245,12 @@ Controller (路由处理) → Processor (业务编排) → Service (领域逻辑
     - 若 `subject_type === 'profile'`：必须为当前操作者名下的 Profile，越权操作将记录安全审计并触发风控计数；
     - 若 `subject_type === 'user'`：必须为当前操作者自身；
 - **注意**:
+    - **幂等性保障**：撤销操作具备幂等语义，重复撤销或记录原本不存在时均返回 HTTP 200；
     - 撤销授权会删除对应的授权记录（`ProfileAuthorizedApp` 或 `UserAuthorizedApp`），使得第三方应用的 Introspect Token 立即失效；
     - **不会删除 `Pairwise` 映射**（保留用户匿名标识，以便未来重新授权时保持一致）；
-- **返回**: `{ revoked: true }`（HTTP 200）
+- **返回**: `{ revoked: true, is_record_exist: boolean }`（HTTP 200）
+    - `revoked`: 固定为 `true`，表示当前状态已确认为未授权；
+    - `is_record_exist`: `true` 表示实际删除了已有记录，`false` 表示命中幂等（记录原先已不存在或已被撤销）。
 
 ### Profile — Profile 列表 `/api/v1/profile/list`
 
