@@ -46,7 +46,7 @@ model User {
   password String
 
   userOptions Json @default("{}") @map("user_options")
-
+  
   createdAt   DateTime  @default(now()) @map("created_at")
   updatedAt   DateTime  @updatedAt @map("updated_at")
   lastLoginAt DateTime? @map("last_login_at")
@@ -130,8 +130,14 @@ enum AppStatus {
   DELETED
 }
 
+enum SubjectType {
+  USER
+  PROFILE
+}
+
 model App {
-  status AppStatus @default(ACTIVE)
+  status      AppStatus   @default(ACTIVE)
+  subjectType SubjectType @default(PROFILE) @map("subject_type")
 
   id     String @id @default(uuid())
   secret String @unique
