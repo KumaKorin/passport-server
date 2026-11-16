@@ -473,7 +473,7 @@ describe('oauth.controller response contract test', () => {
                     subjectName: 'TestUser'
                 },
                 requiredData: {
-                    user: { username: 'TestUser' }
+                    displayName: 'TestUser'
                 }
             }
             ;(oauthProcessor.processAppIntrospectRedeem as jest.Mock).mockResolvedValueOnce(
@@ -503,7 +503,7 @@ describe('oauth.controller response contract test', () => {
                     subject_name: 'TestUser'
                 },
                 required_data: {
-                    user: { username: 'TestUser' }
+                    display_name: 'TestUser'
                 }
             })
         })

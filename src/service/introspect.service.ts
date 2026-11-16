@@ -24,7 +24,6 @@ const IntrospectCacheKey = {
 
 export interface IntrospectTokenData {
     appId: string
-    appScope: AppScope[]
 
     subjectType: SubjectType
     subjectId: string
@@ -88,7 +87,6 @@ export const createIntrospect = async (appId: string, subjectType: SubjectType, 
         // 开始构建 Introspect 数据
         structuredIntrospectData = {
             appId,
-            appScope: appMetaData.appScope || [],
             subjectType,
             subjectId: finalSubjectId,
             subjectName: findUserResult.data.displayName || findUserResult.data.username,
@@ -137,7 +135,6 @@ export const createIntrospect = async (appId: string, subjectType: SubjectType, 
         // 开始构建 Introspect 数据
         structuredIntrospectData = {
             appId,
-            appScope: appMetaData.appScope || [],
             subjectType,
             subjectId: finalSubjectId,
             subjectName: findProfileResult.data.player?.playerName,

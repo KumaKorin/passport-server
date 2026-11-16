@@ -597,13 +597,13 @@ export const processAppTicketRedemption = async (ticket: string, appId: string) 
 /**
  * @description 文件内部函数，用于处理 introspectToken 的 requiredData 解析逻辑
  */
-const processResolveRequiredData = async (introspectData: IntrospectTokenData) => {
+const processResolveRequiredData = async (introspectData: IntrospectTokenData, appScope: AppScope[]) => {
     logger.debug('processor/app', 'Resolving required data for introspect token')
 
     try {
         // 获取 App 申请的 Scope
         // 先 normalize
-        const normalizedScopes = AppIdentityScopeHelper.normalize(introspectData.appScope)
+        const normalizedScopes = AppIdentityScopeHelper.normalize(appScope)
         const scopes: AppScope[] = normalizedScopes
 
         // 获取 App Required Data
@@ -709,6 +709,15 @@ export const processAppIntrospectRedeem = async (it: string, appId: string) => {
     logger.debug('processor/app', 'Redeeming app introspect token', { introspectToken: it.slice(0, 10) + '...' })
 
     try {
+        // 先查找App 信息
+        const findAppResult = await findApp(appId)
+        if (!findAppResult.status || !findAppResult.data)
+            return structuredReturn(false, findAppResult.code || 500, findAppResult.message || 'Error finding app')
+
+        const appData = findAppResult.data
+        const normalizedScopes = AppIdentityScopeHelper.normalize(appData.scopes)
+
+        // 查找 introspectToken 信息
         const findIntrospectResult = await findIntrospect(it)
         if (!findIntrospectResult.status || !findIntrospectResult.data)
             return structuredReturn(
@@ -763,7 +772,7 @@ export const processAppIntrospectRedeem = async (it: string, appId: string) => {
             // 如果缓存时间存在，但 requiredData 不存在，则需要重新解析 requiredData
             if (
                 !introspectData.requiredData &&
-                !introspectData.appScope.includes('passport:identity:none' satisfies AppScope)
+                !normalizedScopes.includes('passport:identity:none' satisfies AppScope)
             ) {
                 needUpdateRequiredData = true
             }
@@ -774,7 +783,7 @@ export const processAppIntrospectRedeem = async (it: string, appId: string) => {
 
         // 重新解析 requiredData
         if (needUpdateRequiredData) {
-            const requiredDataResult = await processResolveRequiredData(introspectData)
+            const requiredDataResult = await processResolveRequiredData(introspectData, normalizedScopes)
             if (!requiredDataResult.status || !requiredDataResult.data)
                 return structuredReturn(
                     false,

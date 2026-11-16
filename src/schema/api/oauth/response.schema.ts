@@ -109,9 +109,81 @@ export type OAuthAuthorizeResponse = z.infer<typeof oauthAuthorizeResponseSchema
 // GET /api/v1/oauth/introspect/redeem
 // ============================================================
 
+export const introspectMetaDataSchema = z.object({
+    pairwised: z.boolean(),
+    is_rotate: z.boolean(),
+    rotated_at: z.number().nullable(),
+    created_at: z.number(),
+    expired_at: z.number()
+})
+
+export type IntrospectMetaData = z.infer<typeof introspectMetaDataSchema>
+
+export const requiredUserBasicDataSchema = z.object({
+    display_name: z.string(),
+    email: z.string().optional()
+})
+
+export const requiredUserProfilePlayerSchema = z.object({
+    uuid: z.string(),
+    name: z.string(),
+    role: z.string()
+})
+
+export const requiredUserProfileItemSchema = z.object({
+    status: z.string(),
+    is_primary: z.boolean(),
+    player: requiredUserProfilePlayerSchema
+})
+
+export const requiredUserFullDataSchema = z.object({
+    status: z.string(),
+    display_name: z.string(),
+    role: z.string(),
+    username: z.string(),
+    email: z.string(),
+    profiles: z.array(requiredUserProfileItemSchema)
+})
+
+export const requiredProfileBasicDataSchema = z.object({
+    player: z.object({
+        uuid: z.string(),
+        name: z.string()
+    })
+})
+
+export const requiredProfileFullDataSchema = z.object({
+    status: z.string(),
+    is_primary: z.boolean(),
+    player: requiredUserProfilePlayerSchema
+})
+
+export const introspectRequiredDataSchema = z
+    .union([
+        requiredUserBasicDataSchema,
+        requiredUserFullDataSchema,
+        requiredProfileBasicDataSchema,
+        requiredProfileFullDataSchema
+    ])
+    .nullable()
+
+export type IntrospectRequiredData = z.infer<typeof introspectRequiredDataSchema>
+
+export const introspectDataSchema = z.object({
+    app_id: z.string(),
+    subject_type: z.enum(['user', 'profile']),
+    subject_id: z.string(),
+    subject_name: z.string(),
+    app_scope: z.array(z.string()).optional(),
+    meta_data: introspectMetaDataSchema.optional(),
+    required_data: introspectRequiredDataSchema.optional()
+})
+
+export type IntrospectData = z.infer<typeof introspectDataSchema>
+
 export const oauthIntrospectRedeemResponseSchema = z.object({
-    introspect_data: z.record(z.string(), z.unknown()),
-    required_data: z.unknown().nullable()
+    introspect_data: introspectDataSchema,
+    required_data: introspectRequiredDataSchema
 })
 
 export type OAuthIntrospectRedeemResponse = z.infer<typeof oauthIntrospectRedeemResponseSchema>

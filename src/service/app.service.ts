@@ -256,7 +256,9 @@ export const editApp = async (appId: string, updateData: UpdateAppParams, revoke
         }
 
         // 删除 App 缓存
-        void cache.removeCache(appCacheKey)
+        const cacheDeleteResult = await cache.removeCache(appCacheKey)
+        if (!cacheDeleteResult)
+            logger.error('service/apps', 'failed to delete app info cache after app update', { appId })
 
         return structuredReturn(true, 200, 'App basic info updated successfully')
     } catch (error) {
