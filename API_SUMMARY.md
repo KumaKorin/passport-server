@@ -99,7 +99,7 @@ Controller (路由处理) → Processor (业务编排) → Service (领域逻辑
 | `POST` | `/api/v1/oauth/ticket/generate`    | 服务端：生成临时 OAuth Ticket                     | ✅ App (HMAC)       |
 | `POST` | `/api/v1/oauth/ticket/redeem`      | 服务端：兑换 Ticket 为 Introspect Token           | ✅ App (HMAC)       |
 | `GET`  | `/api/v1/oauth/introspect/redeem`  | 服务端：验证 Introspect 并换取投影裁剪用户数据    | ✅ App + Introspect |
-| `POST` | `/api/v1/oauth/introspect/require` | 服务端：按需提取敏感扩展声明（email、real_id 等） | ✅ App + Introspect |
+| `POST` | `/api/v1/oauth/introspect/require` | 服务端：按需提取敏感扩展声明（email、real_id 等） | ✅ App + 可选 Introspect / Body subjectId |
 | `GET`  | `/api/v1/oauth/introspect/rotate`  | 服务端：轮换 Introspect Token                     | ✅ App + Introspect |
 
 ### 6. 玩家绑定模块 (`/bind`)
@@ -397,13 +397,27 @@ Controller (路由处理) → Processor (业务编排) → Service (领域逻辑
 
 ### OAuth — 按需提取敏感声明 `/api/v1/oauth/introspect/require`
 
-- **Header**: `x-miaomc-introspect: <introspect_token>`
-- **Body**: `{ required: "email" | "real_id" }`
-- **认证**: App Hook + Introspect Hook
+- **Header**:
+    - App HMAC 鉴权头（必选）：`x-miaomc-app-id`, `x-miaomc-app-nonce`, `x-miaomc-signature-expired-at`, `x-miaomc-signature`
+    - `x-miaomc-introspect: <introspect_token>`（**可选**：当 Body 提供 `subjectId` 时可缺省）
+- **Body**:
+    ```json
+    {
+        "required": "email" | "real_id",
+        "subjectId": "string (可选，未携带 introspect header 时必填)"
+    }
+    ```
+- **认证**: App Hook + Introspect Hook（未携带 Header 时放行交由处理器校验）
+- **主体标识符解析机制**:
+    - **模式 A (Token 凭据流)**: Header 携带 `x-miaomc-introspect`，优先使用，直接基于 Redis 缓存解析主体上下文（0 次 DB 读开销）。
+    - **模式 B (主体 ID 直传流)**: Header 不携带 Token，由 Body 传入 `subjectId`：
+        - 若 App 启用 Pairwise：系统自动通过 Pairwise 反查原始主体并严格校验 App 归属，杜绝跨 App 串号越权；
+        - 若 App 未启用 Pairwise：直接以原始主体 ID 校验授权并提取。
 - **返回**: `{ email?: string, real_id?: string }`
 - **权限与审计**:
-    - `email`: 校验 Token 是否包含 `passport:identity:email`，精准提取用户邮箱
-    - `real_id`: 校验 Token 是否包含 `passport:identity:real_id`，解析真实原始 ID，并记录高危安全审计日志 `security.oauth.resolveRealId`
+    - `email`: 校验 App Scope 是否包含 `passport:identity:email`，且主体已对当前 App 授权，精准提取用户邮箱
+    - `real_id`: 校验 App Scope 是否包含 `passport:identity:real_id`，且主体已对当前 App 授权，返回真实原始 ID，并记录高危安全审计日志 `security.oauth.resolveRealId`（包含租户视角 `pairwiseSubjectId`）
+    - 安全防御：若传入跨应用伪造的 Pairwise ID，拦截并记录 `security.dangerouslyRequest.app.pairwiseNotBelongToThisApp`（HTTP 403）
 
 ### OAuth — Introspect 轮换 `/api/v1/oauth/introspect/rotate`
 
@@ -498,7 +512,7 @@ Controller (路由处理) → Processor (业务编排) → Service (领域逻辑
 | `sessionRequiredHook`     | 校验请求必须携带有效的已登录 Session，未登录返回 HTTP 401                                      | 所有需要登录态的路由                                                                              |
 | `sessionPrimaryGuardHook` | 校验请求必须携带 **Primary Session**，非 Primary 会话拦截并返回 HTTP 403 提示提权              | `/user/settings`, `/user/me/authorization/*`, `/profile/set-primary`, `/app/*` 管理路由           |
 | `appHook`                 | 通过 HMAC-SHA256 签名验证 App 身份，挂载 `req.app`                                             | `/oauth/ticket/*`, `/oauth/introspect/*`                                                          |
-| `introspectHook`          | 验证 Introspect Token，检查 App 归属与有效期，挂载 `req.introspect`                            | `/oauth/introspect/*`                                                                             |
+| `introspectHook`          | 验证 Introspect Token，检查 App 归属与有效期，挂载 `req.introspect`（未携带 Header 则放行置为 undefined） | `/oauth/introspect/*`                                                                             |
 | `bindHook`                | 从 Cookie 读取并验证 Bind Session Token，挂载 `req.bind`                                       | `/bind/*`                                                                                         |
 | `challengeHook`           | 当 PassportGuard 判定需要质询时，验证 `passport-challenge-passkey` Cookie，无效则返回 HTTP 999 | 全局 preHandler，可通过子路由 `addHook('onRequest')` 设 `req.challenge = { enabled: false }` 关闭 |
 

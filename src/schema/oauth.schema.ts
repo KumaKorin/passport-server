@@ -33,7 +33,8 @@ export const oauthAuthorizeRequestSchema = z.object({
 export type OAuthAuthorizeRequest = z.infer<typeof oauthAuthorizeRequestSchema>
 
 export const oauthIntrospectRequireRequestSchema = z.object({
-    required: z.enum(['email', 'real_id'])
+    required: z.enum(['email', 'real_id']),
+    subjectId: z.string().max(128).optional()
 })
 
 export type OAuthIntrospectRequireRequest = z.infer<typeof oauthIntrospectRequireRequestSchema>

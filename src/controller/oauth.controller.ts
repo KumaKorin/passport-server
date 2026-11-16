@@ -5,7 +5,8 @@ import {
     processAppTicketRedemption,
     processSubjectAuthorize,
     processSubjectConsent,
-    processSubjectFetch
+    processSubjectFetch,
+    ResolveRequireClaimSubjectIdentifier
 } from '@processor/oauth.processor'
 import {
     OAuthAuthorizeRequest,
@@ -154,13 +155,29 @@ export const requireOAuthIntrospectHandler = async (
     const { id } = req.app!
     const { token: itToken, data: itData } = req.introspect || {}
 
-    if (!id || !itToken || !itData) {
+    if (!id) {
         PassportGuard.count('app.request.unauthorized')
         return reply.status(403).send(structuredResponse(false, 403, 'Request Unauthorized!'))
     }
 
+    let processIdentifier: ResolveRequireClaimSubjectIdentifier
+
     try {
-        const processResult = await processAppIntrospectRequire(itToken, id, req.body.required)
+        // 构建 processIdentifier：优先使用 introspect token，如果没有，则使用 subjectId
+        if (itToken) {
+            if (!itData)
+                return reply.status(500).send(structuredResponse(false, 500, 'Failed to retrieve introspect data'))
+            processIdentifier = { introspectToken: itToken }
+        } else {
+            if (!req.body.subjectId)
+                return reply
+                    .status(400)
+                    .send(structuredResponse(false, 400, 'subjectId is required when no introspect token is provided'))
+
+            processIdentifier = { subjectId: req.body.subjectId }
+        }
+
+        const processResult = await processAppIntrospectRequire(id, req.body.required, processIdentifier)
         if (!processResult.status || !processResult.data) {
             return reply
                 .status(processResult.code || 500)

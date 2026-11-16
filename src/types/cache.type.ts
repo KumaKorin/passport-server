@@ -114,6 +114,7 @@ export const CacheKey = {
     },
 
     app: {
+        info: defineCacheKey('app:id:{appId}:info'),
         secret: defineCacheKey('app:id:{appId}:secret'),
         create: { lock: defineCacheKey('app:name:{name}:create:lock') },
         update: { lock: defineCacheKey('app:id:{appId}:update:lock') },

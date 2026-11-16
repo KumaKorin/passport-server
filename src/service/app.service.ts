@@ -176,14 +176,22 @@ export const createApp = async (Params: CreateAppParams, createdByUserId?: strin
     }
 }
 
+type FindAppResult = Omit<App, 'secret'>
 export const findApp = async (appId: string) => {
     logger.debug('service/apps', 'reading app', { appId })
+    const cacheKey = buildCacheKey('app.info', { appId })
     try {
+        const cachedResult = await cache.readCache<FindAppResult>(cacheKey)
+        if (cachedResult) return structuredReturn(true, 200, 'App retrieved successfully', cachedResult)
+
         const result = await readApp(appId)
         if (!result.status) return structuredReturn(false, result.code, result.message)
 
         const { secret: _secret, ...appData } = result.data as App
-        const safeAppData = appData
+        const safeAppData = appData as FindAppResult
+
+        // 缓存结果
+        void cache.insertCache(cacheKey, safeAppData, 30 * 60)
 
         return structuredReturn(true, 200, 'App retrieved successfully', safeAppData)
     } catch (error) {
@@ -208,6 +216,7 @@ export const findAppList = async (offset: number = 0, limit: number = 10) => {
 export const editApp = async (appId: string, updateData: UpdateAppParams, revokeAllConsent: boolean = true) => {
     logger.debug('service/apps', 'updating app info', { appId })
 
+    const appCacheKey = buildCacheKey('app.info', { appId })
     const lockKey = buildCacheKey('app.update.lock', { appId })
     const lockToken = randomUUID()
     const lockResult = await lockOperation(
@@ -246,6 +255,9 @@ export const editApp = async (appId: string, updateData: UpdateAppParams, revoke
             if (!batchRevokeConsentsResult.status) return structuredReturn(false, 500, 'Failed to revoke user consents')
         }
 
+        // 删除 App 缓存
+        void cache.removeCache(appCacheKey)
+
         return structuredReturn(true, 200, 'App basic info updated successfully')
     } catch (error) {
         return serviceErrorHandler(error, 'service/apps', 'Error updating app basic info')
@@ -275,6 +287,11 @@ export const transferAppOwnership = async (appId: string, newOwnerUserId: string
             },
             userId: appResult.data.createdByUserId || undefined
         })
+
+        const cacheDeleteResult = await cache.removeCache(buildCacheKey('app.info', { appId }))
+        if (!cacheDeleteResult)
+            logger.error('service/apps', 'failed to delete app info cache after ownership transfer', { appId })
+
         return structuredReturn(true, 200, 'App ownership transferred successfully')
     } catch (error) {
         return serviceErrorHandler(error, 'service/apps', 'Error transferring app ownership')
@@ -409,6 +426,7 @@ export const isUserAuthorizedThisApp = async (userId: string, appId: string) => 
 
 export const removeApp = async (appId: string) => {
     logger.debug('service/apps', 'deleting app', { appId })
+
     const lockKey = buildCacheKey('app.delete.lock', { appId })
     const lockToken = randomUUID()
     const lockResult = await lockOperation(
@@ -443,9 +461,13 @@ export const removeApp = async (appId: string) => {
             details: { appId, reason: 'User requested app deletion' }
         })
 
-        const cacheDeleteResult = await cache.removeCache(buildCacheKey('app.secret', { appId }))
-        if (!cacheDeleteResult)
+        const cachedSecretDeleteResult = await cache.removeCache(buildCacheKey('app.secret', { appId }))
+        if (!cachedSecretDeleteResult)
             logger.error('service/apps', 'failed to delete app secret cache after app deletion', { appId })
+
+        const appInfoCacheDeleteResult = await cache.removeCache(buildCacheKey('app.info', { appId }))
+        if (!appInfoCacheDeleteResult)
+            logger.error('service/apps', 'failed to delete app info cache after app deletion', { appId })
 
         return structuredReturn(true, 200, 'App deleted successfully')
     } catch (error) {

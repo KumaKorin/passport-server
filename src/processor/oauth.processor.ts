@@ -1,4 +1,4 @@
-import { PlayerRole } from '@generated/prisma/enums'
+import { PlayerRole, SubjectType } from '@generated/prisma/enums'
 import { AppScope, RequiredIdentityDataShape, ScopeRequired } from '@passport-types/appScopes.type'
 import { buildCacheKey } from '@passport-types/cache.type'
 import { processIntrospectGeneration } from '@processor/introspect.processor'
@@ -15,6 +15,7 @@ import {
 import { AuditService } from '@service/audit.service'
 import { ContextService } from '@service/context.service'
 import { editIntrospect, findIntrospect, IntrospectTokenData } from '@service/introspect.service'
+import { findPairwisedSubject } from '@service/pairwise.service'
 import { PassportGuard } from '@service/passportguard.service'
 import { findProfileListByUser, findProfileWithPlayer } from '@service/profile.service'
 import { SessionData } from '@service/session.service'
@@ -818,44 +819,162 @@ export const processAppIntrospectRedeem = async (it: string, appId: string) => {
     }
 }
 
+export type ResolveRequireClaimSubjectIdentifier = { introspectToken: string } | { subjectId: string }
+
+interface ResolvedSubjectResult {
+    resolvedSubjectId: string
+    userId: string
+    pairwisedSubjectId: string
+}
+
+/**
+ * @description 文件内部函数，用于解析 require 的 subject
+ */
+const processResolveRequireClaimSubject = async (
+    appId: string,
+    appSubjectType: SubjectType,
+    appPairwiseEnabled: boolean,
+    identifier: ResolveRequireClaimSubjectIdentifier
+) => {
+    logger.debug('processor/app', 'Resolving require claim subject', { appSubjectType, identifier })
+
+    const successReturn = (data: ResolvedSubjectResult) =>
+        structuredReturn(true, 200, 'Require claim subject resolved successfully', data)
+
+    try {
+        // 分支 1：通过 introspectToken 解析
+        if ('introspectToken' in identifier) {
+            const res = await findIntrospect(identifier.introspectToken)
+            if (!res.status || !res.data) {
+                return structuredReturn(false, res.code || 500, res.message || 'Error finding introspect token')
+            }
+
+            const introspectData = res.data
+            if (appId !== introspectData.appId) {
+                PassportGuard.count('app.introspect.unmatchedAppId')
+                AuditService.recordSecurityLog({
+                    action: 'security.dangerouslyRequest.app.redeemIntrospectNotBelongToThisApp',
+                    details: { appId, targetAppId: introspectData.appId }
+                })
+                return structuredReturn(false, 403, 'This introspect token does not belong to the specified app')
+            }
+
+            if (introspectData.metaData.expiredAt < currentTimestamp()) {
+                return structuredReturn(false, 410, 'This introspect token has expired')
+            }
+
+            return successReturn({
+                pairwisedSubjectId: introspectData.subjectId,
+                resolvedSubjectId: introspectData.internalData.originalSubjectId,
+                userId: introspectData.internalData.userId
+            })
+        }
+
+        // 分支 2：通过 subjectId 解析（开启了 Pairwise）
+        if (appPairwiseEnabled) {
+            const res = await findPairwisedSubject(identifier.subjectId)
+            if (!res.status || !res.data) {
+                return structuredReturn(false, res.code || 500, res.message || 'Error resolving pairwise subject')
+            }
+
+            const pairwiseData = res.data
+            if (pairwiseData.appId !== appId) {
+                PassportGuard.count('app.introspect.unmatchedAppId')
+                AuditService.recordSecurityLog({
+                    action: 'security.dangerouslyRequest.app.pairwiseNotBelongToThisApp',
+                    details: { appId, targetAppId: pairwiseData.appId }
+                })
+                return structuredReturn(false, 403, 'This pairwise subject does not belong to the specified app')
+            }
+
+            if (appSubjectType === 'user') {
+                if (pairwiseData.subjectType !== 'user' || !pairwiseData.user) {
+                    return structuredReturn(false, 400, 'Pairwise subject type mismatch: expected user')
+                }
+                return successReturn({
+                    pairwisedSubjectId: identifier.subjectId,
+                    resolvedSubjectId: pairwiseData.user.id,
+                    userId: pairwiseData.user.id
+                })
+            }
+
+            if (appSubjectType === 'profile') {
+                if (pairwiseData.subjectType !== 'profile' || !pairwiseData.profile) {
+                    return structuredReturn(false, 400, 'Pairwise subject type mismatch: expected profile')
+                }
+                return successReturn({
+                    pairwisedSubjectId: identifier.subjectId,
+                    resolvedSubjectId: pairwiseData.profile.id,
+                    userId: pairwiseData.profile.user.id
+                })
+            }
+
+            return structuredReturn(false, 400, 'Invalid app subject type')
+        }
+
+        // 分支 3：通过 subjectId 解析（未开启 Pairwise）
+        if (appSubjectType === 'user') {
+            return successReturn({
+                pairwisedSubjectId: identifier.subjectId,
+                resolvedSubjectId: identifier.subjectId,
+                userId: identifier.subjectId
+            })
+        }
+
+        if (appSubjectType === 'profile') {
+            const res = await findProfileWithPlayer(identifier.subjectId)
+            if (!res.status || !res.data) {
+                return structuredReturn(false, res.code || 500, res.message || 'Error finding profile')
+            }
+
+            return successReturn({
+                pairwisedSubjectId: identifier.subjectId,
+                resolvedSubjectId: identifier.subjectId,
+                userId: res.data.userId
+            })
+        }
+
+        return structuredReturn(false, 400, 'Invalid app subject type')
+    } catch (error) {
+        return serviceErrorHandler(error, 'processor/app', 'Error resolving require claim subject')
+    }
+}
+
 type RequiredData = OAuthIntrospectRequireRequest['required']
-export const processAppIntrospectRequire = async (it: string, appId: string, requiredClaims: RequiredData) => {
+export const processAppIntrospectRequire = async (
+    appId: string,
+    requiredClaims: RequiredData,
+    identifier: ResolveRequireClaimSubjectIdentifier
+) => {
     logger.debug('processor/app', 'Processing app introspect require', {
-        introspectToken: it.slice(0, 10) + '...',
         requiredClaims
     })
 
     try {
-        const findIntrospectResult = await findIntrospect(it)
-        if (!findIntrospectResult.status || !findIntrospectResult.data)
+        const findAppResult = await findApp(appId)
+        if (!findAppResult.status || !findAppResult.data)
+            return structuredReturn(false, findAppResult.code || 500, findAppResult.message || 'Error finding app')
+
+        const appData = findAppResult.data
+        const appScope = appData.scopes
+
+        const resolveSubjectResult = await processResolveRequireClaimSubject(
+            appData.id,
+            appData.subjectType,
+            appData.pairwise,
+            identifier
+        )
+        if (!resolveSubjectResult.status || !resolveSubjectResult.data)
             return structuredReturn(
                 false,
-                findIntrospectResult.code || 500,
-                findIntrospectResult.message || 'Error finding introspect token'
+                resolveSubjectResult.code || 500,
+                resolveSubjectResult.message || 'Error resolving require claim subject'
             )
 
-        const introspectData = findIntrospectResult.data
-
-        // 检查 Token 是否属于该 App
-        if (introspectData.appId !== appId) {
-            PassportGuard.count('app.introspect.unmatchedAppId')
-            AuditService.recordSecurityLog({
-                action: 'security.dangerouslyRequest.app.redeemIntrospectNotBelongToThisApp',
-                details: { appId, targetAppId: introspectData.appId }
-            })
-            return structuredReturn(false, 403, 'This introspect token does not belong to the specified app')
-        }
-
-        // 冗余检查，确保 introspectToken 还未过期
-        if (introspectData.metaData.expiredAt < currentTimestamp())
-            return structuredReturn(false, 410, 'This introspect token has expired')
-
+        const { resolvedSubjectId, userId, pairwisedSubjectId } = resolveSubjectResult.data
         // 用户是否已经授权过该 App
-        const authorizeCheckResult = await isSubjectAuthorizedThisApp(
-            appId,
-            introspectData.subjectType,
-            introspectData.internalData.originalSubjectId
-        )
+        const authorizeCheckResult = await isSubjectAuthorizedThisApp(appId, appData.subjectType, resolvedSubjectId)
+
         if (!authorizeCheckResult.status || authorizeCheckResult.data === undefined)
             return structuredReturn(false, 500, 'Error checking subject authorization status')
 
@@ -866,10 +985,10 @@ export const processAppIntrospectRequire = async (it: string, appId: string, req
         switch (requiredClaims) {
             case 'email': {
                 // 检查权限
-                if (!AppIdentityScopeHelper.has(introspectData.appScope, 'passport:identity:email'))
+                if (!AppIdentityScopeHelper.has(appScope, 'passport:identity:email'))
                     return structuredReturn(false, 403, 'Subject has not authorized this app to access email')
 
-                const findUserResult = await findUser('id', introspectData.internalData.userId)
+                const findUserResult = await findUser('id', userId)
                 if (!findUserResult.status || !findUserResult.data)
                     return structuredReturn(
                         false,
@@ -881,7 +1000,7 @@ export const processAppIntrospectRequire = async (it: string, appId: string, req
             }
             case 'real_id': {
                 // 检查权限
-                if (!AppIdentityScopeHelper.has(introspectData.appScope, 'passport:identity:real_id'))
+                if (!AppIdentityScopeHelper.has(appScope, 'passport:identity:real_id'))
                     return structuredReturn(false, 403, 'Subject has not authorized this app to access realId')
 
                 // 记录高危安全审计日志
@@ -889,15 +1008,15 @@ export const processAppIntrospectRequire = async (it: string, appId: string, req
                     action: 'security.oauth.resolveRealId',
                     details: {
                         appId,
-                        subjectType: introspectData.subjectType,
-                        originalSubjectId: introspectData.internalData.originalSubjectId,
-                        pairwiseSubjectId: introspectData.subjectId
+                        subjectType: appData.subjectType,
+                        originalSubjectId: resolvedSubjectId,
+                        pairwiseSubjectId: pairwisedSubjectId
                     }
                 })
 
                 // 返回真实 Id
                 return structuredReturn(true, 200, 'Real ID fetched successfully', {
-                    realId: introspectData.internalData.originalSubjectId
+                    realId: resolvedSubjectId
                 })
             }
             default:
