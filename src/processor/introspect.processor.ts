@@ -1,32 +1,25 @@
-import { findApp, isProfileAuthorizedThisApp } from '@service/apps.service'
+import { SubjectType } from '@generated/prisma/enums'
+import { findApp, isSubjectAuthorizedThisApp } from '@service/app.service'
 import { createIntrospect } from '@service/introspect.service'
 import { PassportGuard } from '@service/passportguard.service'
-import { isProfileExist } from '@service/profile.service'
 import { structuredReturn } from '@util/common.util'
 import { serviceErrorHandler } from '@util/errorHandler'
 import { logger } from '@util/logger.util'
 
-export const processIntrospectGeneration = async (profileId: string, appId: string) => {
-    logger.debug('processor/introspect', 'Processing introspect token generation', { profileId, appId })
+export const processIntrospectGeneration = async (appId: string, subjectType: SubjectType, subjectId: string) => {
+    logger.debug('processor/introspect', 'Processing introspect token generation', { profileId: subjectId, appId })
     try {
-        const checkProfileIsExist = await isProfileExist(profileId)
-        if (!checkProfileIsExist.status || !checkProfileIsExist.data)
-            return structuredReturn(
-                false,
-                checkProfileIsExist.code || 404,
-                checkProfileIsExist.message || 'Profile not found'
-            )
         const checkAppIsExist = await findApp(appId)
         if (!checkAppIsExist.status || !checkAppIsExist.data)
             return structuredReturn(false, checkAppIsExist.code || 404, checkAppIsExist.message || 'App not found')
 
-        // 冗余检查：Profile 是否授权了该 App
-        const isProfileAllowed = await isProfileAuthorizedThisApp(profileId, appId)
+        // 冗余检查：是否授权了该 App
+        const isProfileAllowed = await isSubjectAuthorizedThisApp(appId, subjectType, subjectId)
 
         if (!isProfileAllowed.status) return structuredReturn(false, isProfileAllowed.code, isProfileAllowed.message)
 
         if (!isProfileAllowed.data?.authorized)
-            return structuredReturn(false, 403, 'This profile is not authorized to use this app')
+            return structuredReturn(false, 403, 'Subject is not authorized to use this app')
 
         const guardDecision = await PassportGuard.evaluateAction('app.introspect.generate.attempt')
         if (!guardDecision.allowed)
@@ -36,7 +29,7 @@ export const processIntrospectGeneration = async (profileId: string, appId: stri
                 'Too many introspect token generation attempts. Please try again later.'
             )
 
-        const generateResult = await createIntrospect(appId, profileId)
+        const generateResult = await createIntrospect(appId, subjectType, subjectId)
         if (!generateResult.status || !generateResult.data)
             return structuredReturn(
                 false,

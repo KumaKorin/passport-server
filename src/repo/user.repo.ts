@@ -37,7 +37,7 @@ export const deleteUser = async (userId: string) => {
             data: {
                 deletedAt: new Date(),
                 email: `${userId}_deleted@passport.local`,
-                password: 'USER_DELETED',
+                password: '',
                 displayName: `Del_${userId}`
             }
         })
@@ -200,23 +200,5 @@ export const countUserProfiles = async (userId: string) => {
         return structuredReturn(true, 200, 'User profiles counted successfully', { count })
     } catch (error) {
         return repoErrorHandler(error, 'repo/user', 'Error when counting user profiles')
-    }
-}
-
-export const isUserAuthorizedForApp = async (userId: string, appId: string) => {
-    logger.debug('repo/user', 'Checking if user is authorized for app', { userId, appId })
-    try {
-        const count = await db.userAuthorizedApp.count({
-            where: {
-                userId,
-                appId
-            }
-        })
-
-        return structuredReturn(true, 200, 'User authorization for app checked successfully', {
-            isAuthorized: count > 0
-        })
-    } catch (error) {
-        return repoErrorHandler(error, 'repo/user', 'Error when checking if user is authorized for app')
     }
 }

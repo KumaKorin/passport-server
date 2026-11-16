@@ -1,3 +1,4 @@
+import { SubjectType } from '@generated/prisma/enums'
 import { buildCacheKey } from '@passport-types/cache.type'
 import { cache } from '@repo/cache.repo'
 import { currentTimestamp, generateHex, structuredReturn } from '@util/common.util'
@@ -5,8 +6,8 @@ import { logger } from '@util/logger.util'
 
 export interface TicketData {
     appId: string
-    userId?: string
-    profileId?: string
+    subjectType: SubjectType
+    subjectId?: string
     introspectToken?: string
     redirectUrl?: string
     expireAt: number
@@ -68,7 +69,7 @@ export const revokeTicket = async (ticket: string) => {
     }
 }
 
-export const updateTicketData = async (ticket: string, newData: Partial<TicketData>) => {
+export const editTicketData = async (ticket: string, newData: Partial<TicketData>) => {
     logger.debug('service/ticket', 'Updating ticket data', { ticket: ticket.slice(0, 8) + '....' })
 
     try {

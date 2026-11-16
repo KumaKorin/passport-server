@@ -1,6 +1,9 @@
-import { App } from '@generated/prisma/browser'
+import { App, SubjectType } from '@generated/prisma/browser'
+import { AppScope } from '@passport-types/appScopes.type'
 import { buildCacheKey } from '@passport-types/cache.type'
 import {
+    areProfilesAuthorized,
+    batchDeleteConsentsByApp,
     batchReadProfileAuthorizedAppsList,
     deleteApp,
     deleteProfileAuthorizations,
@@ -18,15 +21,15 @@ import {
     readUserAuthorizedApps,
     updateApp,
     UpdateAppParams
-} from '@repo/apps.repo'
+} from '@repo/app.repo'
 import { cache } from '@repo/cache.repo'
 import { batchDeletePairwiseByApp } from '@repo/pairwise.repo'
 import { AuditService } from '@service/audit.service'
+import { AppIdentityScopeHelper } from '@util/appScopeHelper.util'
 import { currentTimestamp, generateHex, normalizeCallbackUrls, structuredReturn } from '@util/common.util'
 import { serviceErrorHandler } from '@util/errorHandler'
 import { lockOperation, unlockOperation } from '@util/lock.util'
 import { logger } from '@util/logger.util'
-import { AppScopes, verifyAppScopes } from '@util/scope.util'
 import { createHmac, randomUUID, timingSafeEqual } from 'crypto'
 
 export const findAppSecret = async (appId: string) => {
@@ -102,9 +105,10 @@ export interface CreateAppParams {
     url: string
     iconURL?: string
 
-    scopes?: AppScopes[]
+    scopes?: AppScope[]
     pairwise?: boolean
     callbackUrls?: string[]
+    subjectType: SubjectType
 }
 
 export const createApp = async (Params: CreateAppParams, createdByUserId?: string) => {
@@ -122,9 +126,11 @@ export const createApp = async (Params: CreateAppParams, createdByUserId?: strin
 
     try {
         if (Params.scopes && Params.scopes.length > 0) {
-            const validScopesResult = verifyAppScopes(Params.scopes)
+            const validScopesResult = AppIdentityScopeHelper.verify(Params.scopes)
             if (!validScopesResult) return structuredReturn(false, 400, 'Invalid app scopes provided')
         }
+
+        const normalizedScopes = AppIdentityScopeHelper.normalize(Params.scopes ?? ['passport:identity:none'])
 
         const secretKeyResult = generateHex(64)
         if (!secretKeyResult.status || !secretKeyResult.data) {
@@ -147,18 +153,20 @@ export const createApp = async (Params: CreateAppParams, createdByUserId?: strin
                 appURL: Params.url,
                 iconURL: Params.iconURL
             },
+            subjectType: Params.subjectType,
             secret: secretKeyResult.data,
             pairwise: Params.pairwise ?? true,
-            scopes: Params.scopes ?? (['passport:profile:basic'] as AppScopes[]),
+            scopes: normalizedScopes,
             createdByUserId: createdByUserId,
             callbackUrls: normalizedCallbackUrls
         } satisfies InsertAppParams
 
         const insertResult = await insertApp(dataToInsert)
-        if (!insertResult.status) return structuredReturn(false, insertResult.code, insertResult.message)
+        if (!insertResult.status || !insertResult.data)
+            return structuredReturn(false, insertResult.code, insertResult.message)
 
         return structuredReturn(true, 200, 'App created successfully', {
-            appId: insertResult.data?.id,
+            appId: insertResult.data.id,
             secret: secretKeyResult.data
         })
     } catch (error) {
@@ -197,7 +205,7 @@ export const findAppList = async (offset: number = 0, limit: number = 10) => {
     }
 }
 
-export const editApp = async (appId: string, updateData: UpdateAppParams) => {
+export const editApp = async (appId: string, updateData: UpdateAppParams, revokeAllConsent: boolean = true) => {
     logger.debug('service/apps', 'updating app info', { appId })
 
     const lockKey = buildCacheKey('app.update.lock', { appId })
@@ -220,6 +228,22 @@ export const editApp = async (appId: string, updateData: UpdateAppParams) => {
         if (!updateResult.status) {
             logger.error('service/apps', 'failed to update app basic info', { appId })
             return structuredReturn(false, 500, 'Failed to update app basic info')
+        }
+
+        // 先改再撤销
+        const isScopeUpdated = !AppIdentityScopeHelper.isEqual(
+            appResult.data.scopes,
+            updateData.scopes ?? appResult.data.scopes
+        )
+
+        if (updateData.scopes && revokeAllConsent && isScopeUpdated) {
+            // 撤销所有关于该 App 的授权
+            const cacheKey = buildCacheKey('app.oauth.revokedAllAt', { appId })
+            const cacheInsertResult = await cache.insertCache(cacheKey, currentTimestamp(), 60 * 60)
+            if (!cacheInsertResult) return structuredReturn(false, 500, 'Failed to revoke user consents')
+
+            const batchRevokeConsentsResult = await batchDeleteConsentsByApp(appResult.data.subjectType, appId)
+            if (!batchRevokeConsentsResult.status) return structuredReturn(false, 500, 'Failed to revoke user consents')
         }
 
         return structuredReturn(true, 200, 'App basic info updated successfully')
@@ -301,6 +325,88 @@ export const isProfileAuthorizedThisApp = async (profileId: string, appId: strin
     }
 }
 
+export const areProfilesAuthorizedThisApp = async (profileId: string[], appId: string) => {
+    logger.debug('service/apps', 'checking if profile is authorized for app', { profileId, appId })
+
+    try {
+        const profileAuthorizedResult = await areProfilesAuthorized(profileId, appId)
+        return profileAuthorizedResult
+    } catch (error) {
+        return serviceErrorHandler(error, 'service/apps', 'Error checking profile authorization for app')
+    }
+}
+
+export const isSubjectAuthorizedThisApp = async (appId: string, subjectType: SubjectType, subjectId: string) => {
+    logger.debug('service/apps', 'checking if subject is authorized for app', { subjectType, subjectId, appId })
+
+    const cacheKey = buildCacheKey('app.subjectAuthorized', { appId, subjectType, subjectId })
+
+    try {
+        // 先检查缓存
+        const cached = await cache.readCache<{ authorized: boolean; consentAt: number }>(cacheKey)
+        if (cached && cached.authorized === true) {
+            // 检查 App 是否在缓存时间内被撤销过授权
+            const revokedAtCacheKey = buildCacheKey('app.oauth.revokedAllAt', { appId })
+            const revokedAtCached = await cache.readCache<number>(revokedAtCacheKey)
+
+            if (revokedAtCached && revokedAtCached > cached.consentAt) {
+                // 如果被撤销过授权，则从缓存中删除该条目
+                await cache.removeCache(cacheKey)
+                return structuredReturn(false, 403, 'App authorization has been revoked')
+            }
+
+            return structuredReturn(true, 200, 'Subject authorization check completed', { authorized: true })
+        }
+
+        let authorizedResult
+        switch (subjectType) {
+            case 'profile':
+                authorizedResult = await isProfileAuthorized(subjectId, appId)
+                break
+            case 'user':
+                authorizedResult = await isUserAuthorized(subjectId, appId)
+                break
+            default:
+                return structuredReturn(false, 400, 'Invalid subject type')
+        }
+
+        if (!authorizedResult.status) return structuredReturn(false, authorizedResult.code, authorizedResult.message)
+
+        // 如果授权，缓存结果
+        if (authorizedResult.data?.authorized) {
+            const cacheInsertResult = await cache.insertCache(
+                cacheKey,
+                { authorized: true, consentAt: currentTimestamp() },
+                30 * 60
+            ) // 缓存30分钟
+            // 缓存失败不影响结果返回，但记录日志
+            if (!cacheInsertResult)
+                logger.error('service/apps', 'failed to cache subject authorization result', {
+                    subjectType,
+                    subjectId,
+                    appId
+                })
+        }
+
+        return structuredReturn(true, 200, 'Subject authorization check completed', {
+            authorized: authorizedResult.data?.authorized ?? false
+        })
+    } catch (error) {
+        return serviceErrorHandler(error, 'service/apps', 'Error checking subject authorization for app')
+    }
+}
+
+export const isUserAuthorizedThisApp = async (userId: string, appId: string) => {
+    logger.debug('service/apps', 'checking if profile is authorized for app', { userId, appId })
+
+    try {
+        const profileAuthorizedResult = await isUserAuthorized(userId, appId)
+        return profileAuthorizedResult
+    } catch (error) {
+        return serviceErrorHandler(error, 'service/apps', 'Error checking profile authorization for app')
+    }
+}
+
 export const removeApp = async (appId: string) => {
     logger.debug('service/apps', 'deleting app', { appId })
     const lockKey = buildCacheKey('app.delete.lock', { appId })
@@ -323,6 +429,10 @@ export const removeApp = async (appId: string) => {
             logger.error('service/apps', 'failed to delete app', { appId })
             return structuredReturn(false, 500, 'Failed to delete app')
         }
+
+        const userConsentDeleteResult = await batchDeleteConsentsByApp(isAppExistResult.data.subjectType, appId)
+        if (!userConsentDeleteResult.status)
+            logger.error('service/apps', 'failed to delete user consents for app', { appId })
 
         const pairwiseDeleteResult = await batchDeletePairwiseByApp(appId)
         if (!pairwiseDeleteResult.status)
@@ -454,19 +564,26 @@ export const findUserAuthorizedList = async (userId: string) => {
     }
 }
 
-export const revokeAppAuthorization = async (identifierType: 'profile' | 'user', value: string, appId: string) => {
+export const revokeAppAuthorization = async (subjectType: SubjectType, subjectId: string, appId: string) => {
     logger.debug('service/apps', 'Revoking profile authorization for app', {
-        payload: `${identifierType}${value}`,
+        payload: `${subjectType}${subjectId}`,
         appId
     })
+
+    const cacheKey = buildCacheKey('app.subjectAuthorized', { subjectType, subjectId, appId })
+
     try {
-        if (identifierType === 'profile') {
-            const result = await deleteProfileAuthorizations(value, appId)
+        // 先移除Cache
+        await cache.removeCache(cacheKey)
+
+        if (subjectType === 'profile') {
+            const result = await deleteProfileAuthorizations(subjectId, appId)
             if (!result.status) return structuredReturn(false, result.code, result.message)
         } else {
-            const result = await deleteUserAuthorizations(value, appId)
+            const result = await deleteUserAuthorizations(subjectId, appId)
             if (!result.status) return structuredReturn(false, result.code, result.message)
         }
+
         return structuredReturn(true, 200, 'Profile authorization revoked successfully')
     } catch (error) {
         return serviceErrorHandler(error, 'service/apps', 'Error revoking profile authorization for app')

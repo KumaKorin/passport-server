@@ -2,6 +2,7 @@ import { appRouter } from '@plugin/router/app.router'
 import { authRouter } from '@plugin/router/auth.router'
 import { bindRouter } from '@plugin/router/bind.router'
 import { challengeRouter } from '@plugin/router/challenge.router'
+import { oauthRouter } from '@plugin/router/oauth.router'
 import { profileRouter } from '@plugin/router/profile.router'
 import { userRouter } from '@plugin/router/user.router'
 import { verifierRouter } from '@plugin/router/verifier.router'
@@ -20,6 +21,7 @@ export const mainRouter = (app: FastifyInstance, _options: FastifyPluginOptions)
             v1.register(bindRouter, { prefix: '/bind' })
             v1.register(challengeRouter, { prefix: '/challenge' })
             v1.register(profileRouter, { prefix: '/profile' })
+            v1.register(oauthRouter, { prefix: '/oauth' })
 
             v1.register(
                 async (router) => {
@@ -46,5 +48,9 @@ export const mainRouter = (app: FastifyInstance, _options: FastifyPluginOptions)
         })
 
         return reply.status(normalizedCode).send(structuredResponse(false, normalizedCode as 400 | 500, message))
+    })
+
+    app.setNotFoundHandler(async (_request, reply) => {
+        reply.status(404).send(structuredResponse(false, 404, 'Not Found'))
     })
 }

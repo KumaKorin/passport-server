@@ -1,8 +1,9 @@
+import { SubjectType } from '@generated/prisma/enums'
+import { AppScope } from '@passport-types/appScopes.type'
 import { db } from '@repo/index.repo'
 import { omitDeepKeys, structuredReturn } from '@util/common.util'
 import { repoErrorHandler } from '@util/errorHandler'
 import { logger } from '@util/logger.util'
-import { AppScopes } from '@util/scope.util'
 
 // 修改后 别忘记同步修改 app.service 里的 createApp 函数和 CreateAppParams 接口
 export interface InsertAppParams {
@@ -12,9 +13,10 @@ export interface InsertAppParams {
         iconURL?: string | null
         appURL: string
     }
+    subjectType: SubjectType
     secret: string
     pairwise: boolean
-    scopes: AppScopes[]
+    scopes: AppScope[]
     callbackUrls?: string[]
     createdByUserId?: string | null
 }
@@ -29,6 +31,7 @@ export const insertApp = async (params: InsertAppParams) => {
                 description: params.info.description,
                 appIcon: params.info.iconURL ?? null,
                 appUrl: params.info.appURL,
+                subjectType: params.subjectType,
                 secret: params.secret,
                 pairwise: params.pairwise,
                 scopes: params.scopes,
@@ -173,7 +176,7 @@ export const deleteApp = async (identifier: 'id', value: string) => {
                 deletedAt: null
             },
             data: {
-                status: 'DELETED',
+                status: 'deleted',
                 deletedAt: new Date()
             }
         })
@@ -229,11 +232,18 @@ export const isProfileAuthorized = async (profileId: string, appId: string) => {
 export const insertUserAuthorization = async (userId: string, appId: string) => {
     logger.debug('repo/apps', 'Inserting user authorization for app', { userId, appId })
     try {
-        await db.userAuthorizedApp.create({
-            data: {
+        await db.userAuthorizedApp.upsert({
+            where: {
+                userId_appId: {
+                    userId,
+                    appId
+                }
+            },
+            create: {
                 userId,
                 appId
-            }
+            },
+            update: {}
         })
 
         return structuredReturn(true, 200, 'User authorized for app successfully')
@@ -245,11 +255,15 @@ export const insertUserAuthorization = async (userId: string, appId: string) => 
 export const insertProfileAuthorization = async (profileId: string, appId: string) => {
     logger.debug('repo/apps', 'Inserting profile authorization for app', { profileId, appId })
     try {
-        await db.profileAuthorizedApp.create({
-            data: {
+        await db.profileAuthorizedApp.upsert({
+            where: {
+                profileId_appId: { profileId, appId }
+            },
+            create: {
                 profileId,
                 appId
-            }
+            },
+            update: {}
         })
 
         return structuredReturn(true, 200, 'Profile authorized for app successfully')
@@ -416,6 +430,32 @@ export const batchDeleteProfileAuthorizedAppsByUser = async (
     }
 }
 
+export const areProfilesAuthorized = async (profileIds: string[], appId: string) => {
+    logger.debug('repo/apps', 'Checking batch profiles authorization for app', { count: profileIds.length, appId })
+
+    if (profileIds.length === 0) {
+        return structuredReturn(true, 200, 'Batch authorization check completed', {
+            authorizedProfileIds: [] as string[]
+        })
+    }
+
+    try {
+        const authorizedRecords = await db.profileAuthorizedApp.findMany({
+            where: {
+                appId,
+                profileId: { in: profileIds }
+            },
+            select: { profileId: true }
+        })
+
+        return structuredReturn(true, 200, 'Batch authorization check completed', {
+            authorizedProfileIds: authorizedRecords.map((item) => item.profileId)
+        })
+    } catch (error) {
+        return repoErrorHandler(error, 'repo/apps', 'Error checking batch profile authorization for app')
+    }
+}
+
 // User
 type BatchDeleteParams =
     | [userId: string, deleteType: 'delAll']
@@ -440,5 +480,40 @@ export const batchDeleteUserAuthorizedApps = async (...[userId, deleteType, appI
         return structuredReturn(true, 200, 'User authorized apps batch deleted successfully')
     } catch (error) {
         return repoErrorHandler(error, 'repo/apps', 'Error when batch deleting user authorized apps')
+    }
+}
+
+export const batchDeleteConsentsByApp = async (subjectType: SubjectType, appId: string) => {
+    logger.debug('repo/apps', 'Batch deleting consents by app', { appId })
+
+    try {
+        switch (subjectType) {
+            case 'user': {
+                const deleteResult = await db.userAuthorizedApp.deleteMany({
+                    where: {
+                        appId
+                    }
+                })
+                logger.debug('repo/apps', 'User consents batch deleted successfully', { deleteResult })
+                return structuredReturn(true, 200, 'User consents batch deleted successfully', {
+                    deleted: deleteResult.count
+                })
+            }
+            case 'profile': {
+                const deleteResult = await db.profileAuthorizedApp.deleteMany({
+                    where: {
+                        appId
+                    }
+                })
+                logger.debug('repo/apps', 'Profile consents batch deleted successfully', { deleteResult })
+                return structuredReturn(true, 200, 'Profile consents batch deleted successfully', {
+                    deleted: deleteResult.count
+                })
+            }
+            default:
+                return structuredReturn(false, 400, 'Invalid subject type')
+        }
+    } catch (error) {
+        return repoErrorHandler(error, 'repo/apps', 'Error when batch deleting consents by app')
     }
 }

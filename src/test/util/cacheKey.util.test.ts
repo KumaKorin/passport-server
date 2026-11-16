@@ -5,8 +5,8 @@ import {
     CacheLockAction,
     CacheParamValue,
     CacheRedisKey
-} from '../types/cache.type'
-import { decodeCacheKey, defineCacheKey, explainCacheKey } from '../util/cacheKey.util'
+} from '@passport-types/cache.type'
+import { decodeCacheKey, defineCacheKey, explainCacheKey } from '@util/cacheKey.util'
 
 type AnyBuilder = ((params: Record<string, CacheParamValue>) => string) & {
     readonly template: string
@@ -90,7 +90,7 @@ describe('Cache Key', () => {
     })
 
     it('变量段包含分隔符时不应撑破 key 结构', () => {
-        const key = CacheKey.app.ticket.redeem.lock({ appId: 'a:b', ticket: 'c:d:e' })
+        const key = CacheKey.app.oauth.ticket.redeem.lock({ appId: 'a:b', ticket: 'c:d:e' })
 
         expect(key.split(':')).toHaveLength(7)
         expect(key.startsWith('app:id:')).toBe(true)

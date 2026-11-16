@@ -121,21 +121,25 @@ export const CacheKey = {
         transfer: { lock: defineCacheKey('app:id:{appId}:transfer:lock') },
         /** 签名 nonce 防重放（SET NX + TTL） */
         signatureNonce: { lock: defineCacheKey('app:id:{appId}:signature:{appNonce}:{signature}:lock') },
-        ticket: {
-            redeem: { lock: defineCacheKey('app:id:{appId}:ticket:{ticket}:redeem:lock') }
-        },
-        profile: {
+        oauth: {
+            ticket: {
+                redeem: { lock: defineCacheKey('app:id:{appId}:ticket:{ticket}:redeem:lock') },
+                authorize: { lock: defineCacheKey('ticket:{ticket}:authorize:lock') }
+            },
+            revokedAllAt: defineCacheKey('app:id:{appId}:oauth:revokedAt'),
             pairwise: {
-                create: { lock: defineCacheKey('app:id:{appId}:profile:id:{profileId}:pairwise:create:lock') }
+                create: { lock: defineCacheKey('app:id:{appId}:{subjectType}:id:{subjectId}:pairwise:create:lock') }
             },
             introspect: {
-                create: { lock: defineCacheKey('app:id:{appId}:profile:id:{profileId}:introspect:create:lock') }
+                create: { lock: defineCacheKey('app:id:{appId}:{subjectType}:id:{subjectId}:introspect:create:lock') }
             }
-        }
+        },
+        /** 相关Subject是否已授权相关App */
+        subjectAuthorized: defineCacheKey('app:id:{appId}:{subjectType}:id:{subjectId}:authorized')
     },
 
     pairwise: {
-        identifier: defineCacheKey('pairwise:profile:{profileId}:app:{appId}')
+        identifier: defineCacheKey('pairwise:{subjectType}:{subjectId}:app:{appId}')
     },
 
     challenge: {
