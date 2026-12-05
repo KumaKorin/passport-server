@@ -99,7 +99,7 @@ class Cache {
 
     async updateCache(
         key: CacheRedisKey<'value'>,
-        value: string | number | Buffer | object,
+        value: string | number | Buffer | object | boolean,
         expSeconds: number
     ): Promise<boolean> {
         try {
@@ -136,7 +136,7 @@ class Cache {
     async readCache<T = string>(key: CacheRedisKey<'value'>): Promise<T | null> {
         try {
             const value = await cacheInstance.get(key)
-            if (!value) return null
+            if (value === null) return null
 
             return this._deserialize(value) as unknown as T
         } catch (err) {
@@ -181,7 +181,7 @@ class Cache {
 
     async insertCachePermanently(
         key: CacheRedisKey<'value'>,
-        value: string | number | Buffer | object
+        value: string | number | Buffer | object | boolean
     ): Promise<boolean> {
         try {
             const stringValue = this._serialize(value)

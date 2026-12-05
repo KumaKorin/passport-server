@@ -1,4 +1,4 @@
-import { App, SubjectType } from '@generated/prisma/browser'
+import { App, AppStatus, SubjectType } from '@generated/prisma/browser'
 import { AppScope } from '@passport-types/appScopes.type'
 import { buildCacheKey } from '@passport-types/cache.type'
 import {
@@ -17,6 +17,7 @@ import {
     readApp,
     readAppList,
     readAppListByUser,
+    ReadAppListFilters,
     readProfileAuthorizedAppsList,
     readUserAuthorizedApps,
     updateApp,
@@ -40,6 +41,10 @@ export const findAppSecret = async (appId: string) => {
 
         const dbResult = await readApp(appId)
         if (!dbResult.status || !dbResult.data) return structuredReturn(false, dbResult.code, dbResult.message)
+
+        if (dbResult.data.status !== AppStatus.active) {
+            return structuredReturn(false, 403, `App is ${dbResult.data.status}`)
+        }
 
         const cacheResult = await cache.insertCache(
             buildCacheKey('app.secret', { appId }),
@@ -199,12 +204,12 @@ export const findApp = async (appId: string) => {
     }
 }
 
-export const findAppList = async (offset: number = 0, limit: number = 10) => {
-    logger.debug('service/apps', 'reading app list', { offset, limit })
+export const findAppList = async (offset: number = 0, limit: number = 20, filters?: ReadAppListFilters) => {
+    logger.debug('service/apps', 'reading app list', { offset, limit, filters })
     try {
         if (limit > 100) return structuredReturn(false, 400, 'Limit cannot exceed 100')
 
-        const result = await readAppList(offset, limit)
+        const result = await readAppList(offset, limit, filters)
         if (!result.status) return structuredReturn(false, result.code, result.message)
 
         return structuredReturn(true, 200, 'App list retrieved successfully', result.data)
@@ -255,10 +260,16 @@ export const editApp = async (appId: string, updateData: UpdateAppParams, revoke
             if (!batchRevokeConsentsResult.status) return structuredReturn(false, 500, 'Failed to revoke user consents')
         }
 
-        // 删除 App 缓存
+        // 删除 App 缓存（若状态发生变更，同步清除 app.secret 缓存，确保停用/封禁在下次验签时立刻生效）
         const cacheDeleteResult = await cache.removeCache(appCacheKey)
         if (!cacheDeleteResult)
             logger.error('service/apps', 'failed to delete app info cache after app update', { appId })
+
+        if (updateData.status !== undefined && updateData.status !== appResult.data.status) {
+            const secretCacheDeleteResult = await cache.removeCache(buildCacheKey('app.secret', { appId }))
+            if (!secretCacheDeleteResult)
+                logger.error('service/apps', 'failed to delete app secret cache after app status update', { appId })
+        }
 
         return structuredReturn(true, 200, 'App basic info updated successfully')
     } catch (error) {
@@ -426,8 +437,8 @@ export const isUserAuthorizedThisApp = async (userId: string, appId: string) => 
     }
 }
 
-export const removeApp = async (appId: string) => {
-    logger.debug('service/apps', 'deleting app', { appId })
+export const removeApp = async (appId: string, reason: string = 'User requested app deletion') => {
+    logger.debug('service/apps', 'deleting app', { appId, reason })
 
     const lockKey = buildCacheKey('app.delete.lock', { appId })
     const lockToken = randomUUID()
@@ -460,7 +471,8 @@ export const removeApp = async (appId: string) => {
 
         AuditService.recordAudit({
             action: 'user.app.delete.success',
-            details: { appId, reason: 'User requested app deletion' }
+            details: { appId, reason },
+            userId: isAppExistResult.data.createdByUserId ?? undefined
         })
 
         const cachedSecretDeleteResult = await cache.removeCache(buildCacheKey('app.secret', { appId }))
