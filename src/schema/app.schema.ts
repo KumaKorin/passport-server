@@ -41,7 +41,7 @@ export const appTransferRequestSchema = z.object({
     target: z
         .object({
             type: z.enum(['email', 'userId']),
-            value: z.string().max(256)
+            value: z.string().trim().max(256)
         })
         .refine(
             (target) => {

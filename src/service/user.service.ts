@@ -19,7 +19,7 @@ import { AuthRegistrationData } from '@schema/auth.schema'
 import { AuditService } from '@service/audit.service'
 import { checkPasswd, hashPasswd } from '@service/passwd.service'
 import { revokeAllSessionsForUser } from '@service/session.service'
-import { omitDeepKeys, structuredReturn } from '@util/common.util'
+import { normalizeEmail, omitDeepKeys, structuredReturn } from '@util/common.util'
 import { serviceErrorHandler } from '@util/errorHandler'
 import { lockOperation, unlockOperation } from '@util/lock.util'
 import { logger } from '@util/logger.util'
@@ -27,10 +27,11 @@ import { generateUsername } from '@util/user.util'
 import { randomUUID } from 'crypto'
 
 export const createUser = async (userData: AuthRegistrationData) => {
-    logger.debug('service/user', 'Creating user', { email: userData.email, username: userData.username })
+    const email = normalizeEmail(userData.email)
+    logger.debug('service/user', 'Creating user', { email, username: userData.username })
 
-    const { password, email } = userData
-    const lockKey = buildCacheKey('user.create.lock', { email: userData.email })
+    const { password } = userData
+    const lockKey = buildCacheKey('user.create.lock', { email })
     const lockToken = randomUUID()
     let username = userData.username
 
@@ -161,9 +162,10 @@ export const removeUser = async (userId: string, reason: string) => {
 }
 
 export const editUser = async (userId: string, patch: UpdateUserPatch) => {
+    const normalizedPatch: UpdateUserPatch = patch.email ? { ...patch, email: normalizeEmail(patch.email) } : patch
     logger.debug('service/user', 'Editing user', {
         userId,
-        updateData: { ...patch, password: patch.password ? '******' : undefined }
+        updateData: { ...normalizedPatch, password: normalizedPatch.password ? '******' : undefined }
     })
 
     const lockKey = buildCacheKey('user.update.lock', { userId })
@@ -179,13 +181,13 @@ export const editUser = async (userId: string, patch: UpdateUserPatch) => {
         const userData = isUserExistResult.data!
 
         let hashedPasswd: string | undefined
-        if (patch.password) {
-            const passwdCheckResult = await checkPasswd(patch.password)
+        if (normalizedPatch.password) {
+            const passwdCheckResult = await checkPasswd(normalizedPatch.password)
             if (!passwdCheckResult.status) {
                 return structuredReturn(false, 400, passwdCheckResult.message || 'Password does not meet requirements')
             }
 
-            const passwdHashResult = await hashPasswd(patch.password)
+            const passwdHashResult = await hashPasswd(normalizedPatch.password)
             if (!passwdHashResult.status || !passwdHashResult.data)
                 return structuredReturn(false, 500, passwdHashResult.message || 'Failed to hash password')
 
@@ -193,10 +195,10 @@ export const editUser = async (userId: string, patch: UpdateUserPatch) => {
         }
 
         const finalUpdateData: UpdateUserPatch = {
-            ...(patch.email && { email: patch.email }),
-            ...(patch.username && { username: patch.username }),
+            ...(normalizedPatch.email && { email: normalizedPatch.email }),
+            ...(normalizedPatch.username && { username: normalizedPatch.username }),
             ...(hashedPasswd && { password: hashedPasswd }),
-            ...(patch.displayName && { displayName: patch.displayName }),
+            ...(normalizedPatch.displayName && { displayName: normalizedPatch.displayName }),
             updatedAt: new Date()
         }
 
@@ -206,7 +208,7 @@ export const editUser = async (userId: string, patch: UpdateUserPatch) => {
         // 这些字段的更新不记录到变更详情中
         const excludedFields = ['lastLoginAt']
         const changes = Object.fromEntries(
-            Object.entries(patch)
+            Object.entries(normalizedPatch)
                 .filter(([key]) => !excludedFields.includes(key))
                 .map(([key, value]) =>
                     key === 'password'
@@ -322,9 +324,10 @@ export const recordUserLastLogin = async (userId: string) => {
 }
 
 export const isDataUnique = async (email: string, username?: string) => {
-    logger.debug('service/user', 'Checking if user is registerable', { email, username })
+    const normalizedEmail = normalizeEmail(email)
+    logger.debug('service/user', 'Checking if user is registerable', { email: normalizedEmail, username })
     try {
-        const isRegisterable = await isUserRegisterable(email, username)
+        const isRegisterable = await isUserRegisterable(normalizedEmail, username)
         if (!isRegisterable.status)
             return structuredReturn(
                 false,

@@ -1,3 +1,4 @@
+import { emailInputSchema } from '@schema/common.schema'
 import { z } from 'zod'
 
 export const bindPlayerRequestSchema = z.discriminatedUnion('type', [
@@ -8,7 +9,7 @@ export const bindPlayerRequestSchema = z.discriminatedUnion('type', [
             name: z.string().min(1).max(32)
         }),
         args: z.object({
-            email: z.email(),
+            email: emailInputSchema,
             password: z.string().min(8).max(64),
             OTP: z.string().max(16).optional()
         })
@@ -20,7 +21,7 @@ export const bindPlayerRequestSchema = z.discriminatedUnion('type', [
             name: z.string().min(1).max(32)
         }),
         args: z.object({
-            identifier: z.string().min(1).max(64),
+            identifier: z.string().trim().min(1).max(64),
             password: z.string().min(8).max(64)
         })
     })

@@ -1,9 +1,10 @@
+import { emailInputSchema } from '@schema/common.schema'
 import { z } from 'zod'
 
 export const authRegistrationRequestSchema = z.object({
     data: z.object({
         username: z.string().min(2).max(32).trim().optional(),
-        email: z.email().max(64).trim(),
+        email: emailInputSchema,
         password: z.string().min(8).max(64).regex(/^\S+$/, 'Password must not contain spaces')
     }),
     otp: z.string().max(16).optional()

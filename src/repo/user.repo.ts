@@ -2,17 +2,18 @@ import { User } from '@generated/prisma/browser'
 import { UserGlobalRole, UserStatus } from '@generated/prisma/enums'
 import { ProfileWhereInput, UserWhereInput, UserWhereUniqueInput } from '@generated/prisma/models'
 import { db } from '@repo/index.repo'
-import { omitDeepKeys, structuredReturn } from '@util/common.util'
+import { normalizeEmail, omitDeepKeys, structuredReturn } from '@util/common.util'
 import { repoErrorHandler } from '@util/errorHandler'
 import { logger } from '@util/logger.util'
 
 export const insertUser = async (email: string, username: string, passwdHash: string) => {
-    logger.debug('repo/user', 'Inserting user', { email, username })
+    const normalizedEmail = normalizeEmail(email)
+    logger.debug('repo/user', 'Inserting user', { email: normalizedEmail, username })
 
     try {
         const user = await db.user.create({
             data: {
-                email,
+                email: normalizedEmail,
                 username,
                 password: passwdHash,
                 displayName: username
@@ -66,11 +67,12 @@ export type UpdateUserPatch = Partial<
 >
 
 export const updateUser = async (userId: string, patch: UpdateUserPatch) => {
-    logger.debug('repo/user', 'Updating user', { userId, patch })
+    const normalizedPatch: UpdateUserPatch = patch.email ? { ...patch, email: normalizeEmail(patch.email) } : patch
+    logger.debug('repo/user', 'Updating user', { userId, patch: normalizedPatch })
 
     try {
         const dataToUpdate = Object.fromEntries(
-            Object.entries(patch).filter(([key, value]) => {
+            Object.entries(normalizedPatch).filter(([key, value]) => {
                 if (key === 'statusReason') return value !== undefined
                 return value !== null && value !== undefined
             })
@@ -91,18 +93,46 @@ export const updateUser = async (userId: string, patch: UpdateUserPatch) => {
     }
 }
 
-export const readUser = async (identifier: 'username' | 'id' | 'email', value: string) => {
-    logger.debug('repo/user', 'Reading user', { identifier, value: '[REDACTED]' })
-    try {
-        const whereField: UserWhereUniqueInput =
-            identifier === 'username' ? { username: value } : identifier === 'email' ? { email: value } : { id: value }
-
-        const user = await db.user.findUnique({
+/**
+ * 按标识读取用户记录。
+ *
+ * 邮箱统一按小写查询，并额外做一次大小写不敏感匹配，
+ * 以兼容历史上直接按用户输入原样落库的混合大小写邮箱。
+ */
+const findUserRecord = async (identifier: 'username' | 'id' | 'email', value: string) => {
+    if (identifier === 'email') {
+        const email = normalizeEmail(value)
+        const exactMatch = await db.user.findUnique({
             where: {
-                ...whereField,
+                email,
                 deletedAt: null
             }
         })
+        if (exactMatch) return exactMatch
+
+        return db.user.findFirst({
+            where: {
+                email: { equals: email, mode: 'insensitive' },
+                deletedAt: null
+            },
+            orderBy: { createdAt: 'asc' }
+        })
+    }
+
+    const whereField: UserWhereUniqueInput = identifier === 'username' ? { username: value } : { id: value }
+
+    return db.user.findUnique({
+        where: {
+            ...whereField,
+            deletedAt: null
+        }
+    })
+}
+
+export const readUser = async (identifier: 'username' | 'id' | 'email', value: string) => {
+    logger.debug('repo/user', 'Reading user', { identifier, value: '[REDACTED]' })
+    try {
+        const user = await findUserRecord(identifier, value)
 
         if (!user) return structuredReturn(true, 404, 'User not found', null)
 
@@ -115,17 +145,9 @@ export const readUser = async (identifier: 'username' | 'id' | 'email', value: s
 }
 
 export const readUserWithPasswd = async (identifier: 'username' | 'id' | 'email', value: string) => {
-    logger.debug('repo/user', 'Reading user with password', { identifier, value })
+    logger.debug('repo/user', 'Reading user with password', { identifier, value: '[REDACTED]' })
     try {
-        const whereField: UserWhereUniqueInput =
-            identifier === 'username' ? { username: value } : identifier === 'email' ? { email: value } : { id: value }
-
-        const user = await db.user.findUnique({
-            where: {
-                ...whereField,
-                deletedAt: null
-            }
-        })
+        const user = await findUserRecord(identifier, value)
 
         if (!user) return structuredReturn(true, 404, 'User not found', null)
 
@@ -216,9 +238,13 @@ export const readUserProfileList = async (identifier: 'username' | 'id', value: 
 }
 
 export const isUserRegisterable = async (email: string, username?: string) => {
-    logger.debug('repo/user', 'Checking if user is registerable', { email, username })
-    let whereField: UserWhereInput = { email }
-    if (username) whereField = { OR: [{ email }, { username }] }
+    const normalizedEmail = normalizeEmail(email)
+    logger.debug('repo/user', 'Checking if user is registerable', { email: normalizedEmail, username })
+    const emailWhere = {
+        email: { equals: normalizedEmail, mode: 'insensitive' }
+    } satisfies UserWhereInput
+    let whereField: UserWhereInput = emailWhere
+    if (username) whereField = { OR: [emailWhere, { username }] }
 
     try {
         const checkResult = await db.user.count({

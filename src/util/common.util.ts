@@ -73,6 +73,17 @@ export const isBase64 = (str: string): { status: boolean; data?: string } => {
 }
 
 /**
+ * 统一规范化邮箱：去除首尾空白并转为小写。
+ *
+ * 邮箱的本地部分理论上区分大小写，但实际所有主流邮件服务商都不区分；
+ * 若按原样存储，会出现 A@x.com / a@x.com 被当成两个账号、注册后必须用注册时的大小写才能登录等问题。
+ *
+ * @param email 原始邮箱字符串
+ * @returns 规范化后的邮箱
+ */
+export const normalizeEmail = (email: string): string => email.trim().toLowerCase()
+
+/**
  * 验证传入的字符串是否是格式正确的电子邮件地址
  *
  * @param str 待验证的字符串
@@ -80,7 +91,7 @@ export const isBase64 = (str: string): { status: boolean; data?: string } => {
  */
 export const isEmail = (str: string): { status: boolean } => {
     const emailRegex = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/
-    return { status: emailRegex.test(str) }
+    return { status: emailRegex.test(normalizeEmail(str)) }
 }
 
 /**

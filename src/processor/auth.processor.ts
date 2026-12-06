@@ -10,13 +10,14 @@ import { createSession, revokeAllSessionsForUser } from '@service/session.servic
 import { editUser, isDataUnique, recordUserLastLogin } from '@service/user.service'
 import { createUser, findUser } from '@service/user.service'
 import emailTemplates from '@template/mailTemplates'
-import { omitDeepKeys, structuredReturn, waitMS } from '@util/common.util'
+import { normalizeEmail, omitDeepKeys, structuredReturn, waitMS } from '@util/common.util'
 import { serviceErrorHandler } from '@util/errorHandler'
 import { lockOperation, unlockOperation } from '@util/lock.util'
 import { logger } from '@util/logger.util'
 import { randomUUID } from 'crypto'
 
-export const processUserRegister = async (userData: AuthRegistrationData, OTP?: string) => {
+export const processUserRegister = async (rawUserData: AuthRegistrationData, OTP?: string) => {
+    const userData: AuthRegistrationData = { ...rawUserData, email: normalizeEmail(rawUserData.email) }
     logger.debug('processor/auth', 'Processing user registration', omitDeepKeys(userData, ['password']))
 
     const lockKey = buildCacheKey('user.register.lock', { email: userData.email })
@@ -146,7 +147,8 @@ export const processUserRegister = async (userData: AuthRegistrationData, OTP?: 
 }
 
 export const processUserLogin = async (identifier: 'email' | 'username', value: string, passwd: string) => {
-    logger.debug('processor/auth', 'Processing user login', { identifier, value })
+    const normalizedValue = identifier === 'email' ? normalizeEmail(value) : value
+    logger.debug('processor/auth', 'Processing user login', { identifier, value: normalizedValue })
 
     try {
         const guardDecision = await PassportGuard.evaluateAction('user.login.attempt')
@@ -156,12 +158,12 @@ export const processUserLogin = async (identifier: 'email' | 'username', value: 
         if (!guardDecision.allowed)
             return structuredReturn(false, 429, 'Too many login attempts. Please try again later.')
 
-        const passwdVerifyResult = await verifyPasswd(identifier, value, passwd)
+        const passwdVerifyResult = await verifyPasswd(identifier, normalizedValue, passwd)
         if (!passwdVerifyResult.status || !passwdVerifyResult.data?.compare) {
             AuditService.recordAudit({
                 action: 'user.account.login.failed',
                 details: {
-                    identifier: `${identifier}:${value}`,
+                    identifier: `${identifier}:${normalizedValue}`,
                     errorReason: passwdVerifyResult.message || 'Invalid credentials'
                 }
             })
@@ -176,12 +178,12 @@ export const processUserLogin = async (identifier: 'email' | 'username', value: 
             )
         }
 
-        const findUserResult = await findUser(identifier, value)
+        const findUserResult = await findUser(identifier, normalizedValue)
         if (!findUserResult.status || !findUserResult.data) {
             AuditService.recordAudit({
                 action: 'user.account.login.failed',
                 details: {
-                    identifier: `${identifier}:${value}`,
+                    identifier: `${identifier}:${normalizedValue}`,
                     errorReason: findUserResult.message || 'User not found'
                 }
             })
@@ -193,7 +195,7 @@ export const processUserLogin = async (identifier: 'email' | 'username', value: 
             AuditService.recordAudit({
                 action: 'user.account.login.failed',
                 details: {
-                    identifier: `${identifier}:${value}`,
+                    identifier: `${identifier}:${normalizedValue}`,
                     errorReason: `Account is ${userData.status}`
                 },
                 userId: userData.id
@@ -206,7 +208,7 @@ export const processUserLogin = async (identifier: 'email' | 'username', value: 
             AuditService.recordAudit({
                 action: 'user.account.login.failed',
                 details: {
-                    identifier: `${identifier}:${value}`,
+                    identifier: `${identifier}:${normalizedValue}`,
                     errorReason: sessionResult.message || 'Failed to create session'
                 }
             })
@@ -243,6 +245,8 @@ export const processUserFindPasswd = async (
         value: '[REDACTED]'
     })
 
+    const normalizedValue = identifier === 'email' ? normalizeEmail(value) : value
+
     const guardDecision = await PassportGuard.evaluateAction('user.findPasswd.attempt')
     if (!guardDecision.allowed)
         return structuredReturn(false, 429, 'Too many password reset attempts. Please try again later.')
@@ -257,7 +261,7 @@ export const processUserFindPasswd = async (
             )
 
         // 找到对应用户
-        const findUserResult = await findUser(identifier, value)
+        const findUserResult = await findUser(identifier, normalizedValue)
         if (!findUserResult.status || !findUserResult.data)
             return structuredReturn(false, findUserResult.code || 404, findUserResult.message || 'User not found')
 

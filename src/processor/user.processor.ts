@@ -9,7 +9,7 @@ import { checkPasswd } from '@service/passwd.service'
 import { findProfile, findProfileListByUser, findProfileWithPlayer } from '@service/profile.service'
 import { revokeAllSessionsForUser, SessionData } from '@service/session.service'
 import { editUser, findUser, isDataUnique } from '@service/user.service'
-import { omitDeepKeys, structuredReturn } from '@util/common.util'
+import { normalizeEmail, omitDeepKeys, structuredReturn } from '@util/common.util'
 import { serviceErrorHandler } from '@util/errorHandler'
 import { logger } from '@util/logger.util'
 
@@ -123,10 +123,16 @@ export const processUserUpdate = async (
     patch: ProcessUserUpdatePatch,
     credentials?: { OTP?: string; password?: string }
 ) => {
-    logger.debug('processor/user', 'Processing user update', { userId, patch: omitDeepKeys(patch, ['password']) })
+    const normalizedPatch: ProcessUserUpdatePatch = patch.email
+        ? { ...patch, email: normalizeEmail(patch.email) }
+        : patch
+    logger.debug('processor/user', 'Processing user update', {
+        userId,
+        patch: omitDeepKeys(normalizedPatch, ['password'])
+    })
 
     try {
-        const dataToArray = Object.entries(patch).filter(([, v]) => v != null && v !== undefined)
+        const dataToArray = Object.entries(normalizedPatch).filter(([, v]) => v != null && v !== undefined)
         if (dataToArray.length === 0 || dataToArray.length > 1)
             return structuredReturn(
                 false,
@@ -134,8 +140,8 @@ export const processUserUpdate = async (
                 'Only one field can be updated at a time, and at least one field must be provided'
             )
 
-        if (patch.password) {
-            const checkPasswdResult = await checkPasswd(patch.password)
+        if (normalizedPatch.password) {
+            const checkPasswdResult = await checkPasswd(normalizedPatch.password)
             if (!checkPasswdResult.status)
                 return structuredReturn(
                     false,
@@ -144,8 +150,8 @@ export const processUserUpdate = async (
                 )
         }
 
-        if (patch.email) {
-            const checkUniqueResult = await isDataUnique(patch.email)
+        if (normalizedPatch.email) {
+            const checkUniqueResult = await isDataUnique(normalizedPatch.email)
             if (!checkUniqueResult.status || checkUniqueResult.data?.isUnique === false) {
                 return structuredReturn(false, checkUniqueResult.code, checkUniqueResult.message)
             }
@@ -156,7 +162,7 @@ export const processUserUpdate = async (
             return structuredReturn(false, findUserResult.code || 404, findUserResult.message || 'User not found')
 
         // 修改邮箱流程：验证密码 -> 发送OTP到新邮箱 -> 验证OTP -> 修改成功
-        if (patch.email) {
+        if (normalizedPatch.email) {
             // Step 1: 验证当前密码
             if (!credentials?.password)
                 return structuredReturn(false, 400, 'Current password is required to change email')
@@ -169,11 +175,11 @@ export const processUserUpdate = async (
 
             // Step 2: 如果没有OTP，发送OTP到新邮箱
             if (!credentials?.OTP) {
-                const checkIfCanSendResult = await isEmailCanSend(patch.email, 'user.changeEmail.OTP')
+                const checkIfCanSendResult = await isEmailCanSend(normalizedPatch.email, 'user.changeEmail.OTP')
                 if (!checkIfCanSendResult.status)
                     return structuredReturn(false, checkIfCanSendResult.code, checkIfCanSendResult.message)
 
-                const sendResult = await sendOTPEmail(patch.email, 'user.changeEmail.OTP', 10, 6)
+                const sendResult = await sendOTPEmail(normalizedPatch.email, 'user.changeEmail.OTP', 10, 6)
                 if (!sendResult.status) return structuredReturn(false, sendResult.code, sendResult.message)
                 return structuredReturn(true, 202, 'OTP sent successfully. Please check your new email.', {
                     sentOTP: true
@@ -181,12 +187,12 @@ export const processUserUpdate = async (
             }
 
             // Step 3: 验证OTP（验证发送到新邮箱的OTP）
-            const verifyResult = await verifyOTP(patch.email, 'user.changeEmail.OTP', credentials.OTP)
+            const verifyResult = await verifyOTP(normalizedPatch.email, 'user.changeEmail.OTP', credentials.OTP)
             if (!verifyResult.status) return structuredReturn(false, verifyResult.code, verifyResult.message)
         }
 
         // 修改密码流程：验证当前密码 -> 修改密码
-        if (patch.password) {
+        if (normalizedPatch.password) {
             if (!credentials?.password)
                 return structuredReturn(false, 400, 'Current password is required to change password')
 
@@ -197,7 +203,7 @@ export const processUserUpdate = async (
 
         // 验证原来的值是否和新值相同，如果相同则不执行修改，直接返回成功，避免不必要的数据库操作和会话撤销
         const currentUser = findUserResult.data
-        const patchEntries = Object.entries(patch).filter(([, v]) => v != null && v !== undefined)
+        const patchEntries = Object.entries(normalizedPatch).filter(([, v]) => v != null && v !== undefined)
         if (patchEntries.length === 1) {
             const [key, newValue] = patchEntries[0]
             if (key !== 'password' && currentUser[key as keyof typeof currentUser] === newValue) {
@@ -206,12 +212,12 @@ export const processUserUpdate = async (
         }
 
         // 此处必然只有一个字段需要更新，所以直接取第一个即可
-        const updateResult = await editUser(userId, patch)
+        const updateResult = await editUser(userId, normalizedPatch)
         if (!updateResult.status || !updateResult.data)
             return structuredReturn(false, updateResult.code || 500, updateResult.message || 'Failed to update user')
 
         // 如果修改了密码或邮箱，撤销所有会话，要求重新登录
-        if (patch.password || patch.email) {
+        if (normalizedPatch.password || normalizedPatch.email) {
             const revokeResult = await revokeAllSessionsForUser(userId)
             if (!revokeResult.status) {
                 logger.error('processor/user', 'Failed to revoke all sessions after user update', {
