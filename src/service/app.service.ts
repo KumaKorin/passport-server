@@ -251,13 +251,13 @@ export const editApp = async (appId: string, updateData: UpdateAppParams, revoke
         )
 
         if (updateData.scopes && revokeAllConsent && isScopeUpdated) {
-            // 撤销所有关于该 App 的授权
-            const cacheKey = buildCacheKey('app.oauth.revokedAllAt', { appId })
-            const cacheInsertResult = await cache.insertCache(cacheKey, currentTimestamp(), 60 * 60)
-            if (!cacheInsertResult) return structuredReturn(false, 500, 'Failed to revoke user consents')
-
+            // 先撤销数据库中所有关于该 App 的授权，再写入全局撤销时间戳，避免并发读库写回过期的已授权缓存
             const batchRevokeConsentsResult = await batchDeleteConsentsByApp(appResult.data.subjectType, appId)
             if (!batchRevokeConsentsResult.status) return structuredReturn(false, 500, 'Failed to revoke user consents')
+
+            const cacheKey = buildCacheKey('app.oauth.revokedAllAt', { appId })
+            const cacheInsertResult = await cache.insertCache(cacheKey, currentTimestamp('milliseconds'), 60 * 60)
+            if (!cacheInsertResult) return structuredReturn(false, 500, 'Failed to revoke user consents')
         }
 
         // 删除 App 缓存（若状态发生变更，同步清除 app.secret 缓存，确保停用/封禁在下次验签时立刻生效）
@@ -375,18 +375,20 @@ export const isSubjectAuthorizedThisApp = async (appId: string, subjectType: Sub
         // 先检查缓存
         const cached = await cache.readCache<{ authorized: boolean; consentAt: number }>(cacheKey)
         if (cached && cached.authorized === true) {
-            // 检查 App 是否在缓存时间内被撤销过授权
+            // 检查 App 是否在缓存写入后被批量撤销过授权
             const revokedAtCacheKey = buildCacheKey('app.oauth.revokedAllAt', { appId })
             const revokedAtCached = await cache.readCache<number>(revokedAtCacheKey)
 
-            if (revokedAtCached && revokedAtCached > cached.consentAt) {
-                // 如果被撤销过授权，则从缓存中删除该条目
+            if (revokedAtCached && revokedAtCached >= cached.consentAt) {
+                // 缓存已失效（可能已被撤销，也可能已被用户重新授权），移除旧缓存并回退到数据库校验最新状态
                 await cache.removeCache(cacheKey)
-                return structuredReturn(false, 403, 'App authorization has been revoked')
+            } else {
+                return structuredReturn(true, 200, 'Subject authorization check completed', { authorized: true })
             }
-
-            return structuredReturn(true, 200, 'Subject authorization check completed', { authorized: true })
         }
+
+        // 在查询数据库前记录检查时间，避免查询期间发生批量撤销导致旧结果被缓存为更新的时间戳
+        const checkedAt = currentTimestamp('milliseconds')
 
         let authorizedResult
         switch (subjectType) {
@@ -406,7 +408,7 @@ export const isSubjectAuthorizedThisApp = async (appId: string, subjectType: Sub
         if (authorizedResult.data?.authorized) {
             const cacheInsertResult = await cache.insertCache(
                 cacheKey,
-                { authorized: true, consentAt: currentTimestamp() },
+                { authorized: true, consentAt: checkedAt },
                 30 * 60
             ) // 缓存30分钟
             // 缓存失败不影响结果返回，但记录日志
@@ -534,6 +536,15 @@ export const authorizeApp = async (type: 'user' | 'profile', identifier: string,
         }
 
         if (!authResult.status) return structuredReturn(false, authResult.code, authResult.message)
+
+        const authCacheKey = buildCacheKey('app.subjectAuthorized', { appId, subjectType: type, subjectId: identifier })
+        const cacheDeleteResult = await cache.removeCache(authCacheKey)
+        if (!cacheDeleteResult)
+            logger.error('service/apps', 'failed to delete subject authorization cache after authorizing app', {
+                type,
+                identifier,
+                appId
+            })
 
         return structuredReturn(true, 200, 'App authorized successfully')
     } catch (error) {

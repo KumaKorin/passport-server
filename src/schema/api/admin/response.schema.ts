@@ -208,6 +208,30 @@ export const adminProfilesListResponseSchema = paginatedResponseOf(adminProfileL
 export type AdminProfilesListResponse = z.infer<typeof adminProfilesListResponseSchema>
 
 // ============================================================
+// GET /api/v1/admin/profiles/:profileId
+// ============================================================
+
+const adminProfileAuthorizedAppRecordSchema = z.object({
+    profile_id: z.string(),
+    app_id: z.string(),
+    created_at: z.date(),
+    app: z.object({
+        id: z.string(),
+        name: z.string(),
+        description: z.string().nullable(),
+        app_icon: z.string().nullable(),
+        app_url: z.string().nullable()
+    })
+})
+
+export const adminProfileDetailResponseSchema = z.object({
+    profile: adminProfileListItemSchema,
+    authorized_apps: z.array(adminProfileAuthorizedAppRecordSchema)
+})
+
+export type AdminProfileDetailResponse = z.infer<typeof adminProfileDetailResponseSchema>
+
+// ============================================================
 // PATCH /api/v1/admin/profiles/:profileId/status
 // ============================================================
 

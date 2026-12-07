@@ -248,6 +248,52 @@ describe('auth.controller response contract test', () => {
             expect(reply.status).toHaveBeenCalledWith(400)
             expect(reply.payload.status).toBe(false)
         })
+
+        it('returns 403 with account status message when account is not active', async () => {
+            ;(authProcessor.processUserLogin as jest.Mock).mockResolvedValueOnce(
+                structuredReturn(false, 403, 'Account is suspended')
+            )
+
+            const req: any = {
+                url: '/api/v1/auth/login',
+                method: 'POST',
+                body: { identifier: 'steve@example.com', password: 'password123' }
+            }
+            const reply = createMockReply()
+
+            await loginHandler(req, reply)
+
+            expect(reply.status).toHaveBeenCalledWith(403)
+            expect(reply.payload).toEqual({
+                status: false,
+                code: 403,
+                message: 'Account is suspended',
+                data: null
+            })
+        })
+
+        it('returns 401 Invalid credentials for wrong password or unknown user', async () => {
+            ;(authProcessor.processUserLogin as jest.Mock).mockResolvedValueOnce(
+                structuredReturn(false, 401, 'Invalid password')
+            )
+
+            const req: any = {
+                url: '/api/v1/auth/login',
+                method: 'POST',
+                body: { identifier: 'steve@example.com', password: 'wrong-password' }
+            }
+            const reply = createMockReply()
+
+            await loginHandler(req, reply)
+
+            expect(reply.status).toHaveBeenCalledWith(401)
+            expect(reply.payload).toEqual({
+                status: false,
+                code: 401,
+                message: 'Invalid credentials',
+                data: null
+            })
+        })
     })
 
     // ─── 3. logoutHandler ──────────────────────────────────────────────

@@ -357,7 +357,7 @@ export const sendVerifierRequest = async (apiUrl: string): Promise<SendVerifierR
               : []
 
     const bodyText = await response.text()
-    let bodyJson: unknown | null = null
+    let bodyJson: unknown | null
     try {
         bodyJson = JSON.parse(bodyText)
     } catch {

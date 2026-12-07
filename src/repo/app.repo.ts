@@ -442,8 +442,7 @@ export const batchReadProfileAuthorizedAppsList = async (profileId: string[]) =>
 // Profile Operations
 
 type ProfileAuthorizedAppBatchDeleteParams =
-    | [userId: string, deleteType: 'delAll']
-    | [userId: string, deleteType: 'delMany', appIds: [string, ...string[]]]
+    [userId: string, deleteType: 'delAll'] | [userId: string, deleteType: 'delMany', appIds: [string, ...string[]]]
 
 export const batchDeleteProfileAuthorizedAppsByUser = async (
     ...[userId, deleteType, appIds]: ProfileAuthorizedAppBatchDeleteParams
@@ -498,8 +497,7 @@ export const areProfilesAuthorized = async (profileIds: string[], appId: string)
 
 // User
 type BatchDeleteParams =
-    | [userId: string, deleteType: 'delAll']
-    | [userId: string, deleteType: 'delMany', appIds: [string, ...string[]]]
+    [userId: string, deleteType: 'delAll'] | [userId: string, deleteType: 'delMany', appIds: [string, ...string[]]]
 
 export const batchDeleteUserAuthorizedApps = async (...[userId, deleteType, appIds]: BatchDeleteParams) => {
     logger.debug('repo/apps', 'Batch deleting user authorized apps', { userId, appIds })

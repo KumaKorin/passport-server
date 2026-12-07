@@ -1,6 +1,7 @@
 import {
     adminDeleteAppHandler,
     adminGetAppDetailHandler,
+    adminGetProfileDetailHandler,
     adminGetUserDetailHandler,
     adminListAppsHandler,
     adminListAuditsHandler,
@@ -76,6 +77,7 @@ export const adminRouter: FastifyPluginAsync = async (fastify: FastifyInstance, 
 
     // 3. Profile 管理
     router.get('/profiles', { schema: { querystring: adminProfilesQuerySchema } }, adminListProfilesHandler)
+    router.get('/profiles/:profileId', { schema: { params: adminProfileIdParamSchema } }, adminGetProfileDetailHandler)
     router.patch(
         '/profiles/:profileId/status',
         { schema: { params: adminProfileIdParamSchema, body: adminUpdateProfileStatusBodySchema } },

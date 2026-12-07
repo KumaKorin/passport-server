@@ -134,6 +134,7 @@ Controller (路由处理) → Processor (业务编排) → Service (领域逻辑
 | `PATCH` | `/api/v1/admin/users/:userId/role`          | 修改用户全局角色，变更后自动撤销全部 Session & Introspect            | 仅 `owner`，不能操作自己或其他 `owner`                              |
 | `POST`  | `/api/v1/admin/users/:userId/revoke-sessions` | 强制撤销目标用户全部 Session 和 Introspect Token                   | 不能操作自己或同级/更高级角色                                       |
 | `GET`   | `/api/v1/admin/profiles`                    | 分页查询 Profile（支持按用户、状态、玩家名/UUID 搜索）               | `staff` / `owner`                                                   |
+| `GET`   | `/api/v1/admin/profiles/:profileId`         | 获取单个 Profile 详情（含关联 `player`、`user` 及授权过的 Apps）      | `staff` / `owner`                                                   |
 | `PATCH` | `/api/v1/admin/profiles/:profileId/status`  | 修改 Profile 状态及理由                                              | 校验所属用户角色层级（fail-closed）                                 |
 | `GET`   | `/api/v1/admin/apps`                        | 分页查询应用（支持名称、状态、`is_internal`、归属用户筛选）          | `staff` / `owner`                                                   |
 | `GET`   | `/api/v1/admin/apps/:appId`                 | 获取应用详情（不含 `secret`）                                        | `staff` / `owner`                                                   |
@@ -561,11 +562,13 @@ Controller (路由处理) → Processor (业务编排) → Service (领域逻辑
 - **`POST /api/v1/admin/users/:userId/revoke-sessions`**
     - **返回**: `{ sessions: { revoked, failed } | null, introspects: { revoked, failed } | null }`
 
-### Admin — Profile 列表 & 状态变更
+### Admin — Profile 列表 / 详情 & 状态变更
 
 - **`GET /api/v1/admin/profiles`**
     - **Query**: `{ offset?, limit?, user_id?, status?, search?, include_deleted? }`（`search` 匹配玩家名或 UUID）
     - **返回**: `{ items: (Profile & { player, user })[], total, offset, limit }`
+- **`GET /api/v1/admin/profiles/:profileId`**
+    - **返回**: `{ profile: Profile & { player, user }, authorized_apps }`（`authorized_apps` 包含该 Profile 授权过的未删除 App 列表）
 - **`PATCH /api/v1/admin/profiles/:profileId/status`**
     - **Body**: `{ status: "active" | "inactive" | "suspended" | "banned", status_reason?: string | null }`
     - **返回**: `{ profile }`

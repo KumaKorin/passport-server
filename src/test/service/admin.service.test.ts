@@ -1,7 +1,7 @@
 import { AppStatus, ProfileStatus, UserGlobalRole, UserStatus } from '@generated/prisma/enums'
 import { readAdminOverviewStats } from '@repo/admin.repo'
 import { cache } from '@repo/cache.repo'
-import { readProfile } from '@repo/profile.repo'
+import { readProfile, readProfileDetail } from '@repo/profile.repo'
 import { readUser, updateUser } from '@repo/user.repo'
 import {
     adminEditApp,
@@ -11,11 +11,12 @@ import {
     adminEditUserStatus,
     adminFindAuditList,
     adminFindOverview,
+    adminFindProfileDetail,
     adminFindSecurityAuditList,
     adminRemoveApp,
     adminRevokeUserSessions
 } from '@service/admin.service'
-import { editApp, findApp, removeApp } from '@service/app.service'
+import { editApp, findApp, findProfileAuthorizedList, removeApp } from '@service/app.service'
 import { AuditService } from '@service/audit.service'
 import { revokeAllIntrospectsForUser } from '@service/introspect.service'
 import { editProfile } from '@service/profile.service'
@@ -40,7 +41,8 @@ jest.mock('@repo/user.repo', () => ({
 }))
 
 jest.mock('@repo/profile.repo', () => ({
-    readProfile: jest.fn()
+    readProfile: jest.fn(),
+    readProfileDetail: jest.fn()
 }))
 
 jest.mock('@service/user.service', () => ({
@@ -53,6 +55,7 @@ jest.mock('@service/app.service', () => ({
     editApp: jest.fn(),
     removeApp: jest.fn(),
     findAppListByUser: jest.fn(),
+    findProfileAuthorizedList: jest.fn(),
     findUserAuthorizedList: jest.fn()
 }))
 
@@ -416,6 +419,65 @@ describe('Admin Service', () => {
             expect(res.data).toEqual({
                 sessions: { revokedCount: 2 },
                 introspects: { revokedCount: 1 }
+            })
+        })
+    })
+
+    describe('adminFindProfileDetail', () => {
+        it('returns 404 when profile does not exist and does not query authorized apps', async () => {
+            ;(readProfileDetail as jest.Mock).mockResolvedValue(structuredReturn(true, 404, 'Profile not found', null))
+
+            const res = await adminFindProfileDetail('missing-prof')
+
+            expect(res.status).toBe(false)
+            expect(res.code).toBe(404)
+            expect(findProfileAuthorizedList).not.toHaveBeenCalled()
+        })
+
+        it('returns profile detail along with authorized apps', async () => {
+            const mockProfile = {
+                id: 'prof-1',
+                userId: 'member-1',
+                status: ProfileStatus.active,
+                player: { id: 'player-1', uuid: 'uuid-1', playerName: 'Steve' },
+                user: { id: 'member-1', username: 'alice', email: 'alice@example.com' }
+            }
+            const mockAuthorizedApps = [
+                {
+                    profileId: 'prof-1',
+                    appId: 'app-1',
+                    createdAt: new Date('2026-12-07T00:00:00.000Z'),
+                    app: { id: 'app-1', name: 'Test App', description: null, appIcon: null, appUrl: null }
+                }
+            ]
+            ;(readProfileDetail as jest.Mock).mockResolvedValue(structuredReturn(true, 200, 'ok', mockProfile))
+            ;(findProfileAuthorizedList as jest.Mock).mockResolvedValue(
+                structuredReturn(true, 200, 'ok', mockAuthorizedApps)
+            )
+
+            const res = await adminFindProfileDetail('prof-1')
+
+            expect(res.status).toBe(true)
+            expect(res.code).toBe(200)
+            expect(findProfileAuthorizedList).toHaveBeenCalledWith(false, 'prof-1')
+            expect(res.data).toEqual({
+                profile: mockProfile,
+                authorizedApps: mockAuthorizedApps
+            })
+        })
+
+        it('falls back to empty authorizedApps when authorized list lookup fails', async () => {
+            const mockProfile = { id: 'prof-1', userId: 'member-1', status: ProfileStatus.active }
+            ;(readProfileDetail as jest.Mock).mockResolvedValue(structuredReturn(true, 200, 'ok', mockProfile))
+            ;(findProfileAuthorizedList as jest.Mock).mockResolvedValue(structuredReturn(false, 500, 'db error'))
+
+            const res = await adminFindProfileDetail('prof-1')
+
+            expect(res.status).toBe(true)
+            expect(res.code).toBe(200)
+            expect(res.data).toEqual({
+                profile: mockProfile,
+                authorizedApps: []
             })
         })
     })

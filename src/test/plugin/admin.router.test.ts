@@ -33,6 +33,7 @@ jest.mock('@controller/admin.controller', () => {
         adminUpdateUserRoleHandler: ok,
         adminRevokeUserSessionsHandler: ok,
         adminListProfilesHandler: ok,
+        adminGetProfileDetailHandler: ok,
         adminUpdateProfileStatusHandler: ok,
         adminListAppsHandler: ok,
         adminGetAppDetailHandler: ok,
@@ -139,5 +140,27 @@ describe('admin.router guard chain', () => {
 
             expect(res.statusCode).toBe(200)
         }
+    })
+
+    it('enforces guard chain and UUID validation on GET /profiles/:profileId', async () => {
+        const validProfileUrl = '/api/v1/admin/profiles/0b6b1f3e-6f0e-4c0e-9a55-8f6f1d3d2a11'
+        const invalidProfileUrl = '/api/v1/admin/profiles/not-a-uuid'
+
+        const unauthRes = await app.inject({ method: 'GET', url: validProfileUrl })
+        expect(unauthRes.statusCode).toBe(404)
+
+        const invalidRes = await app.inject({
+            method: 'GET',
+            url: invalidProfileUrl,
+            headers: { 'x-test-session': sessionHeader(UserGlobalRole.staff, true) }
+        })
+        expect(invalidRes.statusCode).toBe(400)
+
+        const okRes = await app.inject({
+            method: 'GET',
+            url: validProfileUrl,
+            headers: { 'x-test-session': sessionHeader(UserGlobalRole.staff, true) }
+        })
+        expect(okRes.statusCode).toBe(200)
     })
 })

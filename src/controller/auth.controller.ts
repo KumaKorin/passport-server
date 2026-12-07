@@ -124,6 +124,10 @@ export const loginHandler = async (req: FastifyRequest<{ Body: AuthLoginRequest 
                         loginResult.message || 'Too many login attempts. Please try again later.'
                     )
                 )
+        if (loginResult.code === 403)
+            return reply
+                .status(403)
+                .send(structuredResponse(false, 403, loginResult.message || 'Account is not active'))
         if (!loginResult.status || !loginResult.data)
             return reply.status(401).send(structuredResponse(false, 401, 'Invalid credentials'))
         const { token, expiredAt } = loginResult.data

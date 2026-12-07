@@ -2,6 +2,7 @@
 import {
     adminDeleteAppHandler,
     adminGetAppDetailHandler,
+    adminGetProfileDetailHandler,
     adminGetUserDetailHandler,
     adminListAppsHandler,
     adminListAuditsHandler,
@@ -25,6 +26,8 @@ import {
     AdminDeleteAppResponse,
     AdminOverviewResponse,
     adminOverviewResponseSchema,
+    AdminProfileDetailResponse,
+    adminProfileDetailResponseSchema,
     AdminProfilesListResponse,
     AdminRevokeUserSessionsResponse,
     AdminSecurityAuditsListResponse,
@@ -48,6 +51,7 @@ jest.mock('@service/admin.service', () => ({
     adminEditUserRole: jest.fn(),
     adminRevokeUserSessions: jest.fn(),
     adminFindProfileList: jest.fn(),
+    adminFindProfileDetail: jest.fn(),
     adminEditProfileStatus: jest.fn(),
     adminFindAppList: jest.fn(),
     adminFindAppDetail: jest.fn(),
@@ -129,6 +133,10 @@ describe('admin.controller', () => {
             SnakeCaseProps<NonNullable<Awaited<ReturnType<typeof adminService.adminFindProfileList>>['data']>>,
             AdminProfilesListResponse
         >
+        type TProfileDetail = Check<
+            SnakeCaseProps<NonNullable<Awaited<ReturnType<typeof adminService.adminFindProfileDetail>>['data']>>,
+            AdminProfileDetailResponse
+        >
         type TProfileStatus = Check<
             SnakeCaseProps<NonNullable<Awaited<ReturnType<typeof adminService.adminEditProfileStatus>>['data']>>,
             AdminUpdateProfileStatusResponse
@@ -174,6 +182,7 @@ describe('admin.controller', () => {
             TUserRole,
             TRevokeSessions,
             TProfiles,
+            TProfileDetail,
             TProfileStatus,
             TApps,
             TAppDetail,
@@ -354,6 +363,66 @@ describe('admin.controller', () => {
             'suspended',
             'Check'
         )
+    })
+
+    it('adminGetProfileDetailHandler forwards profileId and returns snake_case payload matching schema', async () => {
+        const now = new Date('2026-12-07T00:00:00.000Z')
+        ;(adminService.adminFindProfileDetail as jest.Mock).mockResolvedValue(
+            structuredReturn(true, 200, 'ok', {
+                profile: {
+                    id: 'p1',
+                    status: 'active',
+                    statusReason: null,
+                    userId: 'u1',
+                    playerId: 'player-1',
+                    isPrimary: true,
+                    createdAt: now,
+                    updatedAt: now,
+                    deletedAt: null,
+                    player: {
+                        id: 'player-1',
+                        uuid: 'uuid-1',
+                        playerName: 'Steve',
+                        role: 'member',
+                        createdAt: now,
+                        updatedAt: now
+                    },
+                    user: {
+                        id: 'u1',
+                        username: 'alice',
+                        email: 'alice@example.com',
+                        displayName: 'Alice',
+                        status: 'active',
+                        globalRole: 'member'
+                    }
+                },
+                authorizedApps: [
+                    {
+                        profileId: 'p1',
+                        appId: 'a1',
+                        createdAt: now,
+                        app: {
+                            id: 'a1',
+                            name: 'Demo App',
+                            description: 'Desc',
+                            appIcon: null,
+                            appUrl: 'https://demo.example.com'
+                        }
+                    }
+                ]
+            })
+        )
+        const reply = createMockReply()
+
+        await adminGetProfileDetailHandler(
+            { url: '/api/v1/admin/profiles/p1', method: 'GET', params: { profileId: 'p1' } } as any,
+            reply
+        )
+
+        expect(adminService.adminFindProfileDetail).toHaveBeenCalledWith('p1')
+        expect(reply.statusCode).toBe(200)
+        expect(reply.payload.status).toBe(true)
+        expect(adminProfileDetailResponseSchema.safeParse(reply.payload.data).success).toBe(true)
     })
 
     it('admin app handlers forward filters, patch, and delete reason', async () => {

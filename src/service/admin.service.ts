@@ -8,13 +8,14 @@ import { ReadAppListFilters, UpdateAppParams } from '@repo/app.repo'
 import { ReadAuditLogListFilters } from '@repo/audit.repo'
 import { ReadSecurityAuditLogListFilters } from '@repo/audit.security.repo'
 import { cache } from '@repo/cache.repo'
-import { readProfile, ReadProfileListFilters } from '@repo/profile.repo'
+import { readProfile, readProfileDetail, ReadProfileListFilters } from '@repo/profile.repo'
 import { readUser, ReadUserListFilters, updateUser } from '@repo/user.repo'
 import {
     editApp,
     findApp,
     findAppList,
     findAppListByUser,
+    findProfileAuthorizedList,
     findUserAuthorizedList,
     removeApp
 } from '@service/app.service'
@@ -366,6 +367,25 @@ export const adminFindProfileList = async (params: AdminProfileListParams) => {
         return await findProfileList(offset, limit, filters)
     } catch (error) {
         return serviceErrorHandler(error, 'service/admin', 'Error listing profiles')
+    }
+}
+
+export const adminFindProfileDetail = async (profileId: string) => {
+    logger.debug('service/admin', 'Finding admin profile detail', { profileId })
+    try {
+        const profileResult = await readProfileDetail(profileId)
+        if (!profileResult.status || !profileResult.data) {
+            return structuredReturn(false, profileResult.code || 404, profileResult.message || 'Profile not found')
+        }
+
+        const authorizedAppsResult = await findProfileAuthorizedList(false, profileId)
+
+        return structuredReturn(true, 200, 'Profile detail retrieved successfully', {
+            profile: profileResult.data,
+            authorizedApps: authorizedAppsResult.status && authorizedAppsResult.data ? authorizedAppsResult.data : []
+        })
+    } catch (error) {
+        return serviceErrorHandler(error, 'service/admin', 'Error getting profile detail')
     }
 }
 

@@ -26,6 +26,7 @@ import {
     adminFindAppList,
     adminFindAuditList,
     adminFindOverview,
+    adminFindProfileDetail,
     adminFindProfileList,
     adminFindSecurityAuditList,
     adminFindSiteOptionList,
@@ -166,6 +167,24 @@ export const adminListProfilesHandler = async (
             .send(structuredResponse(result.status, result.code, result.message, result.data))
     } catch (error) {
         return controllerErrorHandler(error, 'controller/admin', 'Error listing profiles', reply)
+    }
+}
+
+export const adminGetProfileDetailHandler = async (
+    req: FastifyRequest<{ Params: AdminProfileIdParam }>,
+    reply: FastifyReply
+) => {
+    logger.debug('controller/admin', 'Admin get profile detail handler triggered', {
+        url: req.url,
+        method: req.method
+    })
+    try {
+        const result = await adminFindProfileDetail(req.params.profileId)
+        return reply
+            .status(result.code)
+            .send(structuredResponse(result.status, result.code, result.message, result.data))
+    } catch (error) {
+        return controllerErrorHandler(error, 'controller/admin', 'Error getting profile detail', reply)
     }
 }
 

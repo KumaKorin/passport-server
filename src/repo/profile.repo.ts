@@ -89,6 +89,36 @@ export const readProfile = async (identifier: 'id' | 'playerId', value: string) 
     }
 }
 
+export const readProfileDetail = async (profileId: string) => {
+    logger.debug('repo/profile', 'Reading profile detail', { profileId })
+    try {
+        const profile = await db.profile.findUnique({
+            where: {
+                id: profileId,
+                deletedAt: null
+            },
+            include: {
+                player: true,
+                user: {
+                    select: {
+                        id: true,
+                        username: true,
+                        email: true,
+                        displayName: true,
+                        status: true,
+                        globalRole: true
+                    }
+                }
+            }
+        })
+        if (!profile) return structuredReturn(true, 404, 'Profile not found', null)
+
+        return structuredReturn(true, 200, 'Profile detail read successfully', profile)
+    } catch (error) {
+        return repoErrorHandler(error, 'repo/profile', 'Error reading profile detail')
+    }
+}
+
 export interface ReadProfileListFilters {
     userId?: string
     status?: ProfileStatus
@@ -296,8 +326,7 @@ export const isPlayerBelongsToUser = async (userId: string, playerId: string) =>
 }
 
 type ProfileBatchDeleteParams =
-    | [userId: string, deleteType: 'delAll']
-    | [userId: string, deleteType: 'delMany', profileIds: [string, ...string[]]]
+    [userId: string, deleteType: 'delAll'] | [userId: string, deleteType: 'delMany', profileIds: [string, ...string[]]]
 
 export const batchDeleteProfilesByUser = async (...[userId, deleteType, profileIds]: ProfileBatchDeleteParams) => {
     logger.debug('repo/profile', 'Batch deleting profiles by user', { userId, deleteType, profileIds })
