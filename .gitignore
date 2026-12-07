@@ -6,7 +6,6 @@ out
 .next
 coverage
 
-pnpm-lock.yaml
 package-lock.json
 yarn.lock
 bun.lock
@@ -22,3 +21,7 @@ generated/prisma
 
 keys
 workflow.md
+assets/view/*
+!assets/view/README.md
+assets/view/*
+!assets/view/README.md

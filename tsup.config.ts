@@ -2,7 +2,19 @@ import { execSync } from 'node:child_process'
 
 import { defineConfig } from 'tsup'
 
-const commitHash = execSync('git rev-parse --short=6 HEAD').toString().trim()
+const resolveCommitHash = () => {
+    const envSha = process.env.GIT_COMMIT_SHA?.trim()
+    if (envSha) return envSha.slice(0, 6)
+    try {
+        return execSync('git rev-parse --short=6 HEAD', { stdio: ['ignore', 'pipe', 'ignore'] })
+            .toString()
+            .trim()
+    } catch {
+        return 'unknown'
+    }
+}
+
+const commitHash = resolveCommitHash()
 const currentVersion = process.env.npm_package_version || '0.0.0'
 const buildVersion = `${commitHash}:${currentVersion}`
 
@@ -18,7 +30,7 @@ export default defineConfig({
     target: 'node22',
     tsconfig: './tsconfig.json',
 
-    external: ['@prisma/client', 'bcrypt', '@fastify/cookie', '@fastify/cors'],
+    external: ['@prisma/client', 'bcrypt', '@fastify/cookie', '@fastify/cors', '@fastify/static'],
 
     env: {
         version: buildVersion

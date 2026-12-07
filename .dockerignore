@@ -1,0 +1,17 @@
+node_modules
+dist
+build
+coverage
+generated
+.git
+.gitignore
+.env
+.env.*
+keys
+assets/view/*
+!assets/view/README.md
+*.log
+.DS_Store
+.idea
+.vscode
+workflow.md

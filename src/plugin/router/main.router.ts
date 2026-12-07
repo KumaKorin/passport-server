@@ -7,6 +7,7 @@ import { oauthRouter } from '@plugin/router/oauth.router'
 import { profileRouter } from '@plugin/router/profile.router'
 import { userRouter } from '@plugin/router/user.router'
 import { verifierRouter } from '@plugin/router/verifier.router'
+import { viewRouter } from '@plugin/router/view.router'
 import { structuredResponse } from '@util/common.util'
 import { logger } from '@util/logger.util'
 import { FastifyInstance, FastifyPluginOptions } from 'fastify'
@@ -37,6 +38,8 @@ export const mainRouter = (app: FastifyInstance, _options: FastifyPluginOptions)
         },
         { prefix: '/api/v1' }
     )
+
+    app.register(viewRouter)
 
     app.setErrorHandler(async (error: Error & { statusCode?: number; status?: number }, _request, reply) => {
         const rawCode = error.statusCode ?? error.status
