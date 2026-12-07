@@ -226,7 +226,8 @@ export const processUserLogin = async (identifier: 'email' | 'username', value: 
             action: 'user.account.login.success',
             details: {
                 userId: userData.id
-            }
+            },
+            userId: userData.id
         })
         return structuredReturn(true, 200, 'User logged in successfully', sessionResult.data)
     } catch (error) {
