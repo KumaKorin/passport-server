@@ -1,579 +1,464 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
+import { applyTestEnvDefaults, createMemoryNodemailer, memoryCache, memoryDb } from '../harness/offlineEnv'
+
+applyTestEnvDefaults()
+
+jest.mock('@repo/index.repo', () => ({
+    db: memoryDb,
+    runInTransaction: async <T>(cb: () => Promise<T>) => cb()
+}))
+jest.mock('@repo/cache.repo', () => ({ cache: memoryCache }))
+jest.mock('nodemailer', () => ({
+    __esModule: true,
+    default: createMemoryNodemailer()
+}))
+
+import { SubjectType } from '@generated/prisma/enums'
 import {
-    authorizeOAuthSubjectHandler,
-    consentOAuthSubjectHandler,
-    fetchOAuthSubjectsHandler,
-    initOAuthTicketHandler,
-    redeemOAuthIntrospectHandler,
-    redeemOAuthTicketHandler,
-    requireOAuthIntrospectHandler
-} from '@controller/oauth.controller'
-import * as oauthProcessor from '@processor/oauth.processor'
-import {
-    OAuthAuthorizeResponse,
     oauthAuthorizeResponseSchema,
-    OAuthConsentResponse,
     oauthConsentResponseSchema,
-    OAuthIntrospectRedeemResponse,
     oauthIntrospectRedeemResponseSchema,
-    OAuthIntrospectRequireResponse,
     oauthIntrospectRequireResponseSchema,
     oauthSubjectsElevationResponseSchema,
-    OAuthSubjectsResponse,
     oauthSubjectsSuccessResponseSchema,
-    OAuthTicketGenerateResponse,
     oauthTicketGenerateResponseSchema,
-    OAuthTicketRedeemResponse,
     oauthTicketRedeemResponseSchema
 } from '@schema/api/oauth/response.schema'
-import { SnakeCaseProps, structuredReturn } from '@util/common.util'
 
-jest.mock('@processor/oauth.processor', () => ({
-    processAppTicketInitialization: jest.fn(),
-    processAppTicketRedemption: jest.fn(),
-    processAppIntrospectRedeem: jest.fn(),
-    processAppIntrospectRequire: jest.fn(),
-    processSubjectFetch: jest.fn(),
-    processSubjectConsent: jest.fn(),
-    processSubjectAuthorize: jest.fn()
-}))
+import { createTestHarness, TestHarness } from '../harness/testHarness'
 
-jest.mock('@service/passportguard.service', () => ({
-    PassportGuard: {
-        count: jest.fn()
-    }
-}))
+describe('OAuth API (black-box integration)', () => {
+    let h: TestHarness
 
-jest.mock('@util/logger.util', () => ({
-    logger: {
-        debug: jest.fn(),
-        info: jest.fn(),
-        warn: jest.fn(),
-        error: jest.fn()
-    }
-}))
-
-const createMockReply = () => {
-    const reply: any = {}
-    reply.statusCode = 200
-    reply.payload = null
-    reply.status = jest.fn((code: number) => {
-        reply.statusCode = code
-        return reply
-    })
-    reply.send = jest.fn((data: any) => {
-        reply.payload = data
-        return reply
-    })
-    return reply
-}
-
-describe('oauth.controller response contract test', () => {
-    beforeEach(() => {
-        jest.clearAllMocks()
+    beforeAll(async () => {
+        h = await createTestHarness()
     })
 
-    // ─── 0. 静态类型契约校验 (Compile-time Type Contract) ───────────────
-    it('verifies all processor return types match API response schemas after snake_case transformation', () => {
-        type Check<T extends U, U> = T
-        type T1 = Check<
-            SnakeCaseProps<
-                NonNullable<Awaited<ReturnType<typeof oauthProcessor.processAppTicketInitialization>>['data']>
-            >,
-            OAuthTicketGenerateResponse
-        >
-        type T2 = Check<
-            SnakeCaseProps<NonNullable<Awaited<ReturnType<typeof oauthProcessor.processAppTicketRedemption>>['data']>>,
-            OAuthTicketRedeemResponse
-        >
-        type T3 = Check<
-            SnakeCaseProps<NonNullable<Awaited<ReturnType<typeof oauthProcessor.processSubjectFetch>>['data']>>,
-            OAuthSubjectsResponse
-        >
-        type T4 = Check<
-            SnakeCaseProps<NonNullable<Awaited<ReturnType<typeof oauthProcessor.processSubjectConsent>>['data']>>,
-            OAuthConsentResponse
-        >
-        type T5 = Check<
-            SnakeCaseProps<NonNullable<Awaited<ReturnType<typeof oauthProcessor.processSubjectAuthorize>>['data']>>,
-            OAuthAuthorizeResponse
-        >
-        type T6 = Check<
-            SnakeCaseProps<NonNullable<Awaited<ReturnType<typeof oauthProcessor.processAppIntrospectRedeem>>['data']>>,
-            OAuthIntrospectRedeemResponse
-        >
-        type T7 = Check<
-            SnakeCaseProps<NonNullable<Awaited<ReturnType<typeof oauthProcessor.processAppIntrospectRequire>>['data']>>,
-            OAuthIntrospectRequireResponse
-        >
-
-        const dummy: [T1, T2, T3, T4, T5, T6, T7] = null as any
-        expect(dummy).toBeNull()
+    beforeEach(async () => {
+        await h.reset()
     })
 
-    // ─── 1. initOAuthTicketHandler ─────────────────────────────────────
-    describe('initOAuthTicketHandler', () => {
-        it('returns 200 and reply.payload.data strictly matches oauthTicketGenerateResponseSchema', async () => {
-            const mockProcessorData = {
-                ticket: 'mock-ticket-token-123',
-                redirect_to: 'https://passport.miaomc.cn/oauth?ticket=mock-ticket-token-123'
-            }
-            ;(oauthProcessor.processAppTicketInitialization as jest.Mock).mockResolvedValueOnce(
-                structuredReturn(true, 200, 'OAuth ticket initialized successfully', mockProcessorData)
-            )
+    afterAll(async () => {
+        await h.close()
+    })
 
-            const req: any = {
+    describe('POST /api/v1/oauth/ticket/generate (App HMAC boundary)', () => {
+        it('rejects missing headers (400), invalid signature (401), and replayed nonce (400)', async () => {
+            const appCred = await h.seedApp({
+                subjectType: SubjectType.profile,
+                callbackUrls: ['https://client.example.com/callback']
+            })
+            const body = { redirect_url: 'https://client.example.com/callback' }
+
+            // 1. 缺少签名头 -> 400
+            const missing = await h.app.inject({
+                method: 'POST',
                 url: '/api/v1/oauth/ticket/generate',
-                method: 'POST',
-                app: { id: 'app-uuid-1' },
-                body: { redirect_url: 'https://app.example.com/callback' }
-            }
-            const reply = createMockReply()
-
-            await initOAuthTicketHandler(req, reply)
-
-            expect(reply.status).toHaveBeenCalledWith(200)
-            expect(reply.payload.status).toBe(true)
-
-            // strict 验证：任何字段不匹配或多余缺失都会判定失败
-            const parsed = oauthTicketGenerateResponseSchema.strict().safeParse(reply.payload.data)
-            expect(parsed.success).toBe(true)
-            expect(reply.payload.data).toEqual({
-                ticket: 'mock-ticket-token-123',
-                redirect_to: 'https://passport.miaomc.cn/oauth?ticket=mock-ticket-token-123'
+                payload: body
             })
-        })
+            expect(missing.statusCode).toBe(400)
 
-        it('returns 403 when app is missing', async () => {
-            const req: any = {
+            // 2. 错误签名 -> 401
+            const badSig = h.signAppHeaders(appCred, body, { signatureOverride: 'a'.repeat(64) })
+            const invalid = await h.app.inject({
+                method: 'POST',
                 url: '/api/v1/oauth/ticket/generate',
+                headers: badSig.headers,
+                payload: badSig.rawBody
+            })
+            expect(invalid.statusCode).toBe(401)
+
+            // 3. 合法签名 -> 200，重放同一 nonce -> 400
+            const valid = h.signAppHeaders(appCred, body)
+            const first = await h.app.inject({
                 method: 'POST',
-                app: {},
-                body: { redirect_url: 'https://app.example.com/callback' }
-            }
-            const reply = createMockReply()
-
-            await initOAuthTicketHandler(req, reply)
-
-            expect(reply.status).toHaveBeenCalledWith(403)
-            expect(reply.payload.status).toBe(false)
-        })
-
-        it('returns 400 when redirect_url is missing', async () => {
-            const req: any = {
                 url: '/api/v1/oauth/ticket/generate',
-                method: 'POST',
-                app: { id: 'app-uuid-1' },
-                body: {}
-            }
-            const reply = createMockReply()
-
-            await initOAuthTicketHandler(req, reply)
-
-            expect(reply.status).toHaveBeenCalledWith(400)
-            expect(reply.payload.status).toBe(false)
-        })
-    })
-
-    // ─── 2. redeemOAuthTicketHandler ───────────────────────────────────
-    describe('redeemOAuthTicketHandler', () => {
-        it('returns 200 and reply.payload.data strictly matches oauthTicketRedeemResponseSchema', async () => {
-            const mockProcessorData = {
-                introspectToken: 'introspect-hex-token-123'
-            }
-            ;(oauthProcessor.processAppTicketRedemption as jest.Mock).mockResolvedValueOnce(
-                structuredReturn(true, 200, 'Ticket redeemed successfully', mockProcessorData)
-            )
-
-            const req: any = {
-                url: '/api/v1/oauth/ticket/redeem',
-                method: 'POST',
-                app: { id: 'app-uuid-1' },
-                body: { ticket: 'valid-ticket-token' }
-            }
-            const reply = createMockReply()
-
-            await redeemOAuthTicketHandler(req, reply)
-
-            expect(reply.status).toHaveBeenCalledWith(200)
-            expect(reply.payload.status).toBe(true)
-
-            const parsed = oauthTicketRedeemResponseSchema.strict().safeParse(reply.payload.data)
-            expect(parsed.success).toBe(true)
-            expect(reply.payload.data).toEqual({
-                introspect_token: 'introspect-hex-token-123'
+                headers: valid.headers,
+                payload: valid.rawBody
             })
-        })
+            expect(first.statusCode).toBe(200)
+            expect(oauthTicketGenerateResponseSchema.safeParse(first.json().data).success).toBe(true)
 
-        it('returns 400 when ticket is missing', async () => {
-            const req: any = {
-                url: '/api/v1/oauth/ticket/redeem',
+            const replay = await h.app.inject({
                 method: 'POST',
-                app: { id: 'app-uuid-1' },
-                body: {}
-            }
-            const reply = createMockReply()
-
-            await redeemOAuthTicketHandler(req, reply)
-
-            expect(reply.status).toHaveBeenCalledWith(400)
-            expect(reply.payload.status).toBe(false)
-        })
-    })
-
-    // ─── 3. fetchOAuthSubjectsHandler ──────────────────────────────────
-    describe('fetchOAuthSubjectsHandler', () => {
-        it('returns 200 and reply.payload.data strictly matches oauthSubjectsResponseSchema for profile mode', async () => {
-            const mockProcessorData = {
-                subjectType: 'profile' as const,
-                appInfo: {
-                    id: 'app-1',
-                    name: 'Test App',
-                    description: 'Test description',
-                    appIcon: 'https://example.com/icon.png',
-                    appUrl: 'https://example.com',
-                    scopes: ['passport:identity:basic']
-                },
-                subjects: [
-                    {
-                        subjectId: 'prof-1',
-                        subjectName: 'Steve',
-                        alreadyConsented: false,
-                        profile: {
-                            playerRole: 'player',
-                            isPrimary: true
-                        }
-                    }
-                ]
-            }
-            ;(oauthProcessor.processSubjectFetch as jest.Mock).mockResolvedValueOnce(
-                structuredReturn(true, 200, 'Subjects fetched successfully', mockProcessorData)
-            )
-
-            const req: any = {
-                url: '/api/v1/oauth/subjects',
-                method: 'GET',
-                session: { data: { userId: 'user-1', isPrimary: true } },
-                query: { ticket: 'valid-ticket' }
-            }
-            const reply = createMockReply()
-
-            await fetchOAuthSubjectsHandler(req, reply)
-
-            expect(reply.status).toHaveBeenCalledWith(200)
-            expect(reply.payload.status).toBe(true)
-
-            const parsed = oauthSubjectsSuccessResponseSchema.safeParse(reply.payload.data)
-            expect(parsed.success).toBe(true)
-            expect(reply.payload.data).toEqual({
-                subject_type: 'profile',
-                app_info: {
-                    id: 'app-1',
-                    name: 'Test App',
-                    description: 'Test description',
-                    app_icon: 'https://example.com/icon.png',
-                    app_url: 'https://example.com',
-                    scopes: ['passport:identity:basic']
-                },
-                subjects: [
-                    {
-                        subject_id: 'prof-1',
-                        subject_name: 'Steve',
-                        already_consented: false,
-                        profile: {
-                            player_role: 'player',
-                            is_primary: true
-                        }
-                    }
-                ]
+                url: '/api/v1/oauth/ticket/generate',
+                headers: valid.headers,
+                payload: valid.rawBody
             })
+            expect(replay.statusCode).toBe(400)
+            expect(replay.json().status).toBe(false)
         })
 
-        it('returns 200 and reply.payload.data strictly matches oauthSubjectsResponseSchema for user mode', async () => {
-            const mockProcessorData = {
-                subjectType: 'user' as const,
-                appInfo: {
-                    id: 'app-1',
-                    name: 'Test App',
-                    description: null,
-                    appIcon: null,
-                    appUrl: null,
-                    scopes: ['passport:identity:basic']
-                },
-                subject: {
-                    subjectId: 'user-1',
-                    subjectName: 'Alex',
-                    alreadyConsented: true
-                }
-            }
-            ;(oauthProcessor.processSubjectFetch as jest.Mock).mockResolvedValueOnce(
-                structuredReturn(true, 200, 'Subjects fetched successfully', mockProcessorData)
-            )
-
-            const req: any = {
-                url: '/api/v1/oauth/subjects',
-                method: 'GET',
-                session: { data: { userId: 'user-1', isPrimary: true } },
-                query: { ticket: 'valid-ticket' }
-            }
-            const reply = createMockReply()
-
-            await fetchOAuthSubjectsHandler(req, reply)
-
-            expect(reply.status).toHaveBeenCalledWith(200)
-            expect(reply.payload.status).toBe(true)
-
-            const parsed = oauthSubjectsSuccessResponseSchema.safeParse(reply.payload.data)
-            expect(parsed.success).toBe(true)
-            expect(reply.payload.data).toEqual({
-                subject_type: 'user',
-                app_info: {
-                    id: 'app-1',
-                    name: 'Test App',
-                    description: null,
-                    app_icon: null,
-                    app_url: null,
-                    scopes: ['passport:identity:basic']
-                },
-                subject: {
-                    subject_id: 'user-1',
-                    subject_name: 'Alex',
-                    already_consented: true
-                }
+        it('rejects unregistered redirect_url', async () => {
+            const appCred = await h.seedApp({
+                subjectType: SubjectType.profile,
+                callbackUrls: ['https://client.example.com/callback']
             })
-        })
+            const req = h.signAppHeaders(appCred, { redirect_url: 'https://evil.example.com/steal' })
 
-        it('returns 403 with need_elevation: true when session is non-primary for user mode', async () => {
-            ;(oauthProcessor.processSubjectFetch as jest.Mock).mockResolvedValueOnce(
-                structuredReturn(
-                    false,
-                    403,
-                    'Non-primary sessions cannot fetch user subjects, please elevate your session first',
-                    { needElevation: true }
-                )
-            )
+            const res = await h.app.inject({
+                method: 'POST',
+                url: '/api/v1/oauth/ticket/generate',
+                headers: req.headers,
+                payload: req.rawBody
+            })
 
-            const req: any = {
-                url: '/api/v1/oauth/subjects',
-                method: 'GET',
-                session: { data: { userId: 'user-1', isPrimary: false } },
-                query: { ticket: 'valid-ticket' }
-            }
-            const reply = createMockReply()
-
-            await fetchOAuthSubjectsHandler(req, reply)
-
-            expect(reply.status).toHaveBeenCalledWith(403)
-            expect(reply.payload.status).toBe(false)
-            expect(reply.payload.data).toEqual({ need_elevation: true })
-
-            const parsed = oauthSubjectsElevationResponseSchema.strict().safeParse(reply.payload.data)
-            expect(parsed.success).toBe(true)
-        })
-
-        it('returns 400 when ticket is missing', async () => {
-            const req: any = {
-                url: '/api/v1/oauth/subjects',
-                method: 'GET',
-                session: { data: { userId: 'user-1' } },
-                query: {}
-            }
-            const reply = createMockReply()
-
-            await fetchOAuthSubjectsHandler(req, reply)
-
-            expect(reply.status).toHaveBeenCalledWith(400)
-            expect(reply.payload.status).toBe(false)
+            expect(res.statusCode).toBe(400)
+            expect(res.json().status).toBe(false)
         })
     })
 
-    // ─── 4. consentOAuthSubjectHandler ─────────────────────────────────
-    describe('consentOAuthSubjectHandler', () => {
-        it('returns 200 and reply.payload.data strictly matches oauthConsentResponseSchema', async () => {
-            const mockProcessorData = { consent: true }
-            ;(oauthProcessor.processSubjectConsent as jest.Mock).mockResolvedValueOnce(
-                structuredReturn(true, 200, 'Subject consented successfully', mockProcessorData)
-            )
+    describe('Full Profile-mode OAuth lifecycle (ticket → subjects → consent → authorize → redeem → introspect)', () => {
+        it('completes the entire OAuth & Introspect flow with pairwise ID and scoped claims', async () => {
+            const user = await h.seedUser({ email: 'player@example.com', username: 'mc_player' })
+            const seededProfile = await h.seedProfile({
+                userId: user.id,
+                playerName: 'Steve_MC',
+                isPrimary: true
+            })
+            const appCred = await h.seedApp({
+                subjectType: SubjectType.profile,
+                callbackUrls: ['https://game.example.com/cb'],
+                scopes: ['passport:identity:basic', 'passport:identity:email', 'passport:identity:real_id'],
+                pairwise: true
+            })
+            const session = await h.issueSessionCookie(user.id, {
+                isPrimary: true,
+                profileId: seededProfile.profileId
+            })
 
-            const req: any = {
-                url: '/api/v1/oauth/consent',
+            // 1. App 生成 Ticket
+            const genReq = h.signAppHeaders(appCred, { redirect_url: 'https://game.example.com/cb' })
+            const genRes = await h.app.inject({
                 method: 'POST',
-                session: { data: { userId: 'user-1' } },
-                body: { ticket: 'valid-ticket', subject_id: 'prof-1' }
-            }
-            const reply = createMockReply()
+                url: '/api/v1/oauth/ticket/generate',
+                headers: genReq.headers,
+                payload: genReq.rawBody
+            })
+            expect(genRes.statusCode).toBe(200)
+            const genData = genRes.json().data
+            expect(oauthTicketGenerateResponseSchema.safeParse(genData).success).toBe(true)
+            const ticket: string = genData.ticket
 
-            await consentOAuthSubjectHandler(req, reply)
+            // 2. 用户拉取可选主体列表
+            const subjectsRes = await h.app.inject({
+                method: 'GET',
+                url: `/api/v1/oauth/subjects?ticket=${encodeURIComponent(ticket)}`,
+                headers: { cookie: session.cookieHeader }
+            })
+            expect(subjectsRes.statusCode).toBe(200)
+            const subjectsData = subjectsRes.json().data
+            expect(oauthSubjectsSuccessResponseSchema.safeParse(subjectsData).success).toBe(true)
+            expect(subjectsData.subject_type).toBe('profile')
+            expect(subjectsData.subjects).toHaveLength(1)
+            expect(subjectsData.subjects[0]).toMatchObject({
+                subject_id: seededProfile.profileId,
+                subject_name: seededProfile.playerName,
+                already_consented: false
+            })
 
-            expect(reply.status).toHaveBeenCalledWith(200)
-            expect(reply.payload.status).toBe(true)
-
-            const parsed = oauthConsentResponseSchema.strict().safeParse(reply.payload.data)
-            expect(parsed.success).toBe(true)
-            expect(reply.payload.data).toEqual({ consent: true })
-        })
-
-        it('returns 400 when ticket or subject_id is missing', async () => {
-            const req: any = {
-                url: '/api/v1/oauth/consent',
+            // 3. 未授权前直接 authorize 应被拒绝
+            const prematureAuth = await h.app.inject({
                 method: 'POST',
-                session: { data: { userId: 'user-1' } },
-                body: { ticket: 'valid-ticket' }
-            }
-            const reply = createMockReply()
-
-            await consentOAuthSubjectHandler(req, reply)
-
-            expect(reply.status).toHaveBeenCalledWith(400)
-            expect(reply.payload.status).toBe(false)
-        })
-    })
-
-    // ─── 5. authorizeOAuthSubjectHandler ───────────────────────────────
-    describe('authorizeOAuthSubjectHandler', () => {
-        it('returns 200 and reply.payload.data strictly matches oauthAuthorizeResponseSchema', async () => {
-            const mockProcessorData = {
-                authorized: true,
-                redirect_to: 'https://app.example.com/callback?ticket=valid-ticket'
-            }
-            ;(oauthProcessor.processSubjectAuthorize as jest.Mock).mockResolvedValueOnce(
-                structuredReturn(true, 200, 'Subject authorized successfully', mockProcessorData)
-            )
-
-            const req: any = {
                 url: '/api/v1/oauth/authorize',
-                method: 'POST',
-                session: { data: { userId: 'user-1' } },
-                body: { ticket: 'valid-ticket', subject_id: 'prof-1' }
-            }
-            const reply = createMockReply()
-
-            await authorizeOAuthSubjectHandler(req, reply)
-
-            expect(reply.status).toHaveBeenCalledWith(200)
-            expect(reply.payload.status).toBe(true)
-
-            const parsed = oauthAuthorizeResponseSchema.strict().safeParse(reply.payload.data)
-            expect(parsed.success).toBe(true)
-            expect(reply.payload.data).toEqual({
-                authorized: true,
-                redirect_to: 'https://app.example.com/callback?ticket=valid-ticket'
+                headers: { cookie: session.cookieHeader },
+                payload: { ticket, subject_id: seededProfile.profileId }
             })
+            expect(prematureAuth.statusCode).toBe(403)
+
+            // 4. 用户同意授权该 Profile
+            const consentRes = await h.app.inject({
+                method: 'POST',
+                url: '/api/v1/oauth/consent',
+                headers: { cookie: session.cookieHeader },
+                payload: { ticket, subject_id: seededProfile.profileId }
+            })
+            expect(consentRes.statusCode).toBe(200)
+            expect(oauthConsentResponseSchema.safeParse(consentRes.json().data).success).toBe(true)
+            expect(consentRes.json().data).toEqual({ consent: true })
+
+            // 5. 用户确认授权 -> 返回回调地址
+            const authRes = await h.app.inject({
+                method: 'POST',
+                url: '/api/v1/oauth/authorize',
+                headers: { cookie: session.cookieHeader },
+                payload: { ticket, subject_id: seededProfile.profileId }
+            })
+            expect(authRes.statusCode).toBe(200)
+            const authData = authRes.json().data
+            expect(oauthAuthorizeResponseSchema.safeParse(authData).success).toBe(true)
+            expect(authData.authorized).toBe(true)
+            expect(authData.redirect_to).toContain('https://game.example.com/cb')
+
+            // 6. App 兑换 Ticket 换取 Introspect Token
+            const redeemTicketReq = h.signAppHeaders(appCred, { ticket })
+            const redeemTicketRes = await h.app.inject({
+                method: 'POST',
+                url: '/api/v1/oauth/ticket/redeem',
+                headers: redeemTicketReq.headers,
+                payload: redeemTicketReq.rawBody
+            })
+            expect(redeemTicketRes.statusCode).toBe(200)
+            const redeemTicketData = redeemTicketRes.json().data
+            expect(oauthTicketRedeemResponseSchema.safeParse(redeemTicketData).success).toBe(true)
+            const introspectToken: string = redeemTicketData.introspect_token
+
+            // Ticket 不可二次兑换
+            const doubleRedeemReq = h.signAppHeaders(appCred, { ticket })
+            const doubleRedeemRes = await h.app.inject({
+                method: 'POST',
+                url: '/api/v1/oauth/ticket/redeem',
+                headers: doubleRedeemReq.headers,
+                payload: doubleRedeemReq.rawBody
+            })
+            expect(doubleRedeemRes.statusCode).toBeGreaterThanOrEqual(400)
+            expect(doubleRedeemRes.json().status).toBe(false)
+
+            // 7. App 使用 Introspect Token 获取主体与 required_data
+            const redeemIntrospectReq = h.signAppHeaders(appCred)
+            const redeemIntrospectRes = await h.app.inject({
+                method: 'GET',
+                url: '/api/v1/oauth/introspect/redeem',
+                headers: {
+                    ...redeemIntrospectReq.headers,
+                    'x-miaomc-introspect': introspectToken
+                }
+            })
+            expect(redeemIntrospectRes.statusCode).toBe(200)
+            const introspectBody = redeemIntrospectRes.json().data
+            expect(oauthIntrospectRedeemResponseSchema.safeParse(introspectBody).success).toBe(true)
+            // pairwise=true 时返回的 subject_id 应为脱敏后的 pairwise ID，而非真实 profileId
+            expect(introspectBody.introspect_data.subject_id).not.toBe(seededProfile.profileId)
+            expect(introspectBody.introspect_data.meta_data.pairwised).toBe(true)
+
+            // 8. 按需提取 email 与 real_id 声明
+            const reqEmail = h.signAppHeaders(appCred, { required: 'email' })
+            const emailRes = await h.app.inject({
+                method: 'POST',
+                url: '/api/v1/oauth/introspect/require',
+                headers: {
+                    ...reqEmail.headers,
+                    'x-miaomc-introspect': introspectToken
+                },
+                payload: reqEmail.rawBody
+            })
+            expect(emailRes.statusCode).toBe(200)
+            expect(oauthIntrospectRequireResponseSchema.safeParse(emailRes.json().data).success).toBe(true)
+            expect(emailRes.json().data).toEqual({ email: user.email })
+
+            const reqRealId = h.signAppHeaders(appCred, { required: 'real_id' })
+            const realIdRes = await h.app.inject({
+                method: 'POST',
+                url: '/api/v1/oauth/introspect/require',
+                headers: {
+                    ...reqRealId.headers,
+                    'x-miaomc-introspect': introspectToken
+                },
+                payload: reqRealId.rawBody
+            })
+            expect(realIdRes.statusCode).toBe(200)
+            expect(oauthIntrospectRequireResponseSchema.safeParse(realIdRes.json().data).success).toBe(true)
+            expect(realIdRes.json().data).toEqual({ real_id: seededProfile.profileId })
+
+            // 9. 刚签发的 Introspect Token 尚未到达轮换窗口 -> 返回 400
+            const rotateReq = h.signAppHeaders(appCred)
+            const rotateRes = await h.app.inject({
+                method: 'GET',
+                url: '/api/v1/oauth/introspect/rotate',
+                headers: {
+                    ...rotateReq.headers,
+                    'x-miaomc-introspect': introspectToken
+                }
+            })
+            expect(rotateRes.statusCode).toBe(400)
+            expect(rotateRes.json().status).toBe(false)
         })
     })
 
-    // ─── 6. redeemOAuthIntrospectHandler ───────────────────────────────
-    describe('redeemOAuthIntrospectHandler', () => {
-        it('returns 200 and reply.payload.data strictly matches oauthIntrospectRedeemResponseSchema', async () => {
-            const mockProcessorData = {
-                introspectData: {
-                    appId: 'app-1',
-                    subjectType: 'user',
-                    subjectId: 'user-1',
-                    subjectName: 'TestUser'
-                },
-                requiredData: {
-                    displayName: 'TestUser'
-                }
-            }
-            ;(oauthProcessor.processAppIntrospectRedeem as jest.Mock).mockResolvedValueOnce(
-                structuredReturn(true, 200, 'Introspect token is valid', mockProcessorData)
-            )
-
-            const req: any = {
-                url: '/api/v1/oauth/introspect/redeem',
-                method: 'GET',
-                app: { id: 'app-1' },
-                introspect: { token: 'it-token-123', data: { appId: 'app-1' } }
-            }
-            const reply = createMockReply()
-
-            await redeemOAuthIntrospectHandler(req, reply)
-
-            expect(reply.status).toHaveBeenCalledWith(200)
-            expect(reply.payload.status).toBe(true)
-
-            const parsed = oauthIntrospectRedeemResponseSchema.strict().safeParse(reply.payload.data)
-            expect(parsed.success).toBe(true)
-            expect(reply.payload.data).toEqual({
-                introspect_data: {
-                    app_id: 'app-1',
-                    subject_type: 'user',
-                    subject_id: 'user-1',
-                    subject_name: 'TestUser'
-                },
-                required_data: {
-                    display_name: 'TestUser'
-                }
+    describe('User-mode OAuth & Session Elevation Guard', () => {
+        it('requires primary session elevation for user-mode apps and succeeds once primary', async () => {
+            const user = await h.seedUser({ email: 'owner@example.com', username: 'owner_user' })
+            const appCred = await h.seedApp({
+                subjectType: SubjectType.user,
+                callbackUrls: ['https://portal.example.com/cb'],
+                scopes: ['passport:identity:basic'],
+                pairwise: false
             })
-        })
 
-        it('returns 403 when introspect token or app is missing', async () => {
-            const req: any = {
-                url: '/api/v1/oauth/introspect/redeem',
+            // 生成 Ticket
+            const genReq = h.signAppHeaders(appCred, { redirect_url: 'https://portal.example.com/cb' })
+            const genRes = await h.app.inject({
+                method: 'POST',
+                url: '/api/v1/oauth/ticket/generate',
+                headers: genReq.headers,
+                payload: genReq.rawBody
+            })
+            expect(genRes.statusCode).toBe(200)
+            const ticket: string = genRes.json().data.ticket
+
+            // 非主 Session -> 返回 403 + need_elevation: true
+            const secondary = await h.issueSessionCookie(user.id, { isPrimary: false })
+            const denied = await h.app.inject({
                 method: 'GET',
-                app: {},
-                introspect: undefined
-            }
-            const reply = createMockReply()
+                url: `/api/v1/oauth/subjects?ticket=${encodeURIComponent(ticket)}`,
+                headers: { cookie: secondary.cookieHeader }
+            })
+            expect(denied.statusCode).toBe(403)
+            expect(denied.json().data).toEqual({ need_elevation: true })
+            expect(oauthSubjectsElevationResponseSchema.safeParse(denied.json().data).success).toBe(true)
 
-            await redeemOAuthIntrospectHandler(req, reply)
-
-            expect(reply.status).toHaveBeenCalledWith(403)
-            expect(reply.payload.status).toBe(false)
+            // 主 Session -> 返回 user 主体信息
+            const primary = await h.issueSessionCookie(user.id, { isPrimary: true })
+            const ok = await h.app.inject({
+                method: 'GET',
+                url: `/api/v1/oauth/subjects?ticket=${encodeURIComponent(ticket)}`,
+                headers: { cookie: primary.cookieHeader }
+            })
+            expect(ok.statusCode).toBe(200)
+            const data = ok.json().data
+            expect(oauthSubjectsSuccessResponseSchema.safeParse(data).success).toBe(true)
+            expect(data.subject_type).toBe('user')
+            expect(data.subject.subject_id).toBe(user.id)
         })
     })
 
-    // ─── 7. requireOAuthIntrospectHandler ──────────────────────────────
-    describe('requireOAuthIntrospectHandler', () => {
-        it('returns 200 and reply.payload.data strictly matches oauthIntrospectRequireResponseSchema for email', async () => {
-            const mockProcessorData = { email: 'user@example.com' }
-            ;(oauthProcessor.processAppIntrospectRequire as jest.Mock).mockResolvedValueOnce(
-                structuredReturn(true, 200, 'Claim resolved successfully', mockProcessorData)
-            )
-
-            const req: any = {
-                url: '/api/v1/oauth/introspect/require',
-                method: 'POST',
-                app: { id: 'app-1' },
-                introspect: { token: 'it-token-123', data: { appId: 'app-1' } },
-                body: { required: 'email' }
-            }
-            const reply = createMockReply()
-
-            await requireOAuthIntrospectHandler(req, reply)
-
-            expect(reply.status).toHaveBeenCalledWith(200)
-            expect(reply.payload.status).toBe(true)
-
-            const parsed = oauthIntrospectRequireResponseSchema.strict().safeParse(reply.payload.data)
-            expect(parsed.success).toBe(true)
-            expect(reply.payload.data).toEqual({ email: 'user@example.com' })
+    describe('Cross-user, cross-app, and scope security boundaries', () => {
+        it('rejects unauthenticated access to user-facing OAuth routes', async () => {
+            const res = await h.app.inject({
+                method: 'GET',
+                url: '/api/v1/oauth/subjects?ticket=any-ticket'
+            })
+            expect(res.statusCode).toBe(401)
         })
 
-        it('returns 200 and reply.payload.data strictly matches oauthIntrospectRequireResponseSchema for realId', async () => {
-            const mockProcessorData = { realId: 'real-subject-uuid-123' }
-            ;(oauthProcessor.processAppIntrospectRequire as jest.Mock).mockResolvedValueOnce(
-                structuredReturn(true, 200, 'Claim resolved successfully', mockProcessorData)
-            )
+        it('forbids consenting another user profile and forbids another app from redeeming the ticket', async () => {
+            const alice = await h.seedUser({ email: 'alice@example.com', username: 'alice' })
+            const bob = await h.seedUser({ email: 'bob@example.com', username: 'bob' })
+            const bobProfile = await h.seedProfile({ userId: bob.id, playerName: 'BobMC' })
 
-            const req: any = {
-                url: '/api/v1/oauth/introspect/require',
+            const appA = await h.seedApp({
+                subjectType: SubjectType.profile,
+                callbackUrls: ['https://a.example.com/cb']
+            })
+            const appB = await h.seedApp({
+                subjectType: SubjectType.profile,
+                callbackUrls: ['https://b.example.com/cb']
+            })
+
+            const genReq = h.signAppHeaders(appA, { redirect_url: 'https://a.example.com/cb' })
+            const genRes = await h.app.inject({
                 method: 'POST',
-                app: { id: 'app-1' },
-                introspect: { token: 'it-token-123', data: { appId: 'app-1' } },
-                body: { required: 'real_id' }
-            }
-            const reply = createMockReply()
+                url: '/api/v1/oauth/ticket/generate',
+                headers: genReq.headers,
+                payload: genReq.rawBody
+            })
+            const ticket: string = genRes.json().data.ticket
 
-            await requireOAuthIntrospectHandler(req, reply)
+            // Alice 试图授权 Bob 的 profile -> 403
+            const aliceSession = await h.issueSessionCookie(alice.id, { isPrimary: true })
+            const stealConsent = await h.app.inject({
+                method: 'POST',
+                url: '/api/v1/oauth/consent',
+                headers: { cookie: aliceSession.cookieHeader },
+                payload: { ticket, subject_id: bobProfile.profileId }
+            })
+            expect(stealConsent.statusCode).toBe(403)
 
-            expect(reply.status).toHaveBeenCalledWith(200)
-            expect(reply.payload.status).toBe(true)
+            // Bob 正常授权后，App B 试图兑换属于 App A 的 ticket -> 拒绝
+            const bobSession = await h.issueSessionCookie(bob.id, { isPrimary: true, profileId: bobProfile.profileId })
+            await h.app.inject({
+                method: 'POST',
+                url: '/api/v1/oauth/consent',
+                headers: { cookie: bobSession.cookieHeader },
+                payload: { ticket, subject_id: bobProfile.profileId }
+            })
+            await h.app.inject({
+                method: 'POST',
+                url: '/api/v1/oauth/authorize',
+                headers: { cookie: bobSession.cookieHeader },
+                payload: { ticket, subject_id: bobProfile.profileId }
+            })
 
-            const parsed = oauthIntrospectRequireResponseSchema.strict().safeParse(reply.payload.data)
-            expect(parsed.success).toBe(true)
-            expect(reply.payload.data).toEqual({ real_id: 'real-subject-uuid-123' })
+            const wrongAppRedeem = h.signAppHeaders(appB, { ticket })
+            const redeemRes = await h.app.inject({
+                method: 'POST',
+                url: '/api/v1/oauth/ticket/redeem',
+                headers: wrongAppRedeem.headers,
+                payload: wrongAppRedeem.rawBody
+            })
+            expect(redeemRes.statusCode).toBeGreaterThanOrEqual(400)
+            expect(redeemRes.json().status).toBe(false)
+        })
+
+        it('rejects /introspect/redeem without token (403) and rejects /introspect/require when app lacks scope (403)', async () => {
+            const user = await h.seedUser({ email: 'scoped@example.com', username: 'scoped_u' })
+            const scopedProfile = await h.seedProfile({ userId: user.id, playerName: 'ScopedMC' })
+            // 仅授予 basic scope，不授予 email / real_id
+            const appCred = await h.seedApp({
+                subjectType: SubjectType.profile,
+                callbackUrls: ['https://basic.example.com/cb'],
+                scopes: ['passport:identity:basic'],
+                pairwise: true
+            })
+            const session = await h.issueSessionCookie(user.id, {
+                isPrimary: true,
+                profileId: scopedProfile.profileId
+            })
+
+            // 缺少 introspect token -> 403
+            const noTokenReq = h.signAppHeaders(appCred)
+            const noTokenRes = await h.app.inject({
+                method: 'GET',
+                url: '/api/v1/oauth/introspect/redeem',
+                headers: noTokenReq.headers
+            })
+            expect(noTokenRes.statusCode).toBe(403)
+
+            // 走完授权拿 introspect token
+            const genReq = h.signAppHeaders(appCred, { redirect_url: 'https://basic.example.com/cb' })
+            const ticket: string = (
+                await h.app.inject({
+                    method: 'POST',
+                    url: '/api/v1/oauth/ticket/generate',
+                    headers: genReq.headers,
+                    payload: genReq.rawBody
+                })
+            ).json().data.ticket
+
+            await h.app.inject({
+                method: 'POST',
+                url: '/api/v1/oauth/consent',
+                headers: { cookie: session.cookieHeader },
+                payload: { ticket, subject_id: scopedProfile.profileId }
+            })
+            await h.app.inject({
+                method: 'POST',
+                url: '/api/v1/oauth/authorize',
+                headers: { cookie: session.cookieHeader },
+                payload: { ticket, subject_id: scopedProfile.profileId }
+            })
+            const redeemReq = h.signAppHeaders(appCred, { ticket })
+            const introspectToken: string = (
+                await h.app.inject({
+                    method: 'POST',
+                    url: '/api/v1/oauth/ticket/redeem',
+                    headers: redeemReq.headers,
+                    payload: redeemReq.rawBody
+                })
+            ).json().data.introspect_token
+
+            // 越权请求 email -> 403
+            const reqEmail = h.signAppHeaders(appCred, { required: 'email' })
+            const emailRes = await h.app.inject({
+                method: 'POST',
+                url: '/api/v1/oauth/introspect/require',
+                headers: {
+                    ...reqEmail.headers,
+                    'x-miaomc-introspect': introspectToken
+                },
+                payload: reqEmail.rawBody
+            })
+            expect(emailRes.statusCode).toBe(403)
+            expect(emailRes.json().status).toBe(false)
         })
     })
 })

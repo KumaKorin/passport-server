@@ -1,455 +1,457 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
+import { applyTestEnvDefaults, createMemoryNodemailer, memoryCache, memoryDb } from '../harness/offlineEnv'
+
+applyTestEnvDefaults()
+
+jest.mock('@repo/index.repo', () => ({
+    db: memoryDb,
+    runInTransaction: async <T>(cb: () => Promise<T>) => cb()
+}))
+jest.mock('@repo/cache.repo', () => ({ cache: memoryCache }))
+jest.mock('nodemailer', () => ({
+    __esModule: true,
+    default: createMemoryNodemailer()
+}))
+
+import { UserStatus } from '@generated/prisma/enums'
 import {
-    authSessionElevationHandler,
-    checkIfLoginHandler,
-    loginHandler,
-    logoutHandler,
-    registrationHandler,
-    userFindPasswdHandler
-} from '@controller/auth.controller'
-import * as authProcessor from '@processor/auth.processor'
-import * as sessionProcessor from '@processor/session.processor'
-import {
-    AuthCheckResponse,
     authCheckResponseSchema,
-    AuthElevateSessionResponse,
     authElevateSessionResponseSchema,
-    AuthFindPasswordResponse,
     authFindPasswordResponseSchema,
-    AuthLoginResponse,
     authLoginResponseSchema,
-    AuthLogoutResponse,
     authLogoutResponseSchema,
-    AuthRegisterResponse,
     authRegisterResponseSchema
 } from '@schema/api/auth/response.schema'
-import * as passwdService from '@service/passwd.service'
-import * as sessionService from '@service/session.service'
-import { SnakeCaseProps, structuredReturn } from '@util/common.util'
-import * as cookieUtil from '@util/cookie.util'
-import * as getConfigUtil from '@util/getConfig.util'
 
-jest.mock('@processor/auth.processor', () => ({
-    processUserRegister: jest.fn(),
-    processUserLogin: jest.fn(),
-    processUserFindPasswd: jest.fn()
-}))
+import { createTestHarness, TestHarness } from '../harness/testHarness'
 
-jest.mock('@processor/session.processor', () => ({
-    processSessionElevation: jest.fn()
-}))
+describe('Auth API (black-box integration)', () => {
+    let h: TestHarness
 
-jest.mock('@service/introspect.service', () => ({
-    revokeAllIntrospectsForUser: jest.fn()
-}))
-
-jest.mock('@service/session.service', () => ({
-    revokeAllSessionsForUser: jest.fn(),
-    revokeSession: jest.fn()
-}))
-
-jest.mock('@service/passwd.service', () => ({
-    checkPasswd: jest.fn()
-}))
-
-jest.mock('@util/cookie.util', () => ({
-    setSecureCookie: jest.fn(),
-    clearSecureCookie: jest.fn()
-}))
-
-jest.mock('@util/getConfig.util', () => ({
-    appConfig: jest.fn()
-}))
-
-jest.mock('@util/logger.util', () => ({
-    logger: {
-        debug: jest.fn(),
-        info: jest.fn(),
-        warn: jest.fn(),
-        error: jest.fn()
-    }
-}))
-
-const createMockReply = () => {
-    const reply: any = {}
-    reply.statusCode = 200
-    reply.payload = null
-    reply.status = jest.fn((code: number) => {
-        reply.statusCode = code
-        return reply
-    })
-    reply.send = jest.fn((data: any) => {
-        reply.payload = data
-        return reply
-    })
-    return reply
-}
-
-describe('auth.controller response contract test', () => {
-    beforeEach(() => {
-        jest.clearAllMocks()
+    beforeAll(async () => {
+        h = await createTestHarness()
     })
 
-    // ─── 0. 静态类型契约校验 (Compile-Time Type Contract) ───────────────
-    it('verifies processor return types match API response schemas after snake_case transformation', () => {
-        type Check<T extends U, U> = T
-
-        type TRegisterUser = Check<
-            SnakeCaseProps<{ userId: string; username: string; email: string }>,
-            AuthRegisterResponse
-        >
-        type TRegisterOTP = Check<SnakeCaseProps<{ sentOTP: boolean }>, AuthRegisterResponse>
-        type TLogin = Check<SnakeCaseProps<{ expired_at: number }>, AuthLoginResponse>
-        type TLogout = Check<SnakeCaseProps<{ all?: boolean }>, AuthLogoutResponse>
-        type TCheck = Check<SnakeCaseProps<{ is_login: boolean }>, AuthCheckResponse>
-        type TFindPasswd = Check<
-            SnakeCaseProps<Awaited<ReturnType<typeof authProcessor.processUserFindPasswd>>['data']>,
-            AuthFindPasswordResponse
-        >
-        type TElevate = Check<null, AuthElevateSessionResponse>
-
-        const dummy: [TRegisterUser, TRegisterOTP, TLogin, TLogout, TCheck, TFindPasswd, TElevate] = null as any
-        expect(dummy).toBeNull()
+    beforeEach(async () => {
+        await h.reset()
+        process.env.APP_ALLOW_REGISTER = 'true'
     })
 
-    // ─── 1. registrationHandler ────────────────────────────────────────
-    describe('registrationHandler', () => {
-        it('returns 200 with user data and strictly matches authRegisterResponseSchema', async () => {
-            ;(getConfigUtil.appConfig as jest.Mock).mockReturnValue(true)
-            ;(passwdService.checkPasswd as jest.Mock).mockResolvedValueOnce(
-                structuredReturn(true, 200, 'Password is strong')
-            )
-            ;(authProcessor.processUserRegister as jest.Mock).mockResolvedValueOnce(
-                structuredReturn(true, 200, 'User registered successfully', {
-                    user: {
-                        id: 'user-uuid-1',
-                        username: 'Steve',
-                        email: 'steve@example.com'
-                    },
-                    session: { token: 'session-token-123' }
-                })
-            )
+    afterAll(async () => {
+        await h.close()
+    })
 
-            const req: any = {
-                url: '/api/v1/auth/register',
-                method: 'POST',
-                body: {
-                    data: {
-                        email: 'steve@example.com',
-                        password: 'ValidPassword123!',
-                        username: 'Steve'
-                    }
-                }
-            }
-            const reply = createMockReply()
-
-            await registrationHandler(req, reply)
-
-            expect(reply.status).toHaveBeenCalledWith(200)
-            expect(reply.payload.status).toBe(true)
-
-            const parsed = authRegisterResponseSchema.safeParse(reply.payload.data)
-            expect(parsed.success).toBe(true)
-            expect(reply.payload.data).toEqual({
-                user_id: 'user-uuid-1',
-                username: 'Steve',
-                email: 'steve@example.com'
-            })
-        })
-
-        it('returns 202 with sent_otp and strictly matches authRegisterResponseSchema', async () => {
-            ;(getConfigUtil.appConfig as jest.Mock).mockReturnValue(true)
-            ;(passwdService.checkPasswd as jest.Mock).mockResolvedValueOnce(
-                structuredReturn(true, 200, 'Password is strong')
-            )
-            ;(authProcessor.processUserRegister as jest.Mock).mockResolvedValueOnce(
-                structuredReturn(true, 202, 'OTP sent', { sentOTP: true })
-            )
-
-            const req: any = {
-                url: '/api/v1/auth/register',
-                method: 'POST',
-                body: {
-                    data: {
-                        email: 'steve@example.com',
-                        password: 'ValidPassword123!',
-                        username: 'Steve'
-                    }
-                }
-            }
-            const reply = createMockReply()
-
-            await registrationHandler(req, reply)
-
-            expect(reply.status).toHaveBeenCalledWith(202)
-            expect(reply.payload.status).toBe(true)
-
-            const parsed = authRegisterResponseSchema.safeParse(reply.payload.data)
-            expect(parsed.success).toBe(true)
-            expect(reply.payload.data).toEqual({ sent_otp: true })
-        })
-
+    describe('POST /api/v1/auth/register', () => {
         it('returns 403 when registration is disabled', async () => {
-            ;(getConfigUtil.appConfig as jest.Mock).mockReturnValue(false)
+            process.env.APP_ALLOW_REGISTER = 'false'
 
-            const req: any = {
-                url: '/api/v1/auth/register',
+            const res = await h.app.inject({
                 method: 'POST',
-                body: { data: { email: 'steve@example.com', password: 'ValidPassword123!' } }
+                url: '/api/v1/auth/register',
+                payload: {
+                    data: {
+                        email: 'newuser@example.com',
+                        username: 'newuser',
+                        password: 'StrongPassword123!'
+                    }
+                }
+            })
+
+            expect(res.statusCode).toBe(403)
+            expect(res.json()).toMatchObject({ status: false, code: 403 })
+        })
+
+        it('returns 400 for invalid email or weak password', async () => {
+            const res = await h.app.inject({
+                method: 'POST',
+                url: '/api/v1/auth/register',
+                payload: {
+                    data: {
+                        email: 'not-an-email',
+                        username: 'newuser',
+                        password: '123'
+                    }
+                }
+            })
+
+            expect(res.statusCode).toBe(400)
+            expect(res.json().status).toBe(false)
+        })
+
+        it('completes full 2-step OTP registration and sets a working session cookie', async () => {
+            const payload = {
+                data: {
+                    email: 'alice@example.com',
+                    username: 'alice_reg',
+                    password: 'StrongPassword123!'
+                }
             }
-            const reply = createMockReply()
 
-            await registrationHandler(req, reply)
+            // Step 1: 无 OTP 请求 -> 触发真实 OTP 邮件发送并返回 202
+            const step1 = await h.app.inject({
+                method: 'POST',
+                url: '/api/v1/auth/register',
+                payload
+            })
 
-            expect(reply.status).toHaveBeenCalledWith(403)
-            expect(reply.payload.status).toBe(false)
+            expect(step1.statusCode).toBe(202)
+            const body1 = step1.json()
+            expect(body1).toMatchObject({ status: true, code: 202, data: { sent_otp: true } })
+            expect(authRegisterResponseSchema.safeParse(body1.data).success).toBe(true)
+
+            const otp = h.getLatestOtp('alice@example.com')
+            expect(otp).toBeTruthy()
+
+            // Step 2a: 提交错误 OTP -> 拒绝注册
+            const badOtp = await h.app.inject({
+                method: 'POST',
+                url: '/api/v1/auth/register',
+                payload: { ...payload, otp: '000000' }
+            })
+            expect(badOtp.statusCode).toBe(400)
+            expect(badOtp.json().status).toBe(false)
+
+            // Step 2b: 提交正确 OTP -> 注册成功并签发真实 session cookie
+            const step2 = await h.app.inject({
+                method: 'POST',
+                url: '/api/v1/auth/register',
+                payload: { ...payload, otp }
+            })
+
+            expect(step2.statusCode).toBe(200)
+            const body2 = step2.json()
+            expect(body2).toMatchObject({
+                status: true,
+                code: 200,
+                data: {
+                    username: 'alice_reg',
+                    email: 'alice@example.com'
+                }
+            })
+            expect(authRegisterResponseSchema.safeParse(body2.data).success).toBe(true)
+
+            const sessionCookie = h.extractCookieHeader(step2, 'passport-session')
+            expect(sessionCookie).toBeTruthy()
+
+            // 验证签发的 cookie 能直接通过 /auth/check
+            const checkRes = await h.app.inject({
+                method: 'GET',
+                url: '/api/v1/auth/check',
+                headers: { cookie: sessionCookie! }
+            })
+            expect(checkRes.statusCode).toBe(200)
+            expect(checkRes.json()).toMatchObject({ status: true, code: 200, data: { is_login: true } })
         })
     })
 
-    // ─── 2. loginHandler ───────────────────────────────────────────────
-    describe('loginHandler', () => {
-        it('returns 200 and reply.payload.data strictly matches authLoginResponseSchema', async () => {
-            ;(authProcessor.processUserLogin as jest.Mock).mockResolvedValueOnce(
-                structuredReturn(true, 200, 'User logged in successfully', {
-                    token: 'session-token-123',
-                    expiredAt: 1800000000
-                })
-            )
-
-            const req: any = {
-                url: '/api/v1/auth/login',
-                method: 'POST',
-                body: { identifier: 'steve@example.com', password: 'password123' }
-            }
-            const reply = createMockReply()
-
-            await loginHandler(req, reply)
-
-            expect(reply.status).toHaveBeenCalledWith(200)
-            expect(reply.payload.status).toBe(true)
-
-            const parsed = authLoginResponseSchema.strict().safeParse(reply.payload.data)
-            expect(parsed.success).toBe(true)
-            expect(reply.payload.data).toEqual({
-                expired_at: 1800000000
+    describe('POST /api/v1/auth/login & GET /api/v1/auth/check', () => {
+        it('logs in with valid email or username credentials and validates session cookie', async () => {
+            const user = await h.seedUser({
+                email: 'bob@example.com',
+                username: 'bob_player',
+                password: 'BobPassword123!'
             })
+
+            const res = await h.app.inject({
+                method: 'POST',
+                url: '/api/v1/auth/login',
+                payload: {
+                    identifier: user.email,
+                    password: user.password
+                }
+            })
+
+            expect(res.statusCode).toBe(200)
+            const body = res.json()
+            expect(body.status).toBe(true)
+            expect(authLoginResponseSchema.safeParse(body.data).success).toBe(true)
+
+            const cookie = h.extractCookieHeader(res, 'passport-session')
+            expect(cookie).toBeTruthy()
+
+            // 用刚登录拿到的 cookie 访问 /check
+            const checkRes = await h.app.inject({
+                method: 'GET',
+                url: '/api/v1/auth/check',
+                headers: { cookie: cookie! }
+            })
+            expect(checkRes.statusCode).toBe(200)
+            const checkBody = checkRes.json()
+            expect(checkBody).toMatchObject({ status: true, code: 200, data: { is_login: true } })
+            expect(authCheckResponseSchema.safeParse(checkBody.data).success).toBe(true)
+
+            // 用用户名同样可以登录
+            const byUsername = await h.app.inject({
+                method: 'POST',
+                url: '/api/v1/auth/login',
+                payload: {
+                    identifier: user.username,
+                    password: user.password
+                }
+            })
+            expect(byUsername.statusCode).toBe(200)
+            expect(byUsername.json().status).toBe(true)
+        })
+
+        it('returns 401 for wrong password or non-existent user', async () => {
+            const user = await h.seedUser({
+                email: 'charlie@example.com',
+                password: 'RightPassword123!'
+            })
+
+            const wrongPass = await h.app.inject({
+                method: 'POST',
+                url: '/api/v1/auth/login',
+                payload: { identifier: user.email, password: 'WrongPassword123!' }
+            })
+            expect(wrongPass.statusCode).toBe(401)
+            expect(wrongPass.json()).toMatchObject({ status: false, code: 401 })
+
+            const unknownUser = await h.app.inject({
+                method: 'POST',
+                url: '/api/v1/auth/login',
+                payload: { identifier: 'nobody@example.com', password: 'RightPassword123!' }
+            })
+            expect(unknownUser.statusCode).toBe(401)
+            expect(unknownUser.json()).toMatchObject({ status: false, code: 401 })
+        })
+
+        it('returns 403 when user account is suspended', async () => {
+            const user = await h.seedUser({
+                email: 'suspended@example.com',
+                password: 'ValidPassword123!',
+                status: UserStatus.suspended
+            })
+
+            const res = await h.app.inject({
+                method: 'POST',
+                url: '/api/v1/auth/login',
+                payload: { identifier: user.email, password: user.password }
+            })
+
+            expect(res.statusCode).toBe(403)
+            expect(res.json()).toMatchObject({ status: false, code: 403 })
         })
 
         it('returns 400 when identifier or password is missing', async () => {
-            const req: any = {
-                url: '/api/v1/auth/login',
+            const res = await h.app.inject({
                 method: 'POST',
-                body: { identifier: 'steve@example.com' }
-            }
-            const reply = createMockReply()
-
-            await loginHandler(req, reply)
-
-            expect(reply.status).toHaveBeenCalledWith(400)
-            expect(reply.payload.status).toBe(false)
-        })
-
-        it('returns 403 with account status message when account is not active', async () => {
-            ;(authProcessor.processUserLogin as jest.Mock).mockResolvedValueOnce(
-                structuredReturn(false, 403, 'Account is suspended')
-            )
-
-            const req: any = {
                 url: '/api/v1/auth/login',
-                method: 'POST',
-                body: { identifier: 'steve@example.com', password: 'password123' }
-            }
-            const reply = createMockReply()
-
-            await loginHandler(req, reply)
-
-            expect(reply.status).toHaveBeenCalledWith(403)
-            expect(reply.payload).toEqual({
-                status: false,
-                code: 403,
-                message: 'Account is suspended',
-                data: null
+                payload: { identifier: '' }
             })
+
+            expect(res.statusCode).toBe(400)
+            expect(res.json().status).toBe(false)
         })
 
-        it('returns 401 Invalid credentials for wrong password or unknown user', async () => {
-            ;(authProcessor.processUserLogin as jest.Mock).mockResolvedValueOnce(
-                structuredReturn(false, 401, 'Invalid password')
-            )
-
-            const req: any = {
-                url: '/api/v1/auth/login',
-                method: 'POST',
-                body: { identifier: 'steve@example.com', password: 'wrong-password' }
-            }
-            const reply = createMockReply()
-
-            await loginHandler(req, reply)
-
-            expect(reply.status).toHaveBeenCalledWith(401)
-            expect(reply.payload).toEqual({
-                status: false,
-                code: 401,
-                message: 'Invalid credentials',
-                data: null
+        it('returns is_login: false when unauthenticated or cookie is tampered', async () => {
+            const noCookie = await h.app.inject({
+                method: 'GET',
+                url: '/api/v1/auth/check'
             })
-        })
-    })
+            expect(noCookie.statusCode).toBe(200)
+            expect(noCookie.json()).toMatchObject({ status: false, code: 401, data: { is_login: false } })
+            expect(authCheckResponseSchema.safeParse(noCookie.json().data).success).toBe(true)
 
-    // ─── 3. logoutHandler ──────────────────────────────────────────────
-    describe('logoutHandler', () => {
-        it('returns 200 and matches authLogoutResponseSchema for single session logout', async () => {
-            ;(sessionService.revokeSession as jest.Mock).mockResolvedValueOnce(
-                structuredReturn(true, 200, 'Session revoked')
-            )
-
-            const req: any = {
-                url: '/api/v1/auth/logout',
-                method: 'POST',
-                session: { token: 'sess-token', data: { userId: 'user-1', isPrimary: false } },
-                body: {}
-            }
-            const reply = createMockReply()
-
-            await logoutHandler(req, reply)
-
-            expect(reply.status).toHaveBeenCalledWith(200)
-            expect(reply.payload.status).toBe(true)
-
-            const parsed = authLogoutResponseSchema.safeParse(reply.payload.data)
-            expect(parsed.success).toBe(true)
-            expect(cookieUtil.clearSecureCookie).toHaveBeenCalledWith(reply, { name: 'passport-session' })
-        })
-
-        it('returns 401 when user is not logged in', async () => {
-            const req: any = {
-                url: '/api/v1/auth/logout',
-                method: 'POST',
-                session: null
-            }
-            const reply = createMockReply()
-
-            await logoutHandler(req, reply)
-
-            expect(reply.status).toHaveBeenCalledWith(401)
-            expect(reply.payload.status).toBe(false)
-        })
-    })
-
-    // ─── 4. checkIfLoginHandler ────────────────────────────────────────
-    describe('checkIfLoginHandler', () => {
-        it('returns 200 with is_login: true when session exists and matches authCheckResponseSchema', async () => {
-            const req: any = {
-                url: '/api/v1/auth/check',
+            const tampered = await h.app.inject({
                 method: 'GET',
-                session: { token: 'sess-token', data: { userId: 'user-1' } }
-            }
-            const reply = createMockReply()
-
-            await checkIfLoginHandler(req, reply)
-
-            expect(reply.status).toHaveBeenCalledWith(200)
-            expect(reply.payload.status).toBe(true)
-
-            const parsed = authCheckResponseSchema.strict().safeParse(reply.payload.data)
-            expect(parsed.success).toBe(true)
-            expect(reply.payload.data).toEqual({ is_login: true })
-        })
-
-        it('returns 200 with is_login: false when session is missing and matches authCheckResponseSchema', async () => {
-            const req: any = {
                 url: '/api/v1/auth/check',
-                method: 'GET',
-                session: null
-            }
-            const reply = createMockReply()
-
-            await checkIfLoginHandler(req, reply)
-
-            expect(reply.status).toHaveBeenCalledWith(200)
-            expect(reply.payload.status).toBe(false)
-
-            const parsed = authCheckResponseSchema.strict().safeParse(reply.payload.data)
-            expect(parsed.success).toBe(true)
-            expect(reply.payload.data).toEqual({ is_login: false })
+                headers: { cookie: 'passport-session=tampered-invalid-cookie' }
+            })
+            expect(tampered.statusCode).toBe(200)
+            expect(tampered.json()).toMatchObject({ status: false, code: 401, data: { is_login: false } })
         })
     })
 
-    // ─── 5. userFindPasswdHandler ──────────────────────────────────────
-    describe('userFindPasswdHandler', () => {
-        it('returns 202 with sent_otp and matches authFindPasswordResponseSchema', async () => {
-            ;(authProcessor.processUserFindPasswd as jest.Mock).mockResolvedValueOnce(
-                structuredReturn(true, 202, 'OTP sent', { sentOTP: true })
-            )
-
-            const req: any = {
-                url: '/api/v1/auth/find-password',
+    describe('POST /api/v1/auth/logout', () => {
+        it('returns 401 when not logged in', async () => {
+            const res = await h.app.inject({
                 method: 'POST',
-                body: { identifier: 'email', value: 'steve@example.com', new_password: 'NewPassword123!' }
-            }
-            const reply = createMockReply()
+                url: '/api/v1/auth/logout',
+                payload: { all: false }
+            })
 
-            await userFindPasswdHandler(req, reply)
-
-            expect(reply.status).toHaveBeenCalledWith(202)
-            expect(reply.payload.status).toBe(true)
-
-            const parsed = authFindPasswordResponseSchema.safeParse(reply.payload.data)
-            expect(parsed.success).toBe(true)
-            expect(reply.payload.data).toEqual({ sent_otp: true })
+            expect(res.statusCode).toBe(401)
+            expect(res.json()).toMatchObject({ status: false, code: 401 })
         })
 
-        it('returns 200 with null data on password reset success and matches authFindPasswordResponseSchema', async () => {
-            ;(authProcessor.processUserFindPasswd as jest.Mock).mockResolvedValueOnce(
-                structuredReturn(true, 200, 'Password updated')
-            )
+        it('revokes current session and invalidates subsequent requests', async () => {
+            const user = await h.seedUser()
+            const session = await h.issueSessionCookie(user.id, { isPrimary: true })
 
-            const req: any = {
-                url: '/api/v1/auth/find-password',
+            const res = await h.app.inject({
                 method: 'POST',
-                body: {
+                url: '/api/v1/auth/logout',
+                headers: { cookie: session.cookieHeader },
+                payload: { all: false }
+            })
+
+            expect(res.statusCode).toBe(200)
+            const body = res.json()
+            expect(body).toMatchObject({ status: true, code: 200, data: { all: false } })
+            expect(authLogoutResponseSchema.safeParse(body.data).success).toBe(true)
+
+            // 登出后原 cookie 立刻失效
+            const checkAfter = await h.app.inject({
+                method: 'GET',
+                url: '/api/v1/auth/check',
+                headers: { cookie: session.cookieHeader }
+            })
+            expect(checkAfter.json()).toMatchObject({ status: false, code: 401, data: { is_login: false } })
+        })
+
+        it('rejects global logout (all: true) for non-primary session and allows it for primary session', async () => {
+            const user = await h.seedUser()
+            const secondary = await h.issueSessionCookie(user.id, { isPrimary: false })
+            const primary = await h.issueSessionCookie(user.id, { isPrimary: true })
+
+            const denied = await h.app.inject({
+                method: 'POST',
+                url: '/api/v1/auth/logout',
+                headers: { cookie: secondary.cookieHeader },
+                payload: { all: true }
+            })
+            expect(denied.statusCode).toBe(403)
+            expect(denied.json()).toMatchObject({ status: false, code: 403 })
+
+            const allowed = await h.app.inject({
+                method: 'POST',
+                url: '/api/v1/auth/logout',
+                headers: { cookie: primary.cookieHeader },
+                payload: { all: true }
+            })
+            expect(allowed.statusCode).toBe(200)
+            expect(allowed.json()).toMatchObject({ status: true, code: 200, data: { all: true } })
+
+            // 两个 session 均已失效
+            const checkSecondary = await h.app.inject({
+                method: 'GET',
+                url: '/api/v1/auth/check',
+                headers: { cookie: secondary.cookieHeader }
+            })
+            expect(checkSecondary.json().data.is_login).toBe(false)
+        })
+    })
+
+    describe('POST /api/v1/auth/find-password', () => {
+        it('completes full 2-step OTP password reset and updates login credentials', async () => {
+            const user = await h.seedUser({
+                email: 'resetme@example.com',
+                password: 'OldPassword123!'
+            })
+
+            // Step 1: 触发 OTP
+            const step1 = await h.app.inject({
+                method: 'POST',
+                url: '/api/v1/auth/find-password',
+                payload: {
                     identifier: 'email',
-                    value: 'steve@example.com',
-                    new_password: 'NewPassword123!',
-                    otp: '123456'
+                    value: user.email,
+                    new_password: 'NewPassword456!'
                 }
-            }
-            const reply = createMockReply()
+            })
 
-            await userFindPasswdHandler(req, reply)
+            expect(step1.statusCode).toBe(202)
+            expect(step1.json()).toMatchObject({ status: true, code: 202, data: { sent_otp: true } })
+            expect(authFindPasswordResponseSchema.safeParse(step1.json().data).success).toBe(true)
 
-            expect(reply.status).toHaveBeenCalledWith(200)
-            expect(reply.payload.status).toBe(true)
+            const otp = h.getLatestOtp(user.email)
+            expect(otp).toBeTruthy()
 
-            const parsed = authFindPasswordResponseSchema.safeParse(reply.payload.data)
-            expect(parsed.success).toBe(true)
-            expect(reply.payload.data).toBeNull()
+            // Step 2: 提交正确 OTP 重置密码
+            const step2 = await h.app.inject({
+                method: 'POST',
+                url: '/api/v1/auth/find-password',
+                payload: {
+                    identifier: 'email',
+                    value: user.email,
+                    new_password: 'NewPassword456!',
+                    otp
+                }
+            })
+
+            expect(step2.statusCode).toBe(200)
+            expect(step2.json()).toMatchObject({ status: true, code: 200 })
+            expect(authFindPasswordResponseSchema.safeParse(step2.json().data).success).toBe(true)
+
+            // 旧密码登录失败，新密码登录成功
+            const oldLogin = await h.app.inject({
+                method: 'POST',
+                url: '/api/v1/auth/login',
+                payload: { identifier: user.email, password: 'OldPassword123!' }
+            })
+            expect(oldLogin.statusCode).toBe(401)
+
+            const newLogin = await h.app.inject({
+                method: 'POST',
+                url: '/api/v1/auth/login',
+                payload: { identifier: user.email, password: 'NewPassword456!' }
+            })
+            expect(newLogin.statusCode).toBe(200)
+        })
+
+        it('returns 200 sent_otp: true for non-existent user without sending email (anti-enumeration)', async () => {
+            const res = await h.app.inject({
+                method: 'POST',
+                url: '/api/v1/auth/find-password',
+                payload: {
+                    identifier: 'email',
+                    value: 'ghost@example.com',
+                    new_password: 'NewPassword456!'
+                }
+            })
+
+            expect(res.statusCode).toBe(200)
+            expect(res.json()).toMatchObject({ status: true, code: 200, data: { sent_otp: true } })
+            expect(h.outbox).toHaveLength(0)
         })
     })
 
-    // ─── 6. authSessionElevationHandler ────────────────────────────────
-    describe('authSessionElevationHandler', () => {
-        it('returns 200 with null data and matches authElevateSessionResponseSchema', async () => {
-            ;(sessionProcessor.processSessionElevation as jest.Mock).mockResolvedValueOnce(
-                structuredReturn(true, 200, 'Session elevated successfully')
-            )
-
-            const req: any = {
-                url: '/api/v1/auth/elevate',
+    describe('POST /api/v1/auth/session/elevate', () => {
+        it('returns 401 when unauthenticated or password is incorrect', async () => {
+            const unauth = await h.app.inject({
                 method: 'POST',
-                session: { token: 'session-token', data: { userId: 'user-1', isPrimary: false } },
-                body: { password: 'MasterPassword123!' }
-            }
-            const reply = createMockReply()
+                url: '/api/v1/auth/session/elevate',
+                payload: { password: 'AnyPassword123!' }
+            })
+            expect(unauth.statusCode).toBe(401)
 
-            await authSessionElevationHandler(req, reply)
+            const user = await h.seedUser({ password: 'CorrectPassword123!' })
+            const secondary = await h.issueSessionCookie(user.id, { isPrimary: false })
 
-            expect(reply.status).toHaveBeenCalledWith(200)
-            expect(reply.payload.status).toBe(true)
+            const wrongPass = await h.app.inject({
+                method: 'POST',
+                url: '/api/v1/auth/session/elevate',
+                headers: { cookie: secondary.cookieHeader },
+                payload: { password: 'WrongPassword123!' }
+            })
+            expect(wrongPass.statusCode).toBe(401)
+            expect(wrongPass.json().status).toBe(false)
+        })
 
-            const parsed = authElevateSessionResponseSchema.safeParse(reply.payload.data)
-            expect(parsed.success).toBe(true)
-            expect(reply.payload.data).toBeNull()
+        it('elevates a secondary session to primary so it can perform primary-only actions', async () => {
+            const user = await h.seedUser({ password: 'CorrectPassword123!' })
+            const secondary = await h.issueSessionCookie(user.id, { isPrimary: false })
+
+            const res = await h.app.inject({
+                method: 'POST',
+                url: '/api/v1/auth/session/elevate',
+                headers: { cookie: secondary.cookieHeader },
+                payload: { password: user.password }
+            })
+
+            expect(res.statusCode).toBe(200)
+            expect(res.json()).toMatchObject({ status: true, code: 200 })
+            expect(authElevateSessionResponseSchema.safeParse(res.json().data).success).toBe(true)
+
+            // 提权后，原本被拒绝的全局登出现在应当成功
+            const logoutAll = await h.app.inject({
+                method: 'POST',
+                url: '/api/v1/auth/logout',
+                headers: { cookie: secondary.cookieHeader },
+                payload: { all: true }
+            })
+            expect(logoutAll.statusCode).toBe(200)
+            expect(logoutAll.json()).toMatchObject({ status: true, code: 200, data: { all: true } })
         })
     })
 })

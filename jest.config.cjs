@@ -10,11 +10,11 @@ module.exports = {
     clearMocks: true,
     moduleFileExtensions: ['ts', 'js', 'json'],
     moduleNameMapper: pathsToModuleNameMapper(compilerOptions.paths || {}, { prefix: '<rootDir>/' }),
-    // cookie@2 与 content-disposition@3 仅提供 ESM 产物（分别由 light-my-request 和 @fastify/static 加载）；兼容 pnpm 与普通 node_modules 布局
+    // cookie@2、@fastify/cookie、content-disposition@3 与 uuid@14 涉及 ESM/dynamic import；兼容 pnpm 与普通 node_modules 布局
     transformIgnorePatterns: [
-        'node_modules[\\\\/](?!\\.pnpm[\\\\/](?:cookie|content-disposition)@|(?:cookie|content-disposition)[\\\\/])'
+        'node_modules[\\\\/](?!\\.pnpm[\\\\/](?:cookie|@fastify\\+cookie|content-disposition|uuid)@|(?:cookie|@fastify[\\\\/]cookie|content-disposition|uuid)[\\\\/])'
     ],
     transform: {
-        '^.+\\.[tj]sx?$': ['ts-jest', { tsconfig: { ...compilerOptions, allowJs: true } }]
+        '^.+\\.[tj]sx?$': ['ts-jest', { tsconfig: { ...compilerOptions, allowJs: true, module: 'commonjs' } }]
     }
 }

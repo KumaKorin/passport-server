@@ -12,8 +12,17 @@ import Fastify from 'fastify'
 import fastifyRawBody from 'fastify-raw-body'
 import { serializerCompiler, validatorCompiler } from 'fastify-type-provider-zod'
 
-export const bootstrapPassport = async () => {
-    verifyCriticalConfigs()
+export interface BuildAppOptions {
+    enableRateLimit?: boolean
+    skipConfigValidation?: boolean
+}
+
+export const buildApp = async (options: BuildAppOptions = {}) => {
+    const { enableRateLimit = true, skipConfigValidation = false } = options
+
+    if (!skipConfigValidation) {
+        verifyCriticalConfigs()
+    }
 
     const app = Fastify({
         logger: appConfig('DEBUG', 'boolean', false) as boolean,
@@ -36,25 +45,34 @@ export const bootstrapPassport = async () => {
     app.register(fastifyCookie, { secret: secret, hook: 'onRequest' })
     app.register(fastifyRawBody, { field: 'rawBody', encoding: 'utf-8' })
 
-    app.register(fastifyRateLimit, {
-        global: true,
-        max: 256,
-        timeWindow: '1 minute',
+    if (enableRateLimit) {
+        app.register(fastifyRateLimit, {
+            global: true,
+            max: 256,
+            timeWindow: '1 minute',
 
-        keyGenerator: (req) => {
-            const subject = ipSubject(req.ip)
-            return subject.status && subject.subject ? subject.subject : req.ip
-        },
+            keyGenerator: (req) => {
+                const subject = ipSubject(req.ip)
+                return subject.status && subject.subject ? subject.subject : req.ip
+            },
 
-        errorResponseBuilder: (_req, _context) => {
-            return structuredResponse(false, 429, 'Too many requests, please try again later')
-        }
-    })
+            errorResponseBuilder: (_req, _context) => {
+                return structuredResponse(false, 429, 'Too many requests, please try again later')
+            }
+        })
+    }
 
     app.addHook('onRequest', globalHook)
     app.addHook('preHandler', challengeHook)
 
     app.register(mainRouter)
 
+    await app.ready()
+    return app
+}
+
+export const bootstrapPassport = async () => {
+    const app = await buildApp()
     await app.listen({ port: appConfig('PORT', 'number', 3000) as number, host: '0.0.0.0' })
+    return app
 }

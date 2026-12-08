@@ -1,4 +1,4 @@
-import { PlayerRole } from '@generated/prisma/client'
+import { PlayerRole } from '@generated/prisma/enums'
 import { currentTimestamp, structuredReturn } from '@util/common.util'
 import { appConfigs } from '@util/getConfig.util'
 import { logger } from '@util/logger.util'

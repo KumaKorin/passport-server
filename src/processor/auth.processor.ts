@@ -263,8 +263,9 @@ export const processUserFindPasswd = async (
 
         // 找到对应用户
         const findUserResult = await findUser(identifier, normalizedValue)
-        if (!findUserResult.status || !findUserResult.data)
-            return structuredReturn(false, findUserResult.code || 404, findUserResult.message || 'User not found')
+        if (!findUserResult.status)
+            return structuredReturn(false, findUserResult.code || 500, findUserResult.message || 'Failed to find user')
+        if (!findUserResult.data) return structuredReturn(false, 404, 'User not found')
 
         const userData = findUserResult.data
         if (!OTP) {

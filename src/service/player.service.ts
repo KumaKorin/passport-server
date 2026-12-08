@@ -1,4 +1,5 @@
-import { Player, PlayerRole } from '@generated/prisma/client'
+import type { Player } from '@generated/prisma/browser'
+import { PlayerRole } from '@generated/prisma/enums'
 import { buildCacheKey, CacheRedisKey } from '@passport-types/cache.type'
 import { cache } from '@repo/cache.repo'
 import { runInTransaction } from '@repo/index.repo'
