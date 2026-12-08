@@ -16,7 +16,6 @@ const resolveCommitHash = () => {
 
 const commitHash = resolveCommitHash()
 const currentVersion = process.env.npm_package_version || '0.0.0'
-const buildVersion = `${commitHash}:${currentVersion}`
 
 export default defineConfig({
     entry: ['src/app.ts'],
@@ -33,7 +32,8 @@ export default defineConfig({
     external: ['@prisma/client', 'bcrypt', '@fastify/cookie', '@fastify/cors', '@fastify/static'],
 
     env: {
-        version: buildVersion
+        version: currentVersion,
+        build: commitHash
     },
 
     shims: true,

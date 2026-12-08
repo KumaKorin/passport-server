@@ -29,8 +29,15 @@ export const mainRouter = (app: FastifyInstance, _options: FastifyPluginOptions)
             v1.register(
                 async (router) => {
                     router.get('/', async (_req, reply) => {
-                        const currentVersion = process.env.version || 'unknown'
-                        return reply.status(200).send(structuredResponse(true, 200, currentVersion))
+                        const version = process.env.version || 'unknown'
+                        const build = process.env.build || 'unknown'
+                        return reply.status(200).send(
+                            structuredResponse(true, 200, 'Version retrieved successfully', {
+                                api: '1.1.261208',
+                                version,
+                                build
+                            })
+                        )
                     })
                 },
                 { prefix: '/version' }
