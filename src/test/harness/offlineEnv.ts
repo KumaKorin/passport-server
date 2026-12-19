@@ -10,7 +10,7 @@ export interface CapturedMail {
 
 /**
  * 在加载业务模块前注入安全的测试默认环境变量（不覆盖已显式设置的项，
- * 并强制降低 bcrypt 轮数以保证测试速度）。
+ * 并强制降低 Argon2id 参数开销以保证测试速度）。
  */
 export const applyTestEnvDefaults = () => {
     const defaults: Record<string, string> = {
@@ -40,8 +40,11 @@ export const applyTestEnvDefaults = () => {
         }
     }
 
-    // 测试环境统一用 4 轮 bcrypt，既跑真实哈希校验又保持毫秒级速度
-    process.env.APP_HASH_SALT_ROUNDS = '4'
+    // 测试环境统一用低开销 Argon2id，既跑真实哈希校验又保持毫秒级速度
+    process.env.APP_ARGON2_MEMORY_COST = '1024'
+    process.env.APP_ARGON2_TIME_COST = '1'
+    process.env.APP_ARGON2_PARALLELISM = '1'
+    process.env.APP_ARGON2_MAX_CONCURRENCY = '4'
     process.env.APP_LOG_LEVEL = 'ERROR'
 }
 

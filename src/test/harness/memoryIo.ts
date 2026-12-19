@@ -10,7 +10,7 @@ export interface SentMail {
 
 /**
  * 在导入任何业务模块前注入安全的离线测试环境变量默认值，
- * 避免依赖 .env 或触发真实数据库连接 / 过慢的 bcrypt 轮数。
+ * 避免依赖 .env 或触发真实数据库连接 / 过高的 Argon2id 内存与迭代开销。
  */
 export const applyOfflineTestEnv = () => {
     const defaults: Record<string, string> = {
@@ -24,7 +24,10 @@ export const applyOfflineTestEnv = () => {
         APP_SESSION_ROTATE_DAYS: '14',
         APP_INTROSPECT_EXPIRE_DAYS: '7',
         APP_INTROSPECT_ROTATE_DAYS: '3',
-        APP_HASH_SALT_ROUNDS: '4',
+        APP_ARGON2_MEMORY_COST: '1024',
+        APP_ARGON2_TIME_COST: '1',
+        APP_ARGON2_PARALLELISM: '1',
+        APP_ARGON2_MAX_CONCURRENCY: '4',
         APP_DEBUG: 'false',
         APP_LOG_LEVEL: 'ERROR',
         APP_DATABASE_URL: 'postgresql://test:test@localhost:5432/passport_test',
@@ -46,8 +49,11 @@ export const applyOfflineTestEnv = () => {
             process.env[key] = val
         }
     }
-    // 测试中始终使用低轮数 bcrypt 加快运行速度，并静默日志
-    process.env.APP_HASH_SALT_ROUNDS = '4'
+    // 测试中始终使用低开销 Argon2id 加快运行速度，并静默日志
+    process.env.APP_ARGON2_MEMORY_COST = '1024'
+    process.env.APP_ARGON2_TIME_COST = '1'
+    process.env.APP_ARGON2_PARALLELISM = '1'
+    process.env.APP_ARGON2_MAX_CONCURRENCY = '4'
     process.env.APP_LOG_LEVEL = 'ERROR'
     process.env.APP_DEBUG = 'false'
 }

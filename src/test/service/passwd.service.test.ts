@@ -1,10 +1,19 @@
 import * as passwdService from '@service/passwd.service'
+import { argon2 } from '@util/argon2.util'
 import { structuredReturn } from '@util/common.util'
-import { appConfig } from '@util/getConfig.util'
-import bcrypt from 'bcrypt'
+import bcrypt from 'bcryptjs'
 
-jest.mock('@util/getConfig.util', () => ({
-    appConfig: jest.fn()
+jest.mock('@util/argon2.util', () => ({
+    argon2: {
+        hash: jest.fn(),
+        compare: jest.fn(),
+        dummyCompare: jest.fn(),
+        isValidHash: jest.fn(),
+        needsRehash: jest.fn()
+    },
+    createConcurrencyLimiter: () => ({
+        run: <T>(task: () => Promise<T>) => task()
+    })
 }))
 
 jest.mock('@util/logger.util', () => ({
@@ -16,16 +25,30 @@ jest.mock('@util/logger.util', () => ({
     }
 }))
 
-jest.mock('bcrypt', () => ({
-    hash: jest.fn()
+jest.mock('bcryptjs', () => ({
+    __esModule: true,
+    default: {
+        compare: jest.fn()
+    }
 }))
 
-const mockAppConfig = appConfig as jest.MockedFunction<typeof appConfig>
-const mockBcryptHash = bcrypt.hash as unknown as jest.MockedFunction<(passwd: string, salt: number) => Promise<string>>
+const mockArgon2Hash = argon2.hash as jest.MockedFunction<typeof argon2.hash>
+const mockArgon2Compare = argon2.compare as jest.MockedFunction<typeof argon2.compare>
+const mockArgon2DummyCompare = argon2.dummyCompare as jest.MockedFunction<typeof argon2.dummyCompare>
+const mockArgon2IsValidHash = argon2.isValidHash as jest.MockedFunction<typeof argon2.isValidHash>
+const mockArgon2NeedsRehash = argon2.needsRehash as jest.MockedFunction<typeof argon2.needsRehash>
+const mockBcryptCompare = bcrypt.compare as unknown as jest.MockedFunction<
+    (passwd: string, hashed: string) => Promise<boolean>
+>
+
+const makeArgon2Stub = (tag = 'stub') => ['', 'argon2id', 'v=19', 'm=19456,t=2,p=1', 'mock-salt', tag].join('$')
+const makeBcryptStub = (tag = 'stub') => ['', '2b', '12', tag].join('$')
 
 describe('passwd.service', () => {
     beforeEach(() => {
         jest.clearAllMocks()
+        mockArgon2IsValidHash.mockReturnValue(true)
+        mockArgon2NeedsRehash.mockReturnValue(false)
     })
 
     afterEach(() => {
@@ -105,7 +128,8 @@ describe('passwd.service', () => {
             expect(result).toEqual(structuredReturn(false, 500, 'Password is too weak'))
         })
 
-        it('returns hashed password when bcrypt succeeds', async () => {
+        it('returns hashed password when argon2 succeeds', async () => {
+            const expectedHash = makeArgon2Stub('created')
             jest.spyOn(passwdService, 'checkPasswd').mockResolvedValueOnce(
                 structuredReturn(true, 200, 'Valid password', {
                     score: 4,
@@ -115,16 +139,15 @@ describe('passwd.service', () => {
                     unusualChar: true
                 })
             )
-            mockAppConfig.mockReturnValueOnce(12)
-            mockBcryptHash.mockResolvedValueOnce('hashed-value')
+            mockArgon2Hash.mockResolvedValueOnce(expectedHash)
 
             const result = await passwdService.hashPasswd('Strong@123')
 
-            expect(mockBcryptHash).toHaveBeenCalledWith('Strong@123', 12)
-            expect(result).toEqual(structuredReturn(true, 200, 'Passwd hashed successfully', 'hashed-value'))
+            expect(mockArgon2Hash).toHaveBeenCalledWith('Strong@123')
+            expect(result).toEqual(structuredReturn(true, 200, 'Passwd hashed successfully', expectedHash))
         })
 
-        it('returns error when bcrypt throws', async () => {
+        it('returns error when argon2 throws', async () => {
             jest.spyOn(passwdService, 'checkPasswd').mockResolvedValueOnce(
                 structuredReturn(true, 200, 'Valid password', {
                     score: 4,
@@ -134,12 +157,120 @@ describe('passwd.service', () => {
                     unusualChar: true
                 })
             )
-            mockAppConfig.mockReturnValueOnce(10)
-            mockBcryptHash.mockRejectedValueOnce(new Error('boom'))
+            mockArgon2Hash.mockRejectedValueOnce(new Error('boom'))
 
             const result = await passwdService.hashPasswd('Strong@123')
 
             expect(result).toEqual(structuredReturn(false, 500, 'Internal hashing error'))
+        })
+    })
+
+    describe('comparePasswd', () => {
+        it('returns 500 for unknown hash format', async () => {
+            const result = await passwdService.comparePasswd('Strong@123', 'plain-or-unknown')
+
+            expect(result).toEqual(
+                structuredReturn(false, 500, 'Unknown hashed password type, please contact the administrator')
+            )
+        })
+
+        it('returns 500 for corrupted or unsupported argon2 hash instead of silent 401', async () => {
+            mockArgon2IsValidHash.mockReturnValueOnce(false)
+            const corruptedHash = ['', 'argon2id', 'v=16', 'corrupted'].join('$')
+
+            const result = await passwdService.comparePasswd('Strong@123', corruptedHash)
+
+            expect(mockArgon2Compare).not.toHaveBeenCalled()
+            expect(result).toEqual(
+                structuredReturn(false, 500, 'Unknown hashed password type, please contact the administrator')
+            )
+        })
+
+        it('compares argon2 hash without requesting migration when parameters match', async () => {
+            const argonHash = makeArgon2Stub('current')
+            mockArgon2Compare.mockResolvedValueOnce(true)
+            mockArgon2NeedsRehash.mockReturnValueOnce(false)
+
+            const result = await passwdService.comparePasswd('Strong@123', argonHash)
+
+            expect(mockArgon2Compare).toHaveBeenCalledWith('Strong@123', argonHash)
+            expect(mockArgon2Hash).not.toHaveBeenCalled()
+            expect(result).toEqual(
+                structuredReturn(true, 200, 'Password comparison successful', {
+                    isMatch: true,
+                    hashMethod: 'argon2',
+                    needUpdate: false,
+                    newHash: undefined
+                })
+            )
+        })
+
+        it('requests rehash when argon2 hash parameters or variant are outdated', async () => {
+            const outdatedHash = makeArgon2Stub('outdated')
+            const upgradedHash = makeArgon2Stub('upgraded')
+            mockArgon2Compare.mockResolvedValueOnce(true)
+            mockArgon2NeedsRehash.mockReturnValueOnce(true)
+            mockArgon2Hash.mockResolvedValueOnce(upgradedHash)
+
+            const result = await passwdService.comparePasswd('Strong@123', outdatedHash)
+
+            expect(mockArgon2Hash).toHaveBeenCalledWith('Strong@123')
+            expect(result).toEqual(
+                structuredReturn(true, 200, 'Password comparison successful', {
+                    isMatch: true,
+                    hashMethod: 'argon2',
+                    needUpdate: true,
+                    newHash: upgradedHash
+                })
+            )
+        })
+
+        it('returns 401 when argon2 hash does not match', async () => {
+            mockArgon2Compare.mockResolvedValueOnce(false)
+
+            const result = await passwdService.comparePasswd('Wrong@123', makeArgon2Stub('current'))
+
+            expect(result).toEqual(structuredReturn(false, 401, 'Incorrect password'))
+        })
+
+        it('compares legacy bcrypt hash and produces upgraded argon2id hash on match', async () => {
+            const legacyHash = makeBcryptStub('legacy')
+            const upgradedHash = makeArgon2Stub('migrated')
+            mockBcryptCompare.mockResolvedValueOnce(true)
+            mockArgon2Hash.mockResolvedValueOnce(upgradedHash)
+
+            const result = await passwdService.comparePasswd('LegacyInput1', legacyHash)
+
+            expect(mockBcryptCompare).toHaveBeenCalledWith('LegacyInput1', legacyHash)
+            expect(mockArgon2Hash).toHaveBeenCalledWith('LegacyInput1')
+            expect(result).toEqual(
+                structuredReturn(true, 200, 'Password comparison successful', {
+                    isMatch: true,
+                    hashMethod: 'bcrypt',
+                    needUpdate: true,
+                    newHash: upgradedHash
+                })
+            )
+        })
+
+        it('does not generate upgraded hash when legacy bcrypt does not match', async () => {
+            mockBcryptCompare.mockResolvedValueOnce(false)
+
+            const result = await passwdService.comparePasswd('WrongInput1', makeBcryptStub('legacy'))
+
+            expect(mockArgon2Hash).not.toHaveBeenCalled()
+            expect(result).toEqual(structuredReturn(false, 401, 'Incorrect password'))
+        })
+    })
+
+    describe('dummyComparePasswd', () => {
+        it('delegates to argon2.dummyCompare and returns false', async () => {
+            mockArgon2DummyCompare.mockResolvedValueOnce(false)
+
+            const result = await passwdService.dummyComparePasswd('Strong@123')
+
+            expect(mockArgon2DummyCompare).toHaveBeenCalledWith('Strong@123')
+            expect(result).toBe(false)
         })
     })
 })
