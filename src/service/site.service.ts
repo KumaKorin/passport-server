@@ -1,6 +1,14 @@
 import { AuditValue } from '@passport-types/audit.type'
 import { buildCacheKey } from '@passport-types/cache.type'
-import { SITE_OPTION_DEFAULTS, SITE_OPTION_KEYS, SiteOptions, SiteOptionValue } from '@passport-types/siteoptions.type'
+import {
+    PUBLIC_SITE_OPTION_KEYS,
+    PublicSiteConfigs,
+    PublicSiteOptionKey,
+    SITE_OPTION_DEFAULTS,
+    SITE_OPTION_KEYS,
+    SiteOptions,
+    SiteOptionValue
+} from '@passport-types/siteoptions.type'
 import { cache } from '@repo/cache.repo'
 import {
     deleteSiteOption,
@@ -14,8 +22,20 @@ import { structuredReturn } from '@util/common.util'
 import { serviceErrorHandler } from '@util/errorHandler'
 import { logger } from '@util/logger.util'
 
+const PUBLIC_SITE_CONFIGS_CACHE_TTL_SECONDS = 300
+const PUBLIC_SITE_OPTION_KEY_SET = new Set<string>(PUBLIC_SITE_OPTION_KEYS)
+
 const cacheKeys = {
-    siteOptions: (optionKey: string) => buildCacheKey('site.option', { optionKey })
+    siteOptions: (optionKey: string) => buildCacheKey('site.option', { optionKey }),
+    publicConfigs: () => buildCacheKey('site.publicConfigs', {})
+}
+
+const invalidatePublicSiteConfigsCache = async (optionKey: SiteOptions) => {
+    if (!PUBLIC_SITE_OPTION_KEY_SET.has(optionKey)) return
+    const removed = await cache.removeCache(cacheKeys.publicConfigs())
+    if (!removed) {
+        logger.warn('service/site', 'Failed to invalidate public site configs cache', { optionKey })
+    }
 }
 
 export const createSiteOption = async <A extends SiteOptions>(optionKey: A, value: SiteOptionValue<A>) => {
@@ -31,6 +51,7 @@ export const createSiteOption = async <A extends SiteOptions>(optionKey: A, valu
 
         // 创建成功后将选项缓存起来，永久有效（除非被更新或删除）
         await cache.insertCachePermanently(cacheKeys.siteOptions(optionKey), value)
+        await invalidatePublicSiteConfigsCache(optionKey)
 
         AuditService.recordAudit({
             action: 'system.site.options.create.success',
@@ -107,6 +128,57 @@ export const findAllSiteOptions = async () => {
     }
 }
 
+export const findPublicSiteConfigs = async () => {
+    logger.debug('service/site', 'Finding public site configs')
+    try {
+        const cached = await cache.readCache<PublicSiteConfigs>(cacheKeys.publicConfigs())
+        if (cached !== null) {
+            logger.debug('service/site', 'Public site configs found in cache')
+            return structuredReturn(true, 200, 'Public site configs retrieved successfully (cache)', cached)
+        }
+
+        const readResult = await readAllSiteOptions()
+        if (!readResult.status || !readResult.data) {
+            return structuredReturn(
+                false,
+                readResult.code || 500,
+                readResult.message || 'Error reading public site configs'
+            )
+        }
+
+        const stored = readResult.data
+        const pickValue = <K extends PublicSiteOptionKey>(key: K): SiteOptionValue<K> => {
+            const fallback = SITE_OPTION_DEFAULTS[key]
+            if (!Object.prototype.hasOwnProperty.call(stored, key)) return fallback
+            const raw = stored[key]
+            return typeof raw === typeof fallback ? (raw as SiteOptionValue<K>) : fallback
+        }
+
+        const configs: PublicSiteConfigs = {
+            brand: {
+                title: pickValue('site.brand.title'),
+                description: pickValue('site.brand.description'),
+                logoUrl: pickValue('site.brand.logoUrl'),
+                announcement: pickValue('site.brand.announcement')
+            },
+            landing: {
+                heroSubtitle: pickValue('site.landing.heroSubtitle'),
+                heroTitle: pickValue('site.landing.heroTitle'),
+                heroDescription: pickValue('site.landing.heroDescription')
+            },
+            account: {
+                allowRegistrationDirectly: pickValue('site.account.allowRegistrationDirectly')
+            }
+        }
+
+        await cache.insertCache(cacheKeys.publicConfigs(), configs, PUBLIC_SITE_CONFIGS_CACHE_TTL_SECONDS)
+
+        return structuredReturn(true, 200, 'Public site configs retrieved successfully', configs)
+    } catch (error) {
+        return serviceErrorHandler(error, 'service/site', 'Error finding public site configs')
+    }
+}
+
 export const removeSiteOption = async <A extends SiteOptions>(optionKey: A) => {
     logger.debug('service/site', 'Removing site option', { optionKey })
     try {
@@ -118,6 +190,7 @@ export const removeSiteOption = async <A extends SiteOptions>(optionKey: A) => {
 
         // 删除成功后清除相关缓存
         await cache.removeCache(cacheKeys.siteOptions(optionKey))
+        await invalidatePublicSiteConfigsCache(optionKey)
 
         logger.debug('service/site', 'Site option removed successfully', { optionKey })
         return structuredReturn(true, 200, 'Site option removed successfully')
@@ -163,6 +236,7 @@ export const editSiteOption = async <A extends SiteOptions>(optionKey: A, value:
                     }
                 )
         }
+        await invalidatePublicSiteConfigsCache(optionKey)
 
         AuditService.recordAudit({
             action: 'system.site.options.update.success',
